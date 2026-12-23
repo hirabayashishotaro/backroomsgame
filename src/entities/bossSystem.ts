@@ -1,0 +1,790 @@
+/**
+ * Boss fights: how a boss moves and chooses, and everything its techniques
+ * put into the arena - marked ground, shockwaves, shots, sweeping beams,
+ * pulls, a chasing light. The techniques are generator scripts (bossMoves.ts)
+ * that yield the seconds to wait.
+ *
+ * Every attack is announced: ground lights up before it is struck, beams
+ * appear thin before they burn, shots can be seen coming.
+ */
+import * as THREE from 'three';
+import type { PlayerController } from '../player/controller';
+import type { AudioSystem, EntityVoiceKind } from '../systems/audio';
+import { BOSSES, HASTE, REST, inZone, phaseOf, pickMove, type BossDef, type BossId, type Situation, type ZoneShape } from './bossDefs';
+import { POSES, applyPose, buildBossMesh, type Pose } from './bossModels';
+import { MOVES } from './bossMoves';
+
+export interface BossHost {
+  fx: THREE.Object3D;
+  player: PlayerController;
+  audio: AudioSystem;
+  toRender: (x: number, z: number) => [number, number];
+  rayWorld: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number) => number | null;
+  round: () => number;
+  hurt: (damage: number) => void;
+  spark: (x: number, y: number, z: number, color: number, size?: number, life?: number) => void;
+}
+
+export type Script = Generator<number, void, unknown>;
+
+/** Gliding along a line (a dash, a jump, a hop aside). */
+interface Glide {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  t: number;
+  dur: number;
+  /** Height of the arc (m). */
+  hop: number;
+  /** Damage on contact (0 = none). */
+  dmg: number;
+}
+
+/** Everything a script may read or change about its boss. */
+export interface Boss {
+  id: BossId;
+  def: BossDef;
+  mesh: THREE.Group;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  t: number;
+  phase: number;
+  script: Script | null;
+  wait: number;
+  rest: number;
+  recent: string[];
+  /** The technique under way, or null. */
+  move: string | null;
+  poseName: string;
+  pose: Pose;
+  poseRate: number;
+  walk: number;
+  speed: number;
+  glide: Glide | null;
+  /** Keeps turning toward the player during the script. */
+  track: boolean;
+  /** Orbiting / side-stepping direction and its timer. */
+  side: number;
+  sideT: number;
+  still: number;
+  far: number;
+  px: number;
+  pz: number;
+  alpha: number;
+  /** Fading out and in (the saint's veil). */
+  ghost: number;
+  flash: number;
+  dying: number;
+}
+
+export interface ZoneOpts extends ZoneShape {
+  warn: number;
+  dmg: number;
+  knock?: number;
+  up?: number;
+  color?: number;
+  /** An object that falls onto it, or rises out of it, as it strikes. */
+  prop?: () => THREE.Object3D;
+  motion?: 'fall' | 'rise';
+  /** Called when it strikes. */
+  then?: () => void;
+  snd?: EntityVoiceKind | null;
+}
+interface Zone extends ZoneOpts {
+  t: number;
+  g: THREE.Group;
+  fill: THREE.Mesh;
+  edge: THREE.Mesh;
+  obj: THREE.Object3D | null;
+  struck: boolean;
+}
+
+interface Wave {
+  x: number;
+  z: number;
+  r: number;
+  speed: number;
+  max: number;
+  dmg: number;
+  hit: boolean;
+  delay: number;
+  mesh: THREE.Group;
+}
+
+export interface ShotOpts {
+  x: number;
+  y: number;
+  z: number;
+  /** Direction (yaw) and speed; `aim` = fly at the player when it leaves. */
+  yaw?: number;
+  aim?: boolean;
+  speed: number;
+  dmg: number;
+  r: number;
+  life: number;
+  mesh: THREE.Object3D;
+  /** Waits in place first (s). */
+  delay?: number;
+  /** Turns toward the player (rad/s). */
+  home?: number;
+  /** Swerves from side to side (m, rad/s). */
+  weave?: [number, number];
+  color: number;
+  /** Radius of the burst where it ends (0 = none). */
+  burst?: number;
+  spin?: number;
+}
+interface Shot extends ShotOpts {
+  vx: number;
+  vy: number;
+  vz: number;
+  t: number;
+  gone: boolean;
+}
+
+export interface BeamOpts {
+  yaw: number;
+  /** Turning speed (rad/s) once it burns. */
+  turn: number;
+  warn: number;
+  dur: number;
+  len: number;
+  w: number;
+  y: number;
+  dmg: number;
+  color: number;
+  /** Low enough to jump over. */
+  low?: boolean;
+}
+interface Beam extends BeamOpts {
+  t: number;
+  boss: Boss;
+  mesh: THREE.Mesh;
+}
+
+interface Spot {
+  x: number;
+  z: number;
+  r: number;
+  speed: number;
+  t: number;
+  life: number;
+  tick: number;
+  mesh: THREE.Group;
+}
+
+const WARN = 0xff3a1c;
+/** After a boss's hit you cannot be hit again for a moment. */
+const MERCY = 0.8;
+const Y = 0.13;
+
+const basic = (color: number, opacity: number, o: THREE.MeshBasicMaterialParameters = {}) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, ...o });
+
+export function disposeTree(o: THREE.Object3D): void {
+  o.traverse((c) => {
+    const m = c as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.geometry.dispose();
+    (m.material as THREE.Material).dispose();
+  });
+  o.removeFromParent();
+}
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+export class BossSystem {
+  readonly zones: Zone[] = [];
+  readonly waves: Wave[] = [];
+  readonly shots: Shot[] = [];
+  readonly beams: Beam[] = [];
+  readonly spots: Spot[] = [];
+  /** Pull toward a point: seconds left, strength (m/s). */
+  private pulls: Array<{ boss: Boss | null; x: number; z: number; t: number; v: number }> = [];
+  private mercy = 0;
+  /** How much faster it acts now (its phase): warnings shorten with the scripts, so they stay together. */
+  private haste = 1;
+
+  constructor(readonly host: BossHost) {}
+
+  create(id: BossId, x: number, z: number): Boss {
+    const def = BOSSES[id];
+    const mesh = buildBossMesh(id);
+    this.host.fx.add(mesh);
+    const p = this.host.player;
+    return { id, def, mesh, x, y: 0, z, yaw: Math.atan2(-(p.x - x), -(p.z - z)), t: 0, phase: 0, script: null, wait: 0, rest: 1.6, recent: [], move: null, poseName: 'roar', pose: {}, poseRate: 5, walk: 0, speed: 0, glide: null, track: true, side: 1, sideT: 3, still: 0, far: 0, px: p.x, pz: p.z, alpha: 0, ghost: 1, flash: 0, dying: -1 };
+  }
+
+  clear(): void {
+    for (const z of this.zones) disposeTree(z.g), z.obj && disposeTree(z.obj);
+    for (const w of this.waves) disposeTree(w.mesh);
+    for (const s of this.shots) disposeTree(s.mesh);
+    for (const b of this.beams) disposeTree(b.mesh);
+    for (const s of this.spots) disposeTree(s.mesh);
+    this.zones.length = this.waves.length = this.shots.length = this.beams.length = this.spots.length = this.pulls.length = 0;
+    this.mercy = 0;
+  }
+
+  // ------------------------------------------------------------ the boss --
+
+  /** One frame of a boss. `hp` = health left (0..1; 0 = beaten). Returns false once it is gone. */
+  update(b: Boss, hp: number, dt: number, stopped = false): boolean {
+    const p = this.host.player;
+    b.t += dt;
+    if (hp <= 0) return this.die(b, dt);
+    b.alpha = Math.min(1, b.alpha + dt * 0.8);
+    const dx = p.x - b.x;
+    const dz = p.z - b.z;
+    const dist = Math.hypot(dx, dz) || 0.001;
+    const face = Math.atan2(-dx, -dz);
+    // How the player is moving about.
+    if (Math.hypot(p.x - b.px, p.z - b.pz) > 3.5) {
+      b.px = p.x;
+      b.pz = p.z;
+      b.still = 0;
+    } else b.still += dt;
+    b.far = dist > 16 ? b.far + dt : Math.max(0, b.far - dt * 2);
+    b.speed = 0;
+    this.haste = HASTE[b.phase];
+    if (!stopped) {
+      if (b.script) {
+        b.wait -= dt * HASTE[b.phase];
+        while (b.script && b.wait <= 0) {
+          const r = b.script.next();
+          if (r.done) this.endMove(b);
+          else b.wait += r.value;
+        }
+        if (b.track && !b.glide) this.turn(b, face, 2.6, dt);
+      } else {
+        this.stroll(b, dist, face, dt);
+        b.rest -= dt;
+        if (b.rest <= 0 && b.alpha >= 1) this.choose(b, hp, dist, face);
+      }
+    }
+    if (b.glide) this.moveGlide(b, dt);
+    this.keepInside(b);
+    // Never stand inside it.
+    if (!b.glide && b.y < 1 && b.ghost > 0.5 && dist < b.def.body) {
+      p.kx += (dx / dist) * 40 * dt;
+      p.kz += (dz / dist) * 40 * dt;
+    }
+    this.render(b, dt);
+    return true;
+  }
+
+  private choose(b: Boss, hp: number, dist: number, face: number): void {
+    const next = phaseOf(hp);
+    if (next > b.phase) {
+      b.phase++;
+      this.begin(b, 'roar', roar(this, b));
+      return;
+    }
+    const p = this.host.player;
+    const s: Situation = { dist, hp, edge: this.host.round() - Math.hypot(p.x, p.z), behind: Math.abs(wrap(face - b.yaw)) > 1.9, still: b.still, far: b.far };
+    const m = pickMove(b.def, s, b.recent, Math.random);
+    b.recent.push(m.id);
+    if (b.recent.length > 4) b.recent.shift();
+    this.begin(b, m.id, MOVES[b.id][m.id](this, b));
+  }
+
+  /** Start a technique (also used by tests and the developer's lab). */
+  begin(b: Boss, id: string, script: Script): void {
+    b.move = id;
+    b.script = script;
+    b.wait = 0;
+    b.track = true;
+  }
+
+  private endMove(b: Boss): void {
+    b.script = null;
+    b.move = null;
+    b.rest = REST[b.phase] * (0.8 + Math.random() * 0.4);
+    b.track = true;
+    this.pose(b, 'rest', 4);
+  }
+
+  /** Between techniques: keep its favourite distance, circling. */
+  private stroll(b: Boss, dist: number, face: number, dt: number): void {
+    b.sideT -= dt;
+    if (b.sideT <= 0) {
+      b.side = -b.side;
+      b.sideT = 3 + Math.random() * 4;
+    }
+    const v = b.def.walk * HASTE[b.phase];
+    if (b.id === 'drifter') {
+      // Always swimming: steer along a wide circle around the player.
+      const want = face + b.side * (dist < b.def.keep ? 1.9 : 1.15);
+      const out = Math.hypot(b.x, b.z) > this.host.round() - 9;
+      this.turn(b, out ? Math.atan2(b.x, b.z) + b.side * 0.7 : want, 1.5, dt);
+      this.step(b, b.yaw, v, dt);
+      return;
+    }
+    this.turn(b, face, 2.4, dt);
+    const gap = dist - b.def.keep;
+    const f = Math.abs(gap) < 1.5 ? 0 : Math.sign(gap) * v;
+    const dirF = b.yaw;
+    if (f) this.step(b, f > 0 ? dirF : dirF + Math.PI, Math.abs(f) * (f > 0 ? 1 : 0.6), dt);
+    this.step(b, b.yaw + (Math.PI / 2) * b.side, v * 0.4, dt);
+  }
+
+  private step(b: Boss, yaw: number, v: number, dt: number): void {
+    b.x -= Math.sin(yaw) * v * dt;
+    b.z -= Math.cos(yaw) * v * dt;
+    b.speed = Math.max(b.speed, v);
+    b.walk += v * dt * (b.id === 'clown' ? 1.5 : 1.15);
+  }
+
+  private turn(b: Boss, to: number, rate: number, dt: number): void {
+    const d = wrap(to - b.yaw);
+    b.yaw = wrap(b.yaw + Math.sign(d) * Math.min(Math.abs(d), rate * HASTE[b.phase] * dt));
+  }
+
+  private keepInside(b: Boss): void {
+    const lim = this.host.round() - b.def.margin;
+    const d = Math.hypot(b.x, b.z);
+    if (d > lim) {
+      b.x *= lim / d;
+      b.z *= lim / d;
+    }
+  }
+
+  private moveGlide(b: Boss, dt: number): void {
+    const g = b.glide!;
+    g.t += dt * HASTE[b.phase];
+    const k = Math.min(1, g.t / g.dur);
+    b.x = g.x0 + (g.x1 - g.x0) * k;
+    b.z = g.z0 + (g.z1 - g.z0) * k;
+    b.y = g.hop * 4 * k * (1 - k);
+    const v = Math.hypot(g.x1 - g.x0, g.z1 - g.z0) / g.dur;
+    b.speed = v;
+    b.walk += v * dt * 0.6;
+    if (g.dmg > 0 && b.y < 1.2) {
+      const p = this.host.player;
+      const dx = p.x - b.x;
+      const dz = p.z - b.z;
+      const f = -Math.sin(b.yaw) * dx - Math.cos(b.yaw) * dz;
+      const s = Math.cos(b.yaw) * dx - Math.sin(b.yaw) * dz;
+      const [front, back] = b.id === 'drifter' ? [6.2 * b.def.scale, 6 * b.def.scale] : [b.def.body, b.def.body];
+      if (f < front && f > -back && Math.abs(s) < b.def.body * 0.75 + 0.3) this.hit(g.dmg, Math.cos(b.yaw) * Math.sign(s || 1) - Math.sin(b.yaw) * 0.6, -Math.sin(b.yaw) * Math.sign(s || 1) - Math.cos(b.yaw) * 0.6, 13, 5);
+    }
+    if (k >= 1) {
+      b.glide = null;
+      b.y = 0;
+    }
+  }
+
+  private die(b: Boss, dt: number): boolean {
+    if (b.dying < 0) {
+      b.dying = 0;
+      b.script = null;
+      b.glide = null;
+      this.clear();
+      this.pose(b, 'roar', 2.5);
+      this.say(b, 'groan', 0.55);
+      this.say(b, 'boom', 0.6);
+    }
+    b.dying += dt;
+    b.y = Math.max(0, b.y - dt * 6) - Math.max(0, b.dying - 1) * 0.5;
+    b.alpha = Math.max(0, 1 - Math.max(0, b.dying - 0.8) / 2.2);
+    if (Math.random() < dt * 14) this.host.spark(b.x + (Math.random() - 0.5) * 3, 0.5 + Math.random() * 4.5, b.z + (Math.random() - 0.5) * 3, Math.random() < 0.5 ? 0xffffff : 0xffd890, 5, 0.7);
+    this.render(b, dt);
+    return b.dying < 3.1;
+  }
+
+  private render(b: Boss, dt: number): void {
+    const want = POSES[b.id][b.poseName] ?? {};
+    const k = 1 - Math.exp(-dt * b.poseRate);
+    for (const n of new Set([...Object.keys(want), ...Object.keys(b.pose)])) {
+      const v = (b.pose[n] ?? 0) + ((want[n] ?? 0) - (b.pose[n] ?? 0)) * k;
+      if (Math.abs(v) < 1e-4 && !want[n]) delete b.pose[n];
+      else b.pose[n] = v;
+    }
+    applyPose(b.mesh, b.id, b.pose, b.t, b.walk, b.speed);
+    const [rx, rz] = this.host.toRender(b.x, b.z);
+    b.mesh.position.set(rx, b.y, rz);
+    b.mesh.rotation.y = b.yaw;
+    b.flash = Math.max(0, b.flash - dt * 6);
+    const a = b.alpha * b.ghost;
+    b.mesh.visible = a > 0.01;
+    b.mesh.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const mat = m.material as THREE.MeshBasicMaterial;
+      mat.userData.base ??= mat.opacity;
+      mat.userData.col ??= mat.color.clone();
+      mat.opacity = (mat.userData.base as number) * a;
+      mat.color.copy(mat.userData.col as THREE.Color).lerp(RED, b.flash * 0.55);
+    });
+  }
+
+  // ------------------------------------------------- vocabulary of scripts --
+
+  pose(b: Boss, name: string, rate = 7): void {
+    b.poseName = name;
+    b.poseRate = rate;
+  }
+
+  say(b: { x: number; z: number }, kind: EntityVoiceKind, pitch = 0.7): void {
+    const p = this.host.player;
+    const dx = b.x - p.x;
+    const dz = b.z - p.z;
+    const d = Math.hypot(dx, dz) || 1;
+    this.host.audio.entityVoice(kind, (dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) / d, Math.min(d, 22) * 0.6, { pitch });
+  }
+
+  /** A soft musical note (bell, flute, toy). */
+  note(b: { x: number; z: number }, kind: 'bell' | 'flute' | 'toy' | 'whale', freq: number, dur = 0.5): void {
+    const p = this.host.player;
+    const dx = b.x - p.x;
+    const dz = b.z - p.z;
+    const d = Math.hypot(dx, dz) || 1;
+    this.host.audio.bossNote(kind, freq, dur, (dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) / d, d);
+  }
+
+  face(b: Boss): number {
+    const p = this.host.player;
+    return Math.atan2(-(p.x - b.x), -(p.z - b.z));
+  }
+
+  dist(b: Boss): number {
+    return Math.hypot(this.host.player.x - b.x, this.host.player.z - b.z);
+  }
+
+  /** Where the player will be in `s` seconds if they carry on (kept inside the ring). */
+  lead(s: number): [number, number] {
+    const p = this.host.player;
+    return this.inside(p.x + this.vx * s, p.z + this.vz * s, 1);
+  }
+
+  inside(x: number, z: number, m: number): [number, number] {
+    const lim = this.host.round() - m;
+    const d = Math.hypot(x, z);
+    return d > lim ? [(x * lim) / d, (z * lim) / d] : [x, z];
+  }
+
+  glide(b: Boss, x: number, z: number, dur: number, hop = 0, dmg = 0): number {
+    const [x1, z1] = this.inside(x, z, b.def.margin);
+    b.glide = { x0: b.x, z0: b.z, x1, z1, t: 0, dur, hop, dmg };
+    return dur + 0.02;
+  }
+
+  zone(o: ZoneOpts): void {
+    const color = o.color ?? WARN;
+    const g = new THREE.Group();
+    const geo = () => {
+      if (o.shape === 'line') return new THREE.PlaneGeometry(o.w, o.r).rotateX(-Math.PI / 2).translate(0, 0, -o.r / 2);
+      return new THREE.CircleGeometry(o.r, 44, o.shape === 'fan' ? Math.PI / 2 - o.w / 2 : 0, o.shape === 'fan' ? o.w : Math.PI * 2).rotateX(-Math.PI / 2);
+    };
+    const base = new THREE.Mesh(geo(), basic(color, 0.2));
+    const fill = new THREE.Mesh(geo(), basic(color, 0.38));
+    fill.position.y = 0.01;
+    const rim =
+      o.shape === 'line'
+        ? new THREE.Mesh(new THREE.PlaneGeometry(o.w + 0.14, o.r + 0.14).rotateX(-Math.PI / 2).translate(0, -0.01, -o.r / 2), basic(0xfff0c8, 0.35))
+        : new THREE.Mesh(new THREE.RingGeometry(o.r - 0.09, o.r, 44, 1, o.shape === 'fan' ? Math.PI / 2 - o.w / 2 : 0, o.shape === 'fan' ? o.w : Math.PI * 2).rotateX(-Math.PI / 2).translate(0, 0.015, 0), basic(0xfff0c8, 0.8));
+    g.add(base, fill, rim);
+    g.rotation.y = o.yaw;
+    this.host.fx.add(g);
+    const obj = o.prop?.() ?? null;
+    if (obj) {
+      obj.visible = false;
+      this.host.fx.add(obj);
+    }
+    this.zones.push({ ...o, warn: o.warn / this.haste, t: 0, g, fill, edge: rim, obj, struck: false });
+  }
+
+  wave(x: number, z: number, o: { speed?: number; max?: number; dmg?: number; delay?: number; color?: number } = {}): void {
+    const g = new THREE.Group();
+    const c = o.color ?? 0xffb060;
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.55, 64, 1, true).translate(0, 0.28, 0), basic(c, 0.5)));
+    g.add(new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64).rotateX(-Math.PI / 2), basic(c, 0.45)));
+    g.visible = false;
+    this.host.fx.add(g);
+    this.waves.push({ x, z, r: 0.4, speed: o.speed ?? 9, max: o.max ?? 26, dmg: o.dmg ?? 18, hit: false, delay: o.delay ?? 0, mesh: g });
+  }
+
+  shot(o: ShotOpts): void {
+    this.host.fx.add(o.mesh);
+    this.shots.push({ ...o, vx: 0, vy: 0, vz: 0, t: 0, gone: false });
+  }
+
+  beam(b: Boss, o: BeamOpts): void {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -0.5), basic(o.color, 0.5, { blending: THREE.AdditiveBlending }));
+    this.host.fx.add(mesh);
+    this.beams.push({ ...o, t: 0, boss: b, mesh });
+  }
+
+  spot(x: number, z: number, r: number, speed: number, life: number): void {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.CircleGeometry(r, 40).rotateX(-Math.PI / 2), basic(0xfff2a8, 0.4)));
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.3, r, 24, 30, 1, true).translate(0, 12, 0), basic(0xfff2a8, 0.11, { blending: THREE.AdditiveBlending })));
+    this.host.fx.add(g);
+    this.spots.push({ x, z, r, speed, t: 0, life, tick: 1, mesh: g });
+  }
+
+  /** Draw the player toward the boss (or a point) at `v` m/s. */
+  pull(b: Boss | null, t: number, v: number, x = 0, z = 0): void {
+    this.pulls.push({ boss: b, x, z, t, v });
+  }
+
+  hit(dmg: number, kx = 0, kz = 0, knock = 0, up = 0): boolean {
+    if (this.mercy > 0) return false;
+    this.mercy = MERCY;
+    this.host.hurt(dmg);
+    if (knock) this.host.player.knock(kx || 0.01, kz, knock, up);
+    return true;
+  }
+
+  // ----------------------------------------------------------- everything --
+
+  private vx = 0;
+  private vz = 0;
+  private lx = 0;
+  private lz = 0;
+
+  /** One frame of everything the techniques left in the arena. */
+  updateHazards(dt: number): void {
+    const p = this.host.player;
+    this.mercy = Math.max(0, this.mercy - dt);
+    if (dt > 0) {
+      const [vx, vz] = [(p.x - this.lx) / dt, (p.z - this.lz) / dt];
+      const ok = Math.hypot(vx, vz) < 12;
+      const k = Math.min(1, dt * 6);
+      this.vx += ((ok ? vx : 0) - this.vx) * k;
+      this.vz += ((ok ? vz : 0) - this.vz) * k;
+    }
+    this.lx = p.x;
+    this.lz = p.z;
+    this.updateZones(dt);
+    this.updateWaves(dt);
+    this.updateShots(dt);
+    this.updateBeams(dt);
+    this.updateSpots(dt);
+    for (let i = this.pulls.length - 1; i >= 0; i--) {
+      const q = this.pulls[i];
+      q.t -= dt;
+      const [x, z] = q.boss ? [q.boss.x, q.boss.z] : [q.x, q.z];
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (d > 2.6 && p.grounded) {
+        // (Ground drag is 6/s: this settles at v.)
+        p.kx += ((x - p.x) / d) * q.v * 6 * dt;
+        p.kz += ((z - p.z) / d) * q.v * 6 * dt;
+      }
+      if (q.t <= 0) this.pulls.splice(i, 1);
+    }
+  }
+
+  private updateZones(dt: number): void {
+    const p = this.host.player;
+    for (let i = this.zones.length - 1; i >= 0; i--) {
+      const z = this.zones[i];
+      z.t += dt;
+      const [rx, rz] = this.host.toRender(z.x, z.z);
+      z.g.position.set(rx, Y, rz);
+      const k = Math.min(1, z.t / z.warn);
+      if (z.shape === 'line') z.fill.scale.set(1, 1, Math.max(0.01, k));
+      else z.fill.scale.set(Math.max(0.01, k), 1, Math.max(0.01, k));
+      const after = z.t - z.warn;
+      if (z.obj) {
+        z.obj.position.set(rx, 0, rz);
+        if (z.motion === 'fall') {
+          z.obj.visible = after > -0.32;
+          z.obj.position.y = Math.max(0, -after) * 45;
+        } else {
+          z.obj.visible = after > -0.02;
+          z.obj.position.y = after < 0.1 ? -2.6 * (1 - Math.max(0, after) / 0.1) : -Math.max(0, after - 0.5) * 7;
+        }
+      }
+      if (after >= 0 && !z.struck) {
+        z.struck = true;
+        (z.fill.material as THREE.MeshBasicMaterial).color.set(0xfff4d8);
+        if (z.snd !== null) this.say(z, z.snd ?? 'boom', 0.9);
+        for (let n = 0; n < 5; n++) {
+          const u = Math.random();
+          const [sx, sz] = z.shape === 'line' ? [z.x - Math.sin(z.yaw) * z.r * u, z.z - Math.cos(z.yaw) * z.r * u] : [z.x + (Math.random() - 0.5) * z.r * (z.shape === 'fan' ? 0.6 : 1.2), z.z + (Math.random() - 0.5) * z.r * (z.shape === 'fan' ? 0.6 : 1.2)];
+          this.host.spark(sx, 0.4 + Math.random(), sz, z.color ?? 0xffb060, 3 + Math.random() * 4, 0.35);
+        }
+        if (p.y < 2.2 && z.dmg > 0 && inZone(z, p.x, p.z)) {
+          const [kx, kz] = z.shape === 'circle' ? [p.x - z.x, p.z - z.z] : [-Math.sin(z.yaw), -Math.cos(z.yaw)];
+          this.hit(z.dmg, kx, kz, z.knock ?? 7, z.up ?? 3.5);
+        }
+        z.then?.();
+      }
+      if (after > 0) for (const m of z.g.children as THREE.Mesh[]) (m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.75 - after * 3);
+      if (after > (z.obj ? 0.85 : 0.26)) {
+        disposeTree(z.g);
+        if (z.obj) disposeTree(z.obj);
+        this.zones.splice(i, 1);
+      }
+    }
+  }
+
+  private updateWaves(dt: number): void {
+    const p = this.host.player;
+    for (let i = this.waves.length - 1; i >= 0; i--) {
+      const w = this.waves[i];
+      if (w.delay > 0) {
+        w.delay -= dt;
+        continue;
+      }
+      const r0 = w.r;
+      w.r += w.speed * dt;
+      const [rx, rz] = this.host.toRender(w.x, w.z);
+      w.mesh.visible = true;
+      w.mesh.position.set(rx, Y, rz);
+      w.mesh.scale.set(w.r, 1, w.r);
+      const fade = Math.min(1, (w.max - w.r) / 5);
+      (w.mesh.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.5 * fade;
+      (w.mesh.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.45 * fade;
+      const d = Math.hypot(p.x - w.x, p.z - w.z);
+      // Jump over it.
+      if (!w.hit && d > r0 - 0.35 && d < w.r + 0.2) {
+        if (p.grounded || p.y < 0.35) {
+          w.hit = true;
+          this.hit(w.dmg, p.x - w.x, p.z - w.z, 6, 3);
+        } else if (d < w.r - 0.1) w.hit = true;
+      }
+      if (w.r >= w.max) {
+        disposeTree(w.mesh);
+        this.waves.splice(i, 1);
+      }
+    }
+  }
+
+  private updateShots(dt: number): void {
+    const p = this.host.player;
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i];
+      s.t += dt;
+      const wait = s.delay ?? 0;
+      if (s.t >= wait) {
+        if (!s.vx && !s.vz) {
+          // Off it goes.
+          if (s.aim) {
+            const [tx, tz] = [p.x + this.vx * 0.12, p.z + this.vz * 0.12];
+            const l = Math.hypot(tx - s.x, p.y + 1 - s.y, tz - s.z) || 1;
+            s.vx = ((tx - s.x) / l) * s.speed || 0.001;
+            s.vy = ((p.y + 1 - s.y) / l) * s.speed;
+            s.vz = ((tz - s.z) / l) * s.speed;
+          } else {
+            s.vx = -Math.sin(s.yaw ?? 0) * s.speed || 0.001;
+            s.vz = -Math.cos(s.yaw ?? 0) * s.speed;
+          }
+        }
+        if (s.home) {
+          const a = Math.atan2(-s.vx, -s.vz);
+          const want = Math.atan2(-(p.x - s.x), -(p.z - s.z));
+          const n = a + Math.max(-s.home * dt, Math.min(s.home * dt, wrap(want - a)));
+          s.vx = -Math.sin(n) * s.speed;
+          s.vz = -Math.cos(n) * s.speed;
+          s.vy = Math.max(-2, Math.min(2, (p.y + 1.1 - s.y) * 1.5));
+        }
+        const wv = s.weave ? s.weave[0] * s.weave[1] * Math.cos(s.t * s.weave[1]) : 0;
+        const h = Math.hypot(s.vx, s.vz) || 1;
+        const mx = (s.vx + (-s.vz / h) * wv) * dt;
+        const my = s.vy * dt;
+        const mz = (s.vz + (s.vx / h) * wv) * dt;
+        const len = Math.hypot(mx, my, mz) || 1e-6;
+        const wall = this.host.rayWorld(s.x, s.y, s.z, mx / len, my / len, mz / len, len);
+        // Nearest point of this step to the player's upright body.
+        const f = Math.max(0, Math.min(1, ((p.x - s.x) * mx + (p.z - s.z) * mz) / (mx * mx + mz * mz || 1)));
+        const near = Math.hypot(s.x + mx * f - p.x, s.z + mz * f - p.z);
+        const hy = s.y + my * f;
+        s.x += mx;
+        s.y += my;
+        s.z += mz;
+        const touch = near < s.r + 0.32 && hy > p.y - s.r && hy < p.y + 1.8 + s.r;
+        if (touch) {
+          this.hit(s.dmg, s.vx, s.vz, 4, 2);
+          s.gone = true;
+        } else if (wall !== null || s.t > wait + s.life || s.y < 0) {
+          s.gone = true;
+          if (s.burst && Math.hypot(p.x - s.x, p.z - s.z) < s.burst) this.hit(s.dmg * 0.7, p.x - s.x, p.z - s.z, 6, 3);
+        }
+        if (s.gone) {
+          this.host.spark(s.x, Math.max(0.2, s.y), s.z, s.color, s.burst ? s.burst * 7 : 3 + s.r * 8, 0.3);
+          if (s.burst) this.say(s, 'boom', 1.1);
+          disposeTree(s.mesh);
+          this.shots.splice(i, 1);
+          continue;
+        }
+      }
+      const [rx, rz] = this.host.toRender(s.x, s.z);
+      s.mesh.position.set(rx, s.y + (s.t < wait ? Math.sin(s.t * 5) * 0.08 : 0), rz);
+      if (s.vx || s.vz) s.mesh.rotation.y = Math.atan2(-s.vx, -s.vz);
+      if (s.spin) s.mesh.rotation.z += s.spin * dt;
+    }
+  }
+
+  private updateBeams(dt: number): void {
+    const p = this.host.player;
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const m = this.beams[i];
+      m.t += dt;
+      const burning = m.t >= m.warn;
+      if (burning) m.yaw += m.turn * dt;
+      const b = m.boss;
+      const [fx, fz] = [-Math.sin(m.yaw), -Math.cos(m.yaw)];
+      // It starts at the boss and slopes down to the height of your chest (cover stops it).
+      const wall = this.host.rayWorld(b.x, 1.2, b.z, fx, 0, fz, m.len);
+      const len = wall ?? m.len;
+      const [rx, rz] = this.host.toRender(b.x, b.z);
+      m.mesh.position.set(rx, m.y, rz);
+      m.mesh.rotation.set(m.low ? 0 : -Math.atan2(m.y - 0.6, Math.max(6, len)), m.yaw, 0, 'YXZ');
+      const w = burning ? m.w * (0.85 + Math.random() * 0.3) : 0.05;
+      m.mesh.scale.set(w, m.low ? 0.4 : w, len);
+      (m.mesh.material as THREE.MeshBasicMaterial).opacity = burning ? 0.75 : 0.35 + 0.3 * Math.sin(m.t * 30);
+      if (burning) {
+        const dx = p.x - b.x;
+        const dz = p.z - b.z;
+        const f = dx * fx + dz * fz;
+        const s = Math.abs(dx * fz - dz * fx);
+        if (f > 0 && f < len + 0.3 && s < m.w / 2 + 0.3 && !(m.low && p.y > 0.4 && !p.grounded)) this.hit(m.dmg, dx, dz, 4, 2);
+        if (Math.random() < dt * 30) this.host.spark(b.x + fx * (len - 0.2), 0.8, b.z + fz * (len - 0.2), m.color, 5, 0.25);
+      }
+      if (m.t > m.warn + m.dur || b.dying >= 0) {
+        disposeTree(m.mesh);
+        this.beams.splice(i, 1);
+      }
+    }
+  }
+
+  private updateSpots(dt: number): void {
+    const p = this.host.player;
+    for (let i = this.spots.length - 1; i >= 0; i--) {
+      const s = this.spots[i];
+      s.t += dt;
+      const dx = p.x - s.x;
+      const dz = p.z - s.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const v = Math.min(s.speed, d * 3);
+      s.x += (dx / d) * v * dt;
+      s.z += (dz / d) * v * dt;
+      const [rx, rz] = this.host.toRender(s.x, s.z);
+      s.mesh.position.set(rx, Y, rz);
+      s.tick -= dt;
+      if (d < s.r && s.tick <= 0 && s.t > 0.9) {
+        s.tick = 0.6;
+        this.hit(9);
+      }
+      if (s.t > s.life) {
+        disposeTree(s.mesh);
+        this.spots.splice(i, 1);
+      }
+    }
+  }
+}
+
+const RED = new THREE.Color(0xff2020);
+
+/** A change of phase: a roar that throws you back, then it is faster. */
+function* roar(s: BossSystem, b: Boss): Script {
+  s.pose(b, 'roar', 5);
+  s.say(b, 'roar', 0.5);
+  yield 0.7;
+  s.wave(b.x, b.z, { speed: 13, max: 30, dmg: 12, color: 0xff8060 });
+  s.say(b, 'stomp', 0.6);
+  yield 1.1;
+}

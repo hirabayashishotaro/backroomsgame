@@ -27,7 +27,9 @@ import { waterTime } from './systems/water';
 import { ENDING_LEVEL, EscapeProgress, LECTURE_LEVEL, isEndingLevel, type EscapeStage } from './systems/escape';
 import { LECTURE_T, LectureEnding, type Slide } from './world/lectureEnding';
 import { ModelViewer } from './ui/modelViewer';
-import { buildChimeraMesh, buildEntityMesh, disposeEntityMesh } from './entities/models';
+import { bossKey, bossOf } from './entities/bossDefs';
+import { creatureMesh } from './entities/creature';
+import { disposeEntityMesh } from './entities/models';
 import { Crowd } from './world/crowd';
 import { missingMat } from './entities/models';
 import { Journal } from './systems/journal';
@@ -38,7 +40,7 @@ import { AMMO_MAX, AMMO_PICKUP, WEAPONS, type WeaponId } from './weapons/weaponD
 import { ViewModel } from './weapons/viewmodel';
 import { EntitySystem } from './entities/entitySystem';
 import { CHIMERA_HAND_WEIGHT, Director, entityTableFor, giantAllowed, isHandTable } from './entities/director';
-import { bossGenome, chimeraGenome, chimeraSpecies, type ChimeraGenome } from './entities/chimera';
+import { chimeraGenome, chimeraSpecies, type ChimeraGenome } from './entities/chimera';
 import { ALL_ENTITIES, ENTITIES, type EntityKind } from './entities/entityDefs';
 import { arenaSlots, isBossLevel } from './levels/hand/bossArena';
 import { augmentLoot } from './items/weaponLoot';
@@ -325,27 +327,23 @@ export class Game {
         this.audio.hurt();
         this.hud.hurtFlash();
       },
-      onSeen: (kind, name, genome) => {
-        if (kind === 'boss') return;
+      onSeen: (kind, name, genome, boss) => {
         // The journal remembers it for this level, and the bestiary keeps its model.
-        const key = genome ? 'chimera:' + genome.seed : kind;
+        const key = boss ? bossKey(boss) : genome ? 'chimera:' + genome.seed : kind;
         const c = { key, kind, name: name ?? ENTITIES[kind].name, genome };
         this.bestiary.meet({ id: this.level.id, title: this.level.title }, c);
         if (this.journal.meet(this.level.id, c)) this.hud.message(t('entity.seen', { name: c.name }), 2.5);
       },
-      onKilled: (kind, at, name, genome) => {
+      onKilled: (kind, at, name, genome, boss) => {
         this.hud.message(t('entity.killed', { name: name ?? ENTITIES[kind].name }), 2);
-        if (kind === 'boss') this.onBossDown();
-        // (The stand-in bosses are not written into the bestiary; the hand-designed ones will be.)
-        else {
-          // Defeated without having been looked at: it still goes into the bestiary.
-          const key = genome ? 'chimera:' + genome.seed : kind;
-          const c = { key, kind, name: name ?? ENTITIES[kind].name, genome };
-          this.journal.meet(this.level.id, c);
-          this.journal.defeat(key);
-          this.bestiary.meet({ id: this.level.id, title: this.level.title }, c);
-          this.bestiary.defeat(key);
-        }
+        if (kind === 'boss') this.onBossDown(name ?? ENTITIES.boss.name);
+        // Defeated without having been looked at: it still goes into the bestiary.
+        const key = boss ? bossKey(boss) : genome ? 'chimera:' + genome.seed : kind;
+        const c = { key, kind, name: name ?? ENTITIES[kind].name, genome };
+        this.journal.meet(this.level.id, c);
+        this.journal.defeat(key);
+        this.bestiary.meet({ id: this.level.id, title: this.level.title }, c);
+        this.bestiary.defeat(key);
         // Often a witch leaves its staff behind (30%).
         if (kind === 'witch' && this.rng.float() < STAFF_DROP_P) this.spawnItemAt('staff', at.x, at.y, at.z);
         if (this.mode === 'escape') {
@@ -542,7 +540,7 @@ export class Game {
     for (const c of [...creatures].sort((a, b) => b.defeated - a.defeated).slice(0, 3)) {
       let model: THREE.Group;
       try {
-        model = c.genome ? buildChimeraMesh(c.genome as ChimeraGenome) : buildEntityMesh(c.kind as EntityKind);
+        model = creatureMesh(c);
       } catch {
         continue;
       }
@@ -1912,7 +1910,7 @@ export class Game {
       this.bossT -= dt;
       if (this.bossT > 0) return;
       this.bossT = 2.5;
-      this.ents.spawnAt('boss', 0, 0, 0, bossGenome(hashString(this.level.id)));
+      this.ents.spawnBoss(bossOf(this.level.id), 0, 0);
       this.audio.entityVoice('roar', 0, 12);
       return;
     }
@@ -1936,7 +1934,7 @@ export class Game {
   }
 
   /** The boss fell: the way on opens in the middle of the ring. */
-  private onBossDown(): void {
+  private onBossDown(name: string): void {
     this.arenaWon = this.level.id;
     this.hud.bossBar(null);
     // Not on top of you.
@@ -1944,7 +1942,7 @@ export class Game {
     const d = Math.hypot(p.x, p.z);
     const [x, z] = d < 2 ? [d > 0.01 ? (-p.x / d) * 2 : 2, d > 0.01 ? (-p.z / d) * 2 : 0] : [0, 0];
     this.spawnDoorAt(x, 0, z, Math.atan2(p.x - x, p.z - z), 'boss-exit');
-    this.hud.showBanner(t('boss.down'), '');
+    this.hud.showBanner(t('boss.down', { name }), '');
   }
 
   private updateEntities(dt: number): void {

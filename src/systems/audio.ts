@@ -429,6 +429,32 @@ export class AudioSystem {
     o.stop(t + dur + 0.05);
   }
 
+  /** The bosses' musical notes: a bell, a wooden flute, a toy organ, a whale's call. Soft, no piercing overtones. */
+  bossNote(kind: 'bell' | 'flute' | 'toy' | 'whale', freq: number, dur: number, pan: number, dist: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const v = 0.16 / (1 + dist * 0.03);
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan)) * 0.7;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1500;
+    p.connect(lp).connect(this.entityBus);
+    if (kind === 'bell') {
+      for (const [k, g] of [[1, 1], [2.01, 0.35], [2.76, 0.16]]) this.tone(t, 'sine', freq * k, freq * k, dur, this.env(t, v * g, 0.008, dur * (k > 1 ? 0.6 : 1)), p);
+    } else if (kind === 'toy') {
+      this.tone(t, 'triangle', freq, freq * 0.99, dur, this.env(t, v * 0.8, 0.01, dur), p);
+      this.tone(t, 'sine', freq * 2, freq * 2, dur * 0.5, this.env(t, v * 0.25, 0.005, dur * 0.5), p);
+    } else if (kind === 'whale') {
+      this.tone(t, 'sine', freq * 0.7, freq, dur, this.env(t, v * 1.2, dur * 0.35, dur * 0.65), p);
+      this.tone(t, 'triangle', freq * 0.35, freq * 0.5, dur, this.env(t, v * 0.7, dur * 0.3, dur * 0.7), p);
+    } else {
+      this.tone(t, 'triangle', freq * 0.985, freq, dur, this.env(t, v, 0.05, dur), p);
+      this.noise(t, dur * 0.6, 'bandpass', Math.min(1400, freq * 2), 2, p, this.env(t, v * 0.18, 0.03, dur * 0.6));
+    }
+  }
+
   /** Gunshot: crack + body + room tail. */
   gunshot(kind: 'pistol' | 'magnum'): void {
     const ctx = this.ctx;

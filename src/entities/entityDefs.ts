@@ -187,9 +187,9 @@ export const ENTITIES: Record<EntityKind, EntityDef> = {
     hint: '黒と紫の格子模様の人型。テクスチャが読み込めなかったような姿で、ときどき跳ぶように位置がずれる。襲ってはこない。世界のほつれそのもの。',
   },
   boss: {
-    // Boss-class entities live only in the boss arenas. Each carries its own body (chimera.ts bossGenome) until the hand-designed ones arrive.
+    // Boss-class entities live only in the boss arenas; each has its own body, health and techniques (bossDefs.ts).
     kind: 'boss',
-    name: '円の主',
+    name: 'ボス',
     hp: 1000 * HP_SCALE,
     damage: 35,
     walk: 2,

@@ -5,6 +5,7 @@
 import { HAND_LEVEL_IDS, hasHandLevel, resolveLevel } from '../levels/registry';
 import { genomeOf, GRAMMAR_LABEL, makeGeneratedLevel, SKY_LABEL } from '../levels/procedural/generated';
 import { ARENA_THEMES } from '../levels/hand/bossArena';
+import { BOSSES, bossOf } from '../entities/bossDefs';
 import { t } from './i18n';
 
 export interface LevelEntry {
@@ -41,7 +42,7 @@ export function arenaEntries(): LevelEntry[] {
   return ARENA_THEMES.flatMap((th) =>
     [1, 2, 3].map((n) => {
       const L = resolveLevel(`boss:${th}:${n}`);
-      return { id: L.id, label: `${L.title} — ${L.name}`, sub: `${L.kindLabel}${L.sky ? '・' + SKY_LABEL[L.sky.kind] : '・屋内'}` };
+      return { id: L.id, label: `${L.title} — ${L.name}`, sub: `${BOSSES[bossOf(L.id)].name} / ${L.kindLabel}${L.sky ? '・' + SKY_LABEL[L.sky.kind] : '・屋内'}` };
     }),
   );
 }

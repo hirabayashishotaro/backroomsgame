@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ARENA_S, ARENA_THEMES, arenaGenome, arenaSlots } from '../src/levels/hand/bossArena';
 import { ARENA_DOOR_SHARE, arenaBehind, makeGenContext, resolveExitTarget, resolveLevel } from '../src/levels/registry';
 import { entityTableFor } from '../src/entities/director';
-import { bossGenome } from '../src/entities/chimera';
+import { BOSS_IDS, bossOf } from '../src/entities/bossDefs';
 import { materialTable } from '../src/world/materialTable';
 
 const ids = ARENA_THEMES.flatMap((t) => [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `boss:${t}:${n}`));
@@ -99,14 +99,9 @@ describe('boss arenas', () => {
     expect(resolveExitTarget(9, id, out, 'x').startsWith('boss:')).toBe(false);
   });
 
-  it('holds only its boss, who is large and tough', () => {
+  it('holds only its boss: always the same one, and all four can be met', () => {
     expect(entityTableFor(ids[0], { dark: false, safe: false })).toEqual([]);
-    for (let s = 1; s < 60; s++) {
-      const g = bossGenome(s);
-      expect(g.scale).toBeGreaterThanOrEqual(2.5);
-      expect(g.hp).toBeGreaterThan(3000);
-      expect(['contact', 'burst']).not.toContain(g.attack);
-      expect(g.hitboxes.length).toBeGreaterThan(0);
-    }
+    for (const id of ids) expect(bossOf(id)).toBe(bossOf(id));
+    expect(new Set(ids.map(bossOf)).size).toBe(BOSS_IDS.length);
   });
 });

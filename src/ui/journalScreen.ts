@@ -3,9 +3,9 @@ import { layoutGraph, type Journal } from '../systems/journal';
 import { resolveLevel } from '../levels/registry';
 import { t } from './i18n';
 import { ModelViewer } from './modelViewer';
-import { buildChimeraMesh, buildEntityMesh, disposeEntityMesh } from '../entities/models';
+import { creatureHint, creatureMesh } from '../entities/creature';
+import { buildEntityMesh, disposeEntityMesh } from '../entities/models';
 import { ENTITIES, type EntityKind } from '../entities/entityDefs';
-import type { ChimeraGenome } from '../entities/chimera';
 import type * as THREE from 'three';
 import type { Bestiary, BestiaryEntry } from '../systems/bestiary';
 
@@ -201,7 +201,7 @@ export class JournalScreen {
 
   private modelOf(c: BestiaryEntry): THREE.Group {
     try {
-      return c.genome ? buildChimeraMesh(c.genome as ChimeraGenome) : buildEntityMesh(c.kind as EntityKind);
+      return creatureMesh(c);
     } catch {
       return buildEntityMesh('bug');
     }
@@ -252,7 +252,7 @@ export class JournalScreen {
         nm.textContent = e.name;
         const sub = document.createElement('div');
         sub.className = 'sub';
-        sub.textContent = (e.kind === 'chimera' ? t('journal.randomEntity') + ' / ' : '') + t('journal.defeated', { n: e.defeated });
+        sub.textContent = (e.kind === 'chimera' ? t('journal.randomEntity') + ' / ' : e.kind === 'boss' ? t('journal.boss') + ' / ' : '') + t('journal.defeated', { n: e.defeated });
         b.append(nm, sub);
         b.onclick = () => {
           this.picked = e.key;
@@ -285,13 +285,13 @@ export class JournalScreen {
     const hint = document.createElement('div');
     hint.className = 'line';
     // (The Bug's description would hint at the way out: kept a mystery.)
-    hint.textContent = c.genome ? (c.genome as ChimeraGenome).hint : c.kind === 'bug' ? '？？？' : (ENTITIES[c.kind as EntityKind]?.hint ?? '');
+    hint.textContent = c.kind === 'bug' ? '？？？' : creatureHint(c);
     const where = document.createElement('div');
     where.className = 'line';
     where.textContent = t('journal.metIn') + ' ' + c.levels.map((l) => l.title).join('、');
     const def = document.createElement('div');
     def.className = 'line';
-    def.textContent = t('journal.defeated', { n: c.defeated }) + (c.kind === 'chimera' ? ' / ' + t('journal.randomEntity') : '');
+    def.textContent = t('journal.defeated', { n: c.defeated }) + (c.kind === 'chimera' ? ' / ' + t('journal.randomEntity') : c.kind === 'boss' ? ' / ' + t('journal.boss') : '');
     const tip = document.createElement('div');
     tip.className = 'line';
     tip.style.opacity = '0.55';

@@ -1,0 +1,230 @@
+/**
+ * The four bosses (pure data and logic): body, health, techniques and how
+ * the next technique is chosen from the situation. The techniques themselves
+ * are scripts in bossMoves.ts; the shapes are in bossModels.ts.
+ */
+import { hashString } from '../core/rng';
+
+export type BossId = 'saint' | 'drifter' | 'clown' | 'piper';
+export const BOSS_IDS: BossId[] = ['saint', 'drifter', 'clown', 'piper'];
+
+/** What the boss can tell about the fight right now. */
+export interface Situation {
+  /** Distance to the player (m). */
+  dist: number;
+  /** Health left, 0..1. */
+  hp: number;
+  /** Metres between the player and the ring's wall. */
+  edge: number;
+  /** The player is behind it. */
+  behind: boolean;
+  /** Seconds the player has stayed around the same place. */
+  still: number;
+  /** The player keeps their distance: seconds spent far away. */
+  far: number;
+}
+
+export interface MoveDef {
+  id: string;
+  /** Its Japanese name (documentation, tests). */
+  name: string;
+  /** How well it suits the situation (0 = not now). */
+  fit: (s: Situation) => number;
+}
+
+/** Hit volume in the boss's own frame before scaling (it faces -Z); see HITBOXES in entitySystem.ts. */
+export interface BossHitBox {
+  f: number;
+  y0: number;
+  y1: number;
+  r: number;
+  d?: number;
+  head: boolean;
+}
+
+export interface BossDef {
+  id: BossId;
+  name: string;
+  hint: string;
+  hp: number;
+  /** Size of the sculpted body (1 = as modelled, about 5.5 m tall). */
+  scale: number;
+  /** Walking speed, and the distance it likes to keep. */
+  walk: number;
+  keep: number;
+  /** How close to the ring's wall it goes, and how close you can get (m). */
+  margin: number;
+  body: number;
+  hitboxes: BossHitBox[];
+  moves: MoveDef[];
+}
+
+/** Health at which a boss changes: it roars, speeds up and gets new techniques. */
+export const PHASES = [0.65, 0.33];
+export const phaseOf = (hp: number): number => PHASES.filter((p) => hp <= p).length;
+/** Pause between techniques (s) and speed-up, by phase. */
+export const REST = [1.7, 1.2, 0.8];
+export const HASTE = [1, 1.12, 1.25];
+
+/** 1 inside [a, b], falling to 0 over `soft` metres outside. */
+const band = (v: number, a: number, b: number, soft = 4) => Math.max(0, Math.min(1, 1 - Math.max(a - v, v - b, 0) / soft));
+
+export const BOSSES: Record<BossId, BossDef> = {
+  saint: {
+    id: 'saint',
+    name: '七つ星の聖者',
+    hint: '白いヴェールの大きな人影。口から一振りの長い剣が伸び、右手のまわりを七つの星が回っている。まばたきをしない。星が手を離れたら足を止めないこと。目が光ったら、何かの陰に入ること。',
+    hp: 14000,
+    scale: 1.4,
+    walk: 2.8,
+    keep: 10,
+    margin: 4.5,
+    body: 2.3,
+    hitboxes: [
+      { f: 0, y0: 0, y1: 3.9, r: 1.05, d: 0.95, head: false },
+      { f: 0, y0: 3.9, y1: 5.5, r: 0.6, d: 0.6, head: true },
+    ],
+    moves: [
+      { id: 'stars', name: '七つ星', fit: (s) => 1.2 * band(s.dist, 9, 40) + (s.far > 5 ? 0.8 : 0) },
+      { id: 'sweep', name: '舌の剣・薙ぎ', fit: (s) => 2.4 * band(s.dist, 0, 10.5, 2) },
+      { id: 'thrust', name: '舌の剣・突き', fit: (s) => 1.4 * band(s.dist, 9, 24) },
+      { id: 'rain', name: '剣の雨', fit: (s) => 0.9 * band(s.dist, 6, 60) + (s.still > 3 ? 1.6 : 0) },
+      { id: 'gaze', name: '凝視', fit: (s) => 1.2 * band(s.dist, 11, 60) },
+      { id: 'veil', name: '帳(とばり)', fit: (s) => (s.behind ? 1.6 : 0.3) + (s.far > 6 ? 1.4 : 0) },
+      { id: 'starfall', name: '星の輪', fit: (s) => (s.hp <= PHASES[0] ? 1.3 : 0) },
+      { id: 'judgement', name: '十字の裁き', fit: (s) => (s.hp <= PHASES[1] ? 1.9 : 0) },
+    ],
+  },
+  drifter: {
+    id: 'drifter',
+    name: '白骨の回遊者',
+    hint: '骨だけになって、なお泳ぎつづける海の獣。水のない場所を、水の中のように進む。胸の奥に青い灯がある。まっすぐ向きを変えたら突進の合図。床を走る波は、跳んでかわせる。',
+    hp: 13000,
+    scale: 1.25,
+    walk: 7,
+    keep: 14,
+    margin: 5.5,
+    body: 2.6,
+    hitboxes: [
+      { f: -5.0, y0: 1.5, y1: 3.4, r: 0.75, d: 1.5, head: true },
+      { f: -1.0, y0: 0.5, y1: 3.7, r: 1.2, d: 2.6, head: false },
+      { f: 4.6, y0: 1.7, y1: 3.4, r: 0.65, d: 3.2, head: false },
+    ],
+    moves: [
+      { id: 'charge', name: '突進', fit: (s) => 1.6 * band(s.dist, 8, 60) },
+      { id: 'breach', name: '跳躍', fit: (s) => 1.0 + (s.still > 3 ? 1.4 : 0) },
+      { id: 'sonar', name: '反響', fit: (s) => 1.2 * band(s.dist, 0, 20) },
+      { id: 'ribs', name: '肋骨の槍', fit: (s) => 1.3 * band(s.dist, 7, 40) },
+      { id: 'tail', name: '尾びれ', fit: (s) => 2.6 * band(s.dist, 0, 9, 1.5) + (s.behind && s.dist < 12 ? 1 : 0) },
+      { id: 'boneyard', name: '骨の林', fit: (s) => 1.0 * band(s.dist, 6, 40) + (s.still > 3 ? 0.8 : 0) },
+      { id: 'whirl', name: '渦', fit: (s) => (s.edge < 7 ? 1.7 : 0.4) + (s.far > 6 ? 0.8 : 0) },
+      { id: 'shoal', name: '骨魚の群れ', fit: (s) => (s.hp <= PHASES[0] ? 1.5 : 0) },
+    ],
+  },
+  clown: {
+    id: 'clown',
+    name: '閉園後の道化',
+    hint: 'ひび割れた陶器の顔に、三日月の目。客のいなくなった遊園地で、まだ出し物を続けている。丸い影が落ちてきたら離れること。照明に追われたら走りつづけること。',
+    hp: 15000,
+    scale: 1.4,
+    walk: 3.2,
+    keep: 10,
+    margin: 4.5,
+    body: 2.6,
+    hitboxes: [
+      { f: 0, y0: 0, y1: 3.0, r: 1.25, d: 1.05, head: false },
+      { f: 0, y0: 3.0, y1: 5.3, r: 1.0, d: 0.95, head: true },
+    ],
+    moves: [
+      { id: 'juggle', name: '爆弾のお手玉', fit: (s) => 1.3 * band(s.dist, 7, 40) },
+      { id: 'bounce', name: '大跳び', fit: (s) => 1.1 * band(s.dist, 5, 40) + (s.far > 5 ? 0.9 : 0) },
+      { id: 'hammer', name: '特大ハンマー', fit: (s) => 2.4 * band(s.dist, 0, 10.5, 2) },
+      { id: 'cards', name: 'カードの渦', fit: (s) => 1.1 * band(s.dist, 5, 40) },
+      { id: 'boxes', name: 'びっくり箱', fit: (s) => 0.9 + (s.still > 3 ? 1.4 : 0) },
+      { id: 'roll', name: '玉乗り', fit: (s) => 1.3 * band(s.dist, 9, 60) },
+      { id: 'balloons', name: '破裂する風船', fit: (s) => (s.hp <= PHASES[0] ? 1.3 : 0) },
+      { id: 'spotlight', name: '追いかける照明', fit: (s) => (s.hp <= PHASES[1] ? 1.8 : 0) + (s.hp <= PHASES[0] && s.still > 3 ? 1.2 : 0) },
+    ],
+  },
+  piper: {
+    id: 'piper',
+    name: '踊る笛吹き',
+    hint: '角のある獣の面をつけ、長い笛を吹きながら踊る。体の輪郭だけが白く浮かび、まわりに絵の具のかけらが舞う。笛の音に引かれたら、背を向けて走ること。足踏みには、跳んで合わせること。',
+    hp: 12500,
+    scale: 1.35,
+    walk: 4.4,
+    keep: 10,
+    margin: 4,
+    body: 1.9,
+    hitboxes: [
+      { f: 0.1, y0: 0, y1: 2.6, r: 0.7, d: 0.7, head: false },
+      { f: 0.1, y0: 2.6, y1: 4.7, r: 0.8, d: 0.7, head: false },
+      { f: -0.45, y0: 4.7, y1: 5.9, r: 0.55, d: 1.15, head: true },
+    ],
+    moves: [
+      { id: 'notes', name: '音の礫', fit: (s) => 1.3 * band(s.dist, 7, 40) },
+      { id: 'stamp', name: '踏み鳴らし', fit: (s) => 1.4 * band(s.dist, 0, 16) },
+      { id: 'spiral', name: '渦の調べ', fit: (s) => 1.0 * band(s.dist, 5, 40) },
+      { id: 'kick', name: '回し蹴り', fit: (s) => 2.4 * band(s.dist, 0, 8.5, 2) + (s.behind && s.dist < 10 ? 1 : 0) },
+      { id: 'lure', name: '誘いの笛', fit: (s) => 1.2 * band(s.dist, 12, 60) + (s.far > 5 ? 1.2 : 0) },
+      { id: 'mosaic', name: '色のかけら', fit: (s) => 0.9 + (s.still > 3 ? 1.4 : 0) },
+      { id: 'vault', name: '跳び舞', fit: (s) => 1.1 * band(s.dist, 6, 40) + (s.edge < 6 ? 0.5 : 0) },
+      { id: 'horn', name: '笛の一閃', fit: (s) => (s.hp <= PHASES[0] ? 1.5 * band(s.dist, 4, 60) : 0) },
+    ],
+  },
+};
+
+/** The boss that waits in an arena (always the same one for the same arena). */
+export const bossOf = (levelId: string): BossId => BOSS_IDS[hashString('boss-of:' + levelId) % BOSS_IDS.length];
+
+/** Key of a boss in the journal and the bestiary, and back. */
+export const bossKey = (id: BossId) => 'boss:' + id;
+export function bossFromKey(key: string): BossId | null {
+  const id = key.startsWith('boss:') ? (key.slice(5) as BossId) : null;
+  return id && BOSS_IDS.includes(id) ? id : null;
+}
+
+/**
+ * The next technique: weighted by how well each suits the situation, never
+ * the same twice in a row, and seldom the one before that.
+ */
+export function pickMove(def: BossDef, s: Situation, recent: readonly string[], rng: () => number): MoveDef {
+  const w = def.moves.map((m) => {
+    const ago = recent.lastIndexOf(m.id) < 0 ? 99 : recent.length - recent.lastIndexOf(m.id);
+    return m.fit(s) * (ago === 1 ? 0 : ago === 2 ? 0.35 : ago === 3 ? 0.7 : 1);
+  });
+  let r = rng() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < w.length; i++) {
+    r -= w[i];
+    if (w[i] > 0 && r <= 0) return def.moves[i];
+  }
+  return def.moves.find((m) => m.id !== recent[recent.length - 1])!;
+}
+
+// ---------------------------------------------------------------------------
+// Shapes on the ground
+// ---------------------------------------------------------------------------
+
+export interface ZoneShape {
+  shape: 'circle' | 'line' | 'fan';
+  x: number;
+  z: number;
+  /** Direction (0 = -Z) of a line or fan. */
+  yaw: number;
+  /** Radius (circle, fan) or length (line). */
+  r: number;
+  /** Width of a line (m) or opening of a fan (rad). */
+  w: number;
+}
+
+/** Is a point inside (with a little of the body's own width)? */
+export function inZone(z: ZoneShape, px: number, pz: number, pad = 0.2): boolean {
+  const dx = px - z.x;
+  const dz = pz - z.z;
+  const d = Math.hypot(dx, dz);
+  if (z.shape === 'circle') return d < z.r + pad;
+  const f = -Math.sin(z.yaw) * dx - Math.cos(z.yaw) * dz;
+  const s = Math.cos(z.yaw) * dx - Math.sin(z.yaw) * dz;
+  if (z.shape === 'line') return f > -pad && f < z.r + pad && Math.abs(s) < z.w / 2 + pad;
+  return d < z.r + pad && Math.abs(Math.atan2(s, f)) < z.w / 2 + pad / Math.max(0.5, d);
+}

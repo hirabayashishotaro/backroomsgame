@@ -22,8 +22,13 @@ import { box, emptyOut, sampler, toChunk, type Light, type Out } from '../shapes
 export const BOSS_PREFIX = 'boss:';
 export const isBossLevel = (id: string) => id.startsWith(BOSS_PREFIX);
 
-export type ArenaTheme = 'colosseum' | 'glacier' | 'crater' | 'library' | 'reservoir' | 'stadium';
-export const ARENA_THEMES: ArenaTheme[] = ['colosseum', 'glacier', 'crater', 'library', 'reservoir', 'stadium'];
+type World = 'colosseum' | 'glacier' | 'crater' | 'library' | 'reservoir' | 'stadium';
+const WORLDS: World[] = ['colosseum', 'glacier', 'crater', 'library', 'reservoir', 'stadium'];
+/** `mix`: put together freely from the parts of all of them, in colours of its own. */
+export type ArenaTheme = World | 'mix';
+export const ARENA_THEMES: ArenaTheme[] = [...WORLDS, 'mix'];
+/** Share of arena doors that lead to such a free mixture. */
+export const MIX_SHARE = 0.4;
 
 /** Chunk size: the whole arena fits in the four chunks around the origin. */
 export const ARENA_S = 64;
@@ -92,7 +97,7 @@ interface ThemeSpec {
   tint: [number, number, number];
 }
 
-const THEME: Record<ArenaTheme, ThemeSpec> = {
+const THEME: Record<World, ThemeSpec> = {
   colosseum: {
     label: '花野の円形闘技場',
     nouns: ['円形闘技場', '石の円環', '白亜の劇場', '花の競技場'],
@@ -234,6 +239,89 @@ const THEME: Record<ArenaTheme, ThemeSpec> = {
   },
 };
 
+function hue(h: number, s: number, l: number): string {
+  const f = (n: number) => {
+    const k = (n + (h - Math.floor(h)) * 12) % 12;
+    return Math.round((l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255);
+  };
+  return [f(0), f(8), f(4)].map((q) => q.toString(16).padStart(2, '0')).join('');
+}
+
+/** A world of its own: a ring stacked from any of the parts, three related colours, any ground, sky and things. */
+function mixSpec(n: number): ThemeSpec {
+  const r = new Rng(hashString('arena-mix:' + n));
+  const h = r.float();
+  const sat = r.chance(0.25) ? 0.05 + r.float() * 0.1 : 0.18 + r.float() * 0.42;
+  const pale = 0.32 + r.float() * 0.42;
+  const tex = (kinds: string[], dh: number, l: number, s = sat) => `gen:${r.pick(kinds)}:${hue(h + dh, s, Math.max(0.16, Math.min(0.88, l)))}:${3000 + r.int(0, 5999)}`;
+  const wall = tex(['slabs', 'slabs', 'marble', 'concrete', 'brick', 'tile', 'rock', 'wood', 'panel', 'metal', 'ice', 'stripes'], 0, pale);
+  const trim = tex(['marble', 'metal', 'wood', 'slabs', 'concrete'], r.pick([0.08, 0.5, 0.33]), pale + (r.chance(0.5) ? 0.2 : -0.16), sat * 1.2);
+  const from = () => THEME[r.pick(WORLDS)];
+  const ground = r.chance(0.35) ? r.pick(from().grounds) : tex(['slabs', 'marble', 'tile', 'sand', 'parquet', 'carpet', 'floor-concrete', 'moss', 'obsidian', 'rock', 'grass', 'snow', 'ice'], r.pick([0, 0.12, 0.5]), 0.3 + r.float() * 0.4);
+  const roofed = r.chance(0.18);
+  const sky = r.pick<SkyKind>(['clear', 'day', 'dawn', 'dusk', 'night', 'overcast', 'synth', 'vapor', 'aurora', 'ember', 'void']);
+  const looks = [from(), from()];
+  const seats = r.pick(['wall', 'arena-seat', 'm-red', 'm-teal', 'm-blue', 'm-yellow']);
+  const led = r.pick(['led-white', 'led-blue', 'led-red', 'neon-cyan', 'neon-magenta']);
+  const crags = r.pick(['ice', 'ice-deep', 'snow', 'rock', 'basalt', 'ash']);
+  const storeys = (): Storey[] => {
+    const out: Storey[] = [];
+    let deep = 0;
+    const put = (s: Storey) => {
+      out.push(s);
+      deep += storeySize(s).d;
+    };
+    if (r.chance(0.2)) put({ k: 'moat', mat: r.pick(['lava', 'lava', 'water-shallow', 'pool-water-mint']), w: 2.5 + r.float() * 1.5 });
+    // Something that closes the ring first, then anything on top of it.
+    put(r.pick<() => Storey>([() => ({ k: 'podium', h: 1.8 + r.float() * 2, rail: r.chance(0.5) }), () => ({ k: 'arcade', h: 5 + r.float() * 1.5 }), () => ({ k: 'books', h: 4.6 + r.float() }), () => ({ k: 'ribs', h: 5 + r.float() * 4, outfalls: r.chance(0.5) ? r.int(3, 8) : 0 })])());
+    const parts: Array<() => Storey> = [
+      () => ({ k: 'seats', rows: r.int(3, 8), mat: seats }),
+      () => ({ k: 'seats', rows: r.int(3, 6), mat: seats }),
+      () => ({ k: 'arcade', h: 4.6 + r.float() * 1.4 }),
+      () => ({ k: 'windows', h: 4, lit: r.chance(0.5) }),
+      () => ({ k: 'colonnade', h: 6 + r.float() * 3 }),
+      () => ({ k: 'books', h: 4.6 }),
+      () => ({ k: 'ribs', h: 4 + r.float() * 3, outfalls: r.chance(0.3) ? r.int(2, 5) : 0 }),
+      () => ({ k: 'led', mat: led }),
+      () => ({ k: 'catwalk' }),
+    ];
+    let last = '';
+    for (let i = 0, want = r.int(2, 6); i < want; i++) {
+      const s = r.pick(parts)();
+      if (deep + storeySize(s).d > 17 || (s.k === last && s.k !== 'arcade' && s.k !== 'books')) continue;
+      put(s);
+      last = s.k;
+    }
+    const top = out.reduce((s, q) => s + storeySize(q).h, 0);
+    const end = r.float();
+    // Behind it all: cliffs, a leaning roof, or light masts.
+    if (roofed) return out;
+    if (end < 0.35) put({ k: 'crag', h: top + 6 + r.float() * 10, mat: crags, layers: 1 });
+    else if (end < 0.5) put({ k: 'canopy' });
+    if (end > 0.42 && end < 0.75) put({ k: 'masts', n: r.int(4, 7) });
+    return out;
+  };
+  return {
+    label: '寄せ集めの闘技場',
+    nouns: ['寄せ集めの円環', '継ぎはぎの闘技場', 'どこでもない円形', '混ざりあった舞台', '名のない円環', '拾い集めた競技場'],
+    walls: [wall],
+    trims: [trim],
+    grounds: [ground],
+    skies: [roofed ? null : sky],
+    paths: ['winding', 'radial', 'rings', 'spiral', 'cracks', 'none'],
+    pathMats: ['flagstone', 'path', 'stone', 'ice-crack', 'snow', 'ember', 'red-carpet', 'marble', 'grate', 'metal', 'led-white', 'arena-trim', 'neon-cyan', 'neon-magenta'],
+    props: WORLDS.flatMap((w) => THEME[w].props),
+    storeys,
+    wet: (q) => (q.chance(0.15) ? q.pick(['water-shallow', 'pool-water-mint']) : null),
+    footstep: looks[0].footstep === 'water' ? 'concrete' : looks[0].footstep,
+    ambience: looks[1].ambience,
+    tint: looks[0].tint,
+  };
+}
+
+/** (Made afresh each time: a mixture's `storeys` goes on drawing from its own numbers.) */
+const specOf = (theme: ArenaTheme, n: number): ThemeSpec => (theme === 'mix' ? mixSpec(n) : THEME[theme]);
+
 const ADJ = ['静かな', '忘れられた', '待っている', '終わらない', '名前のない', '閉ざされた', '風の止まった', '誰かが見ている', '最後の', '遠い日の'];
 
 /** Metres a storey reaches back, and its height. */
@@ -270,18 +358,18 @@ export function arenaGenome(id: string): ArenaGenome {
   const hit = cache.get(id);
   if (hit) return hit;
   const [, t, num] = id.split(':');
-  const theme = (ARENA_THEMES as string[]).includes(t) ? (t as ArenaTheme) : ARENA_THEMES[hashString(id) % ARENA_THEMES.length];
+  const theme = (ARENA_THEMES as string[]).includes(t) ? (t as ArenaTheme) : WORLDS[hashString(id) % WORLDS.length];
   const n = Number(num) || 0;
   const r = new Rng(hashString('arena:' + theme + ':' + n));
-  const T = THEME[theme];
+  const T = specOf(theme, n);
   /** Now and then a part comes from another of these worlds. */
-  const other = () => THEME[r.pick(ARENA_THEMES)];
+  const other = () => THEME[r.pick(WORLDS)];
   const storeys = T.storeys(r);
   const deep = storeys.reduce((s, q) => s + storeySize(q).d, 0) + (storeys.some((q) => q.k === 'colonnade') ? 1 : 0);
   const R = Math.min(34 + r.float() * 8, OUTER - 1 - deep);
-  const groundFrom = r.chance(0.22) ? other() : T;
+  const groundFrom = theme !== 'mix' && r.chance(0.22) ? other() : T;
   const ground = r.pick(groundFrom.grounds);
-  const skyFrom = T.skies.every((s) => s) && r.chance(0.2) ? other() : T;
+  const skyFrom = theme !== 'mix' && T.skies.every((s) => s) && r.chance(0.2) ? other() : T;
   const sky = r.pick(skyFrom.skies) ?? (T.skies.includes(null) ? null : r.pick(T.skies));
   const propsFrom = r.chance(0.2) ? other() : T;
   const g: ArenaGenome = {
@@ -302,7 +390,7 @@ export function arenaGenome(id: string): ArenaGenome {
     sky,
     props: [r.pick(propsFrom.props), r.pick(T.props), r.pick(T.props)],
     propN: r.int(4, 9),
-    banner: r.chance(theme === 'colosseum' || theme === 'stadium' ? 0.35 : 0.08) ? r.pick(['m-red', 'm-blue', 'm-yellow', 'fabric']) : null,
+    banner: r.chance(theme === 'colosseum' || theme === 'stadium' || theme === 'mix' ? 0.35 : 0.08) ? r.pick(['m-red', 'm-blue', 'm-yellow', 'fabric']) : null,
     gate: r.float() * Math.PI * 2,
   };
   cache.set(id, g);
@@ -310,7 +398,6 @@ export function arenaGenome(id: string): ArenaGenome {
   return g;
 }
 
-/** A random arena for a door, from a hash. */
 /** Arenas for the developer's boss fights: numbers no door ever leads to (see randomArenaId). */
 const TEST_FROM = 100000;
 export const isBossTest = (id: string) => isBossLevel(id) && Number(id.split(':')[2]) >= TEST_FROM;
@@ -321,8 +408,10 @@ export function bossTestArena(theme: ArenaTheme, start: number, ok: (id: string)
   return `${BOSS_PREFIX}${theme}:${n}`;
 }
 
+/** A random arena for a door, from a hash. */
 export function randomArenaId(h: number): string {
-  return BOSS_PREFIX + ARENA_THEMES[(h >>> 0) % ARENA_THEMES.length] + ':' + (1 + (hashInts(h, 771) >>> 0) % 99999);
+  const theme = hash01(h, 772) < MIX_SHARE ? 'mix' : WORLDS[(h >>> 0) % WORLDS.length];
+  return BOSS_PREFIX + theme + ':' + (1 + (hashInts(h, 771) >>> 0) % 99999);
 }
 
 // ---------------------------------------------------------------------------
@@ -825,7 +914,7 @@ export function makeBossArena(id: string): LevelDefinition {
   const hit = defs.get(id);
   if (hit) return hit;
   const g = arenaGenome(id);
-  const T = THEME[g.theme];
+  const T = specOf(g.theme, g.n);
   const fog = g.sky ? SKY_PRESETS[g.sky].horizon : g.theme === 'library' ? 0x1c1008 : 0x1a2422;
   const h = hashString('arena-exits:' + id);
   const gate = (): SpawnPoint => {

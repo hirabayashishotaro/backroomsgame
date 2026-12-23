@@ -231,6 +231,34 @@ export function buildPropMesh(p: Prop, light: number): THREE.Group {
   return g;
 }
 
+/** The door to a boss arena: crimson and gold, lit by itself, a glow around it - it can be told from far away. */
+export function buildBossDoor(p: Prop): THREE.Group {
+  const g = doorMesh(0xd01830, 1.15, false);
+  const gold = () => mat(0xffc83a, 1.1);
+  g.add(part(geo('bd-side', () => new THREE.BoxGeometry(0.09, 2.3, 0.09)), gold(), -0.6, 1.15, 0.045));
+  g.add(part(geo('bd-side', () => new THREE.BoxGeometry(0.09, 2.3, 0.09)), gold(), 0.6, 1.15, 0.045));
+  g.add(part(geo('bd-top', () => new THREE.BoxGeometry(1.4, 0.12, 0.11)), gold(), 0, 2.3, 0.05));
+  g.add(part(geo('bd-gem', () => new THREE.OctahedronGeometry(0.15)), mat(0xff4a5a, 1.2), 0, 2.5, 0.06));
+  g.add(part(geo('bd-ring', () => new THREE.TorusGeometry(0.2, 0.025, 6, 28)), gold(), 0, 1.45, 0.075));
+  const glow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.6, 3.4),
+    new THREE.MeshBasicMaterial({ map: canvasTex('boss-door-glow', 64, 64, (c) => {
+      const r = c.createRadialGradient(32, 32, 4, 32, 32, 32);
+      r.addColorStop(0, 'rgba(255,60,70,0.75)');
+      r.addColorStop(1, 'rgba(255,40,60,0)');
+      c.fillStyle = r;
+      c.fillRect(0, 0, 64, 64);
+    }), transparent: true, depthWrite: false }),
+  );
+  glow.userData.ownMat = true;
+  glow.position.set(0, 1.25, 0.1);
+  g.add(glow);
+  g.position.set(p.x, p.y, p.z);
+  g.rotation.y = p.rotY;
+  g.userData.propUid = p.uid;
+  return g;
+}
+
 /** The "return anchor" (SPEC §5.4.4): a softly glowing doorway back to where you came from. */
 export function buildReturnAnchor(): THREE.Group {
   const g = new THREE.Group();

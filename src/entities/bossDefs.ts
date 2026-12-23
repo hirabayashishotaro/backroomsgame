@@ -4,9 +4,15 @@
  * are scripts in bossMoves.ts; the shapes are in bossModels.ts.
  */
 import { hashString } from '../core/rng';
+import { bossGenome } from './bossGenome';
 
-export type BossId = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer';
-export const BOSS_IDS: BossId[] = ['saint', 'drifter', 'clown', 'piper', 'surfer'];
+/** The bosses made by hand. */
+export type NamedBoss = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer' | 'gunner';
+/** ... and the ones put together from a number (bossGenome.ts). */
+export type RandomBoss = `rnd${number}`;
+export type BossId = NamedBoss | RandomBoss;
+export const BOSS_IDS: NamedBoss[] = ['saint', 'drifter', 'clown', 'piper', 'surfer', 'gunner'];
+export const isRandomBoss = (id: string): id is RandomBoss => /^rnd\d+$/.test(id);
 
 /** What the boss can tell about the fight right now. */
 export interface Situation {
@@ -61,6 +67,8 @@ export interface BossDef {
   cruises?: boolean;
   /** Reach of its body in a dash, ahead and behind (before scaling; default: `body`). */
   length?: [number, number];
+  /** Quick on its feet: runs, side-steps, and dodges what you shoot at it (bossSystem.ts, `evade`). */
+  agile?: boolean;
   hitboxes: BossHitBox[];
   moves: MoveDef[];
 }
@@ -77,9 +85,9 @@ export const BOOST = { power: 1.4, haste: 1.15, time: 14 };
 export const MAX_HIT = 48;
 
 /** 1 inside [a, b], falling to 0 over `soft` metres outside. */
-const band = (v: number, a: number, b: number, soft = 4) => Math.max(0, Math.min(1, 1 - Math.max(a - v, v - b, 0) / soft));
+export const band = (v: number, a: number, b: number, soft = 4) => Math.max(0, Math.min(1, 1 - Math.max(a - v, v - b, 0) / soft));
 
-export const BOSSES: Record<BossId, BossDef> = {
+export const BOSSES: Record<NamedBoss, BossDef> = {
   saint: {
     id: 'saint',
     name: '七つ星の聖者',
@@ -213,16 +221,54 @@ export const BOSSES: Record<BossId, BossDef> = {
       { id: 'orbs', name: '闇の小玉', fit: (s) => (s.hp <= PHASES[1] ? 1.9 : 0) },
     ],
   },
+  gunner: {
+    id: 'gunner',
+    name: '橙の遊撃兵',
+    hint: '空飛ぶ円盤から飛び降りてくる、破れた外套の兵士。人と同じ大きさなのに、狙って撃っても足さばきでかわされる。続けて撃てば、いつか避けきれなくなる。膝をついて撃っている間は動けない。空へ消えたら、足元の印から走って離れること。',
+    hp: 10500,
+    scale: 1.06,
+    walk: 5.6,
+    keep: 9,
+    margin: 1.2,
+    body: 0.75,
+    agile: true,
+    hitboxes: [
+      { f: 0, y0: 0, y1: 1.45, r: 0.33, d: 0.3, head: false },
+      { f: 0, y0: 1.45, y1: 1.85, r: 0.2, d: 0.2, head: true },
+    ],
+    moves: [
+      { id: 'burst', name: '走り撃ち', fit: (s) => 1.4 * band(s.dist, 5, 40) },
+      { id: 'suppress', name: '制圧射撃', fit: (s) => 1.0 * band(s.dist, 8, 60) + (s.far > 5 ? 0.6 : 0) },
+      { id: 'skim', name: '橙の走り', fit: (s) => 1.2 * band(s.dist, 6, 40) + (s.edge < 6 ? 0.4 : 0) },
+      { id: 'chasers', name: '追いかける爆弾', fit: (s) => 1.0 * band(s.dist, 6, 40) + (s.still > 3 ? 1.0 : 0) },
+      { id: 'bubbles', name: '漂う大玉', fit: (s) => 0.9 * band(s.dist, 5, 40) },
+      { id: 'flank', name: '回り込み', fit: (s) => 2.4 * band(s.dist, 0, 8, 3) + (s.behind ? 0.6 : 0) },
+      { id: 'flip', name: '宙返り撃ち', fit: (s) => 1.0 * band(s.dist, 3, 16) },
+      { id: 'dive', name: '天からの急降下', fit: (s) => 1.0 + (s.still > 3 ? 0.8 : 0) + (s.far > 5 ? 0.6 : 0) },
+      { id: 'saucer', name: '円盤からの爆撃', fit: (s) => (s.hp <= PHASES[0] ? 1.4 : 0) },
+      { id: 'strafe', name: '円盤の掃射', fit: (s) => (s.hp <= PHASES[1] ? 1.9 : 0) },
+    ],
+  },
 };
 
+/** Any boss's definition: made by hand, or from its number. */
+export const bossDef = (id: BossId): BossDef => (isRandomBoss(id) ? bossGenome(id).def : BOSSES[id]);
+
+/** Share of arenas that hold a boss put together at random. */
+export const RANDOM_BOSS_SHARE = 0.35;
+
 /** The boss that waits in an arena (always the same one for the same arena). */
-export const bossOf = (levelId: string): BossId => BOSS_IDS[hashString('boss-of:' + levelId) % BOSS_IDS.length];
+export function bossOf(levelId: string): BossId {
+  const h = hashString('boss-of:' + levelId);
+  if ((h % 1000) / 1000 < RANDOM_BOSS_SHARE) return `rnd${1 + (hashString('boss-rnd:' + levelId) % 999999)}`;
+  return BOSS_IDS[hashString('boss-who:' + levelId) % BOSS_IDS.length];
+}
 
 /** Key of a boss in the journal and the bestiary, and back. */
 export const bossKey = (id: BossId) => 'boss:' + id;
 export function bossFromKey(key: string): BossId | null {
   const id = key.startsWith('boss:') ? (key.slice(5) as BossId) : null;
-  return id && BOSS_IDS.includes(id) ? id : null;
+  return id && (isRandomBoss(id) || (BOSS_IDS as BossId[]).includes(id)) ? id : null;
 }
 
 /**

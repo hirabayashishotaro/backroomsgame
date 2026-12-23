@@ -10,9 +10,11 @@
 import * as THREE from 'three';
 import type { PlayerController } from '../player/controller';
 import type { AudioSystem, EntityVoiceKind } from '../systems/audio';
-import { BOOST, BOSSES, HASTE, MAX_HIT, REST, inZone, phaseOf, pickMove, type BossDef, type BossId, type Situation, type ZoneShape } from './bossDefs';
-import { POSES, applyPose, buildBossMesh, type Pose } from './bossModels';
-import { MOVES } from './bossMoves';
+import { BOOST, HASTE, MAX_HIT, REST, bossDef, inZone, phaseOf, pickMove, type BossDef, type BossId, type Situation, type ZoneShape } from './bossDefs';
+import { dive } from './bossGunnerMoves';
+import { buildSaucer } from './bossGunner';
+import { applyPose, buildBossMesh, posesOf, type Pose } from './bossModels';
+import { movesOf } from './bossMoves';
 
 export interface BossHost {
   fx: THREE.Object3D;
@@ -80,7 +82,22 @@ export interface Boss {
   dying: number;
   /** Seconds left of its raised strength. */
   boost: number;
+  /** Footwork (agile ones): dodges in hand, seconds left of the one under way, its pose, time until the next side-step. */
+  wits: number;
+  dodge: number;
+  dodgePose: string;
+  hopT: number;
+  /** How it moved since the last frame, in its own frame (right, forward; m/s). */
+  dir: [number, number];
+  ox: number;
+  oz: number;
+  /** Its flying saucer (world position of the deck, where it is bound for, its speed), and whether it stands on it. */
+  saucer: { mesh: THREE.Group; x: number; y: number; z: number; tx: number; ty: number; tz: number; v: number; /** 0 = in the middle of the deck, 1 = on the rim, towards you. */ rim: number } | null;
+  riding: boolean;
 }
+
+/** Dodges an agile boss has in hand, seconds to get one back, how long one lasts (it cannot be hit), and the pause after it. */
+export const DODGE = { max: 3, regain: 1.3, time: 0.34, gap: 0.14, near: 3.5 };
 
 export interface ZoneOpts extends ZoneShape {
   warn: number;
@@ -94,6 +111,8 @@ export interface ZoneOpts extends ZoneShape {
   /** 'lob': grows here for the first `hold` (0..1) of the warning, then flies over and blows up. */
   from?: [number, number, number];
   hold?: number;
+  /** 'lob': size of the thing in flight (1 = LOB_R). */
+  fly?: number;
   /** Where its object stands (default: the zone's own point). */
   centre?: [number, number];
   /** Called when it strikes. */
@@ -128,6 +147,12 @@ export interface ShotOpts {
   /** Direction (yaw) and speed; `aim` = fly at the player when it leaves. */
   yaw?: number;
   aim?: boolean;
+  /** With `aim`: this far to the side (rad). */
+  off?: number;
+  /** Stays this high over the ground (it rolls or walks). */
+  low?: boolean;
+  /** Can be shot down: hits it takes. */
+  pop?: number;
   speed: number;
   dmg: number;
   r: number;
@@ -170,6 +195,16 @@ interface Beam extends BeamOpts {
   t: number;
   boss: Boss;
   mesh: THREE.Mesh;
+}
+
+/** Something that only fades: an after-image, a glowing trace on the ground. */
+interface Fade {
+  mesh: THREE.Object3D;
+  x: number;
+  y: number;
+  z: number;
+  t: number;
+  life: number;
 }
 
 interface Spot {
@@ -218,6 +253,7 @@ export class BossSystem {
   readonly shots: Shot[] = [];
   readonly beams: Beam[] = [];
   readonly spots: Spot[] = [];
+  readonly fades: Fade[] = [];
   /** Pull toward a point: seconds left, strength (m/s). */
   private pulls: Array<{ boss: Boss | null; x: number; z: number; t: number; v: number }> = [];
   private mercy = 0;
@@ -231,11 +267,18 @@ export class BossSystem {
   constructor(readonly host: BossHost) {}
 
   create(id: BossId, x: number, z: number): Boss {
-    const def = BOSSES[id];
+    const def = bossDef(id);
     const mesh = buildBossMesh(id);
     this.host.fx.add(mesh);
     const p = this.host.player;
-    return { id, def, mesh, x, y: 0, z, yaw: Math.atan2(-(p.x - x), -(p.z - z)), t: 0, phase: 0, script: null, wait: 0, rest: 1.6, recent: [], move: null, poseName: 'roar', pose: {}, poseRate: 5, walk: 0, speed: 0, glide: null, track: true, side: 1, sideT: 3, still: 0, far: 0, px: p.x, pz: p.z, alpha: 0, ghost: 1, flash: 0, dying: -1, boost: 0 };
+    const b: Boss = { id, def, mesh, x, y: 0, z, yaw: Math.atan2(-(p.x - x), -(p.z - z)), t: 0, phase: 0, script: null, wait: 0, rest: 1.6, recent: [], move: null, poseName: 'roar', pose: {}, poseRate: 5, walk: 0, speed: 0, glide: null, track: true, side: 1, sideT: 3, still: 0, far: 0, px: p.x, pz: p.z, alpha: 0, ghost: 1, flash: 0, dying: -1, boost: 0, wits: DODGE.max, dodge: 0, dodgePose: 'duck', hopT: 1.5, dir: [0, 0], ox: x, oz: z, saucer: null, riding: false };
+    if (id === 'gunner') {
+      const saucer = buildSaucer();
+      mesh.add(saucer);
+      b.saucer = { mesh: saucer, x, y: 16, z, tx: x, ty: 7, tz: z, v: 9, rim: 1 };
+      this.begin(b, 'enter', enter(this, b));
+    }
+    return b;
   }
 
   clear(): void {
@@ -244,6 +287,8 @@ export class BossSystem {
     for (const s of this.shots) disposeTree(s.mesh);
     for (const b of this.beams) disposeTree(b.mesh);
     for (const s of this.spots) disposeTree(s.mesh);
+    for (const f of this.fades) disposeTree(f.mesh);
+    this.fades.length = 0;
     this.zones.length = this.waves.length = this.shots.length = this.beams.length = this.spots.length = this.pulls.length = 0;
     this.mercy = 0;
     this.power = 1;
@@ -281,7 +326,7 @@ export class BossSystem {
           if (r.done) this.endMove(b);
           else b.wait += r.value;
         }
-        if (b.track && !b.glide) this.turn(b, face, 2.6, dt);
+        if (b.track && !b.glide) this.turn(b, face, b.def.agile ? 9 : 2.6, dt);
       } else {
         this.stroll(b, dist, face, dt);
         b.rest -= dt;
@@ -289,6 +334,8 @@ export class BossSystem {
       }
     }
     if (b.glide) this.moveGlide(b, dt);
+    if (!stopped && b.def.agile) this.footwork(b, dt);
+    if (b.saucer) this.flySaucer(b, stopped ? 0 : dt);
     this.keepInside(b);
     // Never stand inside it.
     if (!b.glide && b.y < 1 && b.ghost > 0.5 && dist < b.def.body) {
@@ -303,7 +350,7 @@ export class BossSystem {
     const next = phaseOf(hp);
     if (next > b.phase) {
       b.phase++;
-      this.begin(b, 'roar', roar(this, b));
+      this.begin(b, 'roar', b.saucer ? regroup(this, b) : roar(this, b));
       return;
     }
     const p = this.host.player;
@@ -311,7 +358,7 @@ export class BossSystem {
     const m = b.def.moves.find((q) => q.id === this.only) ?? pickMove(b.def, s, b.recent, Math.random);
     b.recent.push(m.id);
     if (b.recent.length > 4) b.recent.shift();
-    this.begin(b, m.id, MOVES[b.id][m.id](this, b));
+    this.begin(b, m.id, movesOf(b.id)[m.id](this, b));
   }
 
   /** Start a technique (also used by tests and the developer's lab). */
@@ -346,6 +393,7 @@ export class BossSystem {
       this.step(b, b.yaw, v, dt);
       return;
     }
+    if (b.def.agile) return this.runAbout(b, dist, face, v, dt);
     this.turn(b, face, 2.4, dt);
     const gap = dist - b.def.keep;
     const f = Math.abs(gap) < 1.5 ? 0 : Math.sign(gap) * v;
@@ -354,11 +402,96 @@ export class BossSystem {
     this.step(b, b.yaw + (Math.PI / 2) * b.side, v * 0.4, dt);
   }
 
+  /** On its toes: runs round you, in and out, with a quick hop now and then. */
+  private runAbout(b: Boss, dist: number, face: number, v: number, dt: number): void {
+    this.turn(b, face, 9, dt);
+    if (b.glide) return;
+    const gap = Math.max(-1, Math.min(1, (dist - b.def.keep) / 3));
+    this.step(b, face + b.side * (Math.PI / 2) * (1 - 0.75 * gap), v, dt);
+    b.hopT -= dt;
+    if (b.hopT <= 0) {
+      b.hopT = 1.1 + Math.random() * 1.6;
+      if (Math.random() < 0.5) b.side = -b.side;
+      this.sidestep(b, face, b.side, 3);
+    }
+  }
+
+  private sidestep(b: Boss, face: number, side: number, len: number): void {
+    const a = face + (side * Math.PI) / 2;
+    b.glide = null;
+    this.glide(b, b.x - Math.sin(a) * len, b.z - Math.cos(a) * len, 0.24, 0.16);
+    // (`side` +1 = to its left.)
+    b.dodgePose = side > 0 ? 'dodgeL' : 'dodgeR';
+  }
+
+  /**
+   * The player shoots along a ray. An agile boss slips aside if it can: it
+   * needs a dodge in hand, its feet on the ground, and not to be in the middle
+   * of something that holds it (scripts that stop `track`), nor right in front of you.
+   */
+  playerFires(o: [number, number, number], d: [number, number, number], b: Boss): void {
+    this.shootDown(o, d, b);
+    if (!b.def.agile || b.dying >= 0 || b.dodge > -DODGE.gap || b.wits < 1 || b.riding || b.y > 0.5 || b.ghost < 0.5 || (b.script && !b.track)) return;
+    const [dx, dy, dz] = [b.x - o[0], b.y + 1 - o[1], b.z - o[2]];
+    const along = dx * d[0] + dy * d[1] + dz * d[2];
+    if (along < DODGE.near) return;
+    if (Math.hypot(dx - d[0] * along, dy - d[1] * along, dz - d[2] * along) > 1.3) return;
+    b.wits--;
+    b.dodge = DODGE.time;
+    this.afterimage(b, 0.35);
+    const face = this.face(b);
+    // Away from the wall, otherwise either way; now and then just under it.
+    const a = face + Math.PI / 2;
+    const edge = b.x * -Math.sin(a) + b.z * -Math.cos(a);
+    const side = Math.hypot(b.x, b.z) > this.host.round() - 5 ? (edge > 0 ? -1 : 1) : Math.random() < 0.5 ? 1 : -1;
+    if (Math.random() < 0.25) b.dodgePose = 'duck';
+    else this.sidestep(b, face, side, 2.9);
+    this.say(b, 'swish', 0.9);
+  }
+
+  /** Things of its that can be shot down (big bubbles). */
+  private shootDown(o: [number, number, number], d: [number, number, number], b: Boss): void {
+    const to = Math.hypot(b.x - o[0], b.z - o[2]);
+    for (const s of this.shots) {
+      if (!s.pop || s.gone || s.t < (s.delay ?? 0)) continue;
+      const [dx, dy, dz] = [s.x - o[0], s.y - o[1], s.z - o[2]];
+      const along = dx * d[0] + dy * d[1] + dz * d[2];
+      if (along < 0 || Math.hypot(dx - d[0] * along, dy - d[1] * along, dz - d[2] * along) > s.r * 1.15) continue;
+      if (along > to + 3 && Math.random() < 0.5) continue;
+      if (--s.pop <= 0) {
+        s.gone = true;
+        this.host.spark(s.x, s.y, s.z, s.color, 18, 0.3);
+        this.say(s, 'boom', 1.2);
+        return;
+      }
+    }
+  }
+
+  private footwork(b: Boss, dt: number): void {
+    b.dodge -= dt;
+    b.wits = Math.min(DODGE.max, b.wits + (dt / DODGE.regain) * HASTE[b.phase]);
+  }
+
+  private flySaucer(b: Boss, dt: number): void {
+    const s = b.saucer!;
+    const d = Math.hypot(s.tx - s.x, s.ty - s.y, s.tz - s.z);
+    const k = d < 1e-4 ? 1 : Math.min(1, (Math.min(s.v, d * 2.5 + 0.4) * dt) / d);
+    s.x += (s.tx - s.x) * k;
+    s.y += (s.ty - s.y) * k;
+    s.z += (s.tz - s.z) * k;
+    s.rim += ((b.riding ? 1 : 0) - s.rim) * Math.min(1, dt * 4);
+    if (b.riding) {
+      b.x = s.x - Math.sin(b.yaw) * 2.45 * s.rim;
+      b.y = s.y + 0.03;
+      b.z = s.z - Math.cos(b.yaw) * 2.45 * s.rim;
+    }
+  }
+
   private step(b: Boss, yaw: number, v: number, dt: number): void {
     b.x -= Math.sin(yaw) * v * dt;
     b.z -= Math.cos(yaw) * v * dt;
     b.speed = Math.max(b.speed, v);
-    b.walk += v * dt * (b.id === 'clown' ? 1.5 : 1.15);
+    b.walk += v * dt * (b.def.agile ? 2.3 : b.id === 'clown' ? 1.5 : 1.15);
   }
 
   private turn(b: Boss, to: number, rate: number, dt: number): void {
@@ -367,6 +500,7 @@ export class BossSystem {
   }
 
   private keepInside(b: Boss): void {
+    if (b.saucer && b.y > 2) return; // (in the air, over the ring)
     const lim = this.host.round() - b.def.margin;
     const d = Math.hypot(b.x, b.z);
     if (d > lim) {
@@ -405,12 +539,16 @@ export class BossSystem {
       b.dying = 0;
       b.script = null;
       b.glide = null;
+      b.riding = false;
+      b.dodge = -1;
+      if (b.saucer) Object.assign(b.saucer, { ty: 40, v: 14 });
       this.clear();
       this.pose(b, 'roar', 2.5);
       this.say(b, 'groan', 0.55);
       this.say(b, 'boom', 0.6);
     }
     b.dying += dt;
+    if (b.saucer) this.flySaucer(b, dt);
     b.y = Math.max(0, b.y - dt * 6) - Math.max(0, b.dying - 1) * 0.5;
     b.alpha = Math.max(0, 1 - Math.max(0, b.dying - 0.8) / 2.2);
     if (Math.random() < dt * 14) this.host.spark(b.x + (Math.random() - 0.5) * 3, 0.5 + Math.random() * 4.5, b.z + (Math.random() - 0.5) * 3, Math.random() < 0.5 ? 0xffffff : 0xffd890, 5, 0.7);
@@ -419,27 +557,43 @@ export class BossSystem {
   }
 
   private render(b: Boss, dt: number): void {
-    const want = POSES[b.id][b.poseName] ?? {};
-    const k = 1 - Math.exp(-dt * b.poseRate);
+    const want = posesOf(b.id)[b.def.agile && (b.dodge > 0 || (!b.script && b.glide)) ? b.dodgePose : b.poseName] ?? {};
+    const k = 1 - Math.exp(-dt * (b.dodge > 0 ? 18 : b.poseRate));
+    if (dt > 0) {
+      const [vx, vz] = [(b.x - b.ox) / dt, (b.z - b.oz) / dt];
+      const q = Math.min(1, dt * 14);
+      b.dir[0] += (Math.cos(b.yaw) * vx - Math.sin(b.yaw) * vz - b.dir[0]) * q;
+      b.dir[1] += (-Math.sin(b.yaw) * vx - Math.cos(b.yaw) * vz - b.dir[1]) * q;
+      b.ox = b.x;
+      b.oz = b.z;
+    }
     for (const n of new Set([...Object.keys(want), ...Object.keys(b.pose)])) {
       const v = (b.pose[n] ?? 0) + ((want[n] ?? 0) - (b.pose[n] ?? 0)) * k;
       if (Math.abs(v) < 1e-4 && !want[n]) delete b.pose[n];
       else b.pose[n] = v;
     }
-    applyPose(b.mesh, b.id, b.pose, b.t, b.walk, b.speed, b.boost > 0);
+    applyPose(b.mesh, b.id, b.pose, b.t, b.walk, b.speed, b.boost > 0, b.dir);
     const [rx, rz] = this.host.toRender(b.x, b.z);
     b.mesh.position.set(rx, b.y, rz);
     b.mesh.rotation.y = b.yaw;
+    if (b.saucer) {
+      // (It hangs on the boss's own mesh: put it back where it is in the world.)
+      const s = b.saucer;
+      const [sx, sz] = [s.x - b.x, s.z - b.z];
+      const c = b.def.scale;
+      s.mesh.position.set((Math.cos(b.yaw) * sx - Math.sin(b.yaw) * sz) / c, (s.y - b.y) / c, (Math.sin(b.yaw) * sx + Math.cos(b.yaw) * sz) / c);
+      s.mesh.rotation.y = b.t * 0.5 - b.yaw;
+    }
     b.flash = Math.max(0, b.flash - dt * 6);
     const a = b.alpha * b.ghost;
-    b.mesh.visible = a > 0.01;
+    b.mesh.visible = b.saucer ? b.alpha > 0.01 : a > 0.01;
     b.mesh.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
       const mat = m.material as THREE.MeshBasicMaterial;
       mat.userData.base ??= mat.opacity;
       mat.userData.col ??= mat.color.clone();
-      mat.opacity = (mat.userData.base as number) * a;
+      mat.opacity = (mat.userData.base as number) * (o.parent?.userData.own ? b.alpha : a);
       mat.color.copy(mat.userData.col as THREE.Color).lerp(RED, b.flash * 0.55);
     });
   }
@@ -493,6 +647,37 @@ export class BossSystem {
     const [x1, z1] = this.inside(x, z, b.def.margin);
     b.glide = { x0: b.x, z0: b.z, x1, z1, t: 0, dur, hop, dmg };
     return dur + 0.02;
+  }
+
+  /** A pale copy of the body left standing for a moment. */
+  afterimage(b: Boss, life = 0.4, color = 0xff8a3a): void {
+    const u = b.mesh.userData;
+    const sm = b.saucer?.mesh;
+    // (The joints are looked up through userData: keep them out of the copy.)
+    b.mesh.userData = {};
+    sm?.removeFromParent();
+    const g = b.mesh.clone(true);
+    if (sm) b.mesh.add(sm);
+    b.mesh.userData = u;
+    g.traverse((o) => {
+      const q = o as THREE.Mesh;
+      if (!q.isMesh) return;
+      q.geometry = q.geometry.clone();
+      q.material = basic(color, 0.4);
+    });
+    this.fade(g, b.x, b.y, b.z, life);
+  }
+
+  /** A glowing patch on the ground that dies away. */
+  trace(x: number, z: number, r: number, color: number, life: number): void {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.CircleGeometry(r, 18).rotateX(-Math.PI / 2), basic(color, 0.6)));
+    this.fade(g, x, Y - 0.03 + Math.random() * 0.02, z, life);
+  }
+
+  fade(mesh: THREE.Object3D, x: number, y: number, z: number, life: number): void {
+    this.host.fx.add(mesh);
+    this.fades.push({ mesh, x, y, z, t: 0, life });
   }
 
   zone(o: ZoneOpts): void {
@@ -587,6 +772,17 @@ export class BossSystem {
     this.updateShots(dt);
     this.updateBeams(dt);
     this.updateSpots(dt);
+    for (let i = this.fades.length - 1; i >= 0; i--) {
+      const f = this.fades[i];
+      f.t += dt;
+      const [rx, rz] = this.host.toRender(f.x, f.z);
+      f.mesh.position.set(rx, f.y, rz);
+      fadeTree(f.mesh, Math.max(0, 1 - f.t / f.life));
+      if (f.t >= f.life) {
+        disposeTree(f.mesh);
+        this.fades.splice(i, 1);
+      }
+    }
     for (let i = this.pulls.length - 1; i >= 0; i--) {
       const q = this.pulls[i];
       q.t -= dt;
@@ -623,12 +819,13 @@ export class BossSystem {
           z.obj.rotation.y += dt * 3;
           if (after < 0) {
             z.obj.position.set(lx, fy + (0.8 - fy) * u + Math.sin(u * Math.PI) * 4, lz);
-            z.obj.scale.setScalar(Math.min(1, 0.1 + k / (z.hold || 1)) * (1 + 0.06 * Math.sin(z.t * 25)));
+            z.obj.scale.setScalar((z.fly ?? 1) * Math.min(1, 0.1 + k / (z.hold || 1)) * (1 + 0.06 * Math.sin(z.t * 25)));
           } else {
             // The blast: swells to the size of the mark, then thins out.
             z.obj.position.set(rx, 0.8, rz);
             z.obj.scale.setScalar(1 + (z.r / LOB_R - 1) * (1 - Math.exp(-after * 12)));
-            fadeTree(z.obj, Math.max(0, 1 - after / 0.8));
+            // (Small bombs come many at a time: theirs must not hide the arena.)
+            fadeTree(z.obj, z.fly ? 0.55 * Math.max(0, 1 - after / 0.3) : Math.max(0, 1 - after / 0.8));
           }
         } else if (z.motion === 'fall') {
           z.obj.visible = after > -0.32;
@@ -699,6 +896,12 @@ export class BossSystem {
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i];
       s.t += dt;
+      if (s.gone) {
+        // Shot down.
+        disposeTree(s.mesh);
+        this.shots.splice(i, 1);
+        continue;
+      }
       const wait = s.delay ?? 0;
       if (s.t >= wait) {
         if (!s.vx && !s.vz) {
@@ -709,6 +912,10 @@ export class BossSystem {
             s.vx = ((tx - s.x) / l) * s.speed || 0.001;
             s.vy = ((p.y + 1 - s.y) / l) * s.speed;
             s.vz = ((tz - s.z) / l) * s.speed;
+            if (s.off) {
+              const [c, n] = [Math.cos(s.off), Math.sin(s.off)];
+              [s.vx, s.vz] = [s.vx * c - s.vz * n, s.vx * n + s.vz * c];
+            }
           } else {
             s.vx = -Math.sin(s.yaw ?? 0) * s.speed || 0.001;
             s.vz = -Math.cos(s.yaw ?? 0) * s.speed;
@@ -720,7 +927,7 @@ export class BossSystem {
           const n = a + Math.max(-s.home * dt, Math.min(s.home * dt, wrap(want - a)));
           s.vx = -Math.sin(n) * s.speed;
           s.vz = -Math.cos(n) * s.speed;
-          s.vy = Math.max(-2, Math.min(2, (p.y + 1.1 - s.y) * 1.5));
+          s.vy = s.low ? 0 : Math.max(-2, Math.min(2, (p.y + 1.1 - s.y) * 1.5));
         }
         const wv = s.weave ? s.weave[0] * s.weave[1] * Math.cos(s.t * s.weave[1]) : 0;
         const h = Math.hypot(s.vx, s.vz) || 1;
@@ -828,4 +1035,81 @@ function* roar(s: BossSystem, b: Boss): Script {
   s.wave(b.x, b.z, { speed: 13, max: 30, dmg: 12, color: 0xff8060 });
   s.say(b, 'stomp', 0.6);
   yield 1.1;
+}
+
+/** Along an arc through the air, turning over `spin` times. */
+export function* arc(b: Boss, x: number, y: number, z: number, dur: number, up: number, spin = 0): Script {
+  const [x0, y0, z0] = [b.x, b.y, b.z];
+  const n = Math.max(2, Math.round(dur * 60));
+  for (let i = 1; i <= n; i++) {
+    const k = i / n;
+    b.x = x0 + (x - x0) * k;
+    b.z = z0 + (z - z0) * k;
+    b.y = y0 + (y - y0) * k + up * 4 * k * (1 - k);
+    b.pose.spin = i === n ? 0 : (spin * k) % 1;
+    yield dur / n;
+  }
+}
+
+/** It comes on a flying saucer and jumps down. */
+function* enter(s: BossSystem, b: Boss): Script {
+  b.riding = true;
+  s.pose(b, 'perch', 8);
+  s.say(b, 'whirr', 0.6);
+  yield 1.9;
+  b.riding = false;
+  s.pose(b, 'flip', 12);
+  s.say(b, 'swish', 0.8);
+  const p = s.host.player;
+  const d = Math.hypot(p.x - b.x, p.z - b.z) || 1;
+  const [x, z] = s.inside(b.x + ((p.x - b.x) / d) * Math.min(5, d * 0.4), b.z + ((p.z - b.z) / d) * Math.min(5, d * 0.4), 3);
+  yield* arc(b, x, 0, z, 0.95, 1.6, 2);
+  s.pose(b, 'land', 18);
+  s.say(b, 'stomp', 0.9);
+  s.trace(b.x, b.z, 1.6, 0xff8a3a, 0.7);
+  if (b.saucer) Object.assign(b.saucer, { tx: 0, ty: 9, tz: 0, v: 3 });
+  yield 0.55;
+}
+
+/** A change of phase: back up to the saucer for breath, a ring of force, then down on you. */
+function* regroup(s: BossSystem, b: Boss): Script {
+  b.track = true;
+  s.pose(b, 'roar', 8);
+  s.wave(b.x, b.z, { speed: 13, max: 30, dmg: 12, delay: 0.55, color: 0xff8a3a });
+  yield 0.6;
+  yield* board(s, b);
+  s.pose(b, 'signal', 8);
+  s.say(b, 'roar', 1);
+  yield 0.8;
+  yield* dive(s, b, 1);
+}
+
+/** Up onto the saucer, which comes to meet it. */
+export function* board(s: BossSystem, b: Boss): Script {
+  const u = b.saucer!;
+  const [x, z] = s.inside(b.x * 0.55, b.z * 0.55, 8);
+  Object.assign(u, { tx: x, ty: 6.2, tz: z, v: 16 });
+  s.pose(b, 'crouch', 12);
+  s.say(b, 'whirr', 0.7);
+  yield 0.55;
+  s.pose(b, 'flip', 12);
+  s.afterimage(b);
+  yield* arc(b, x, 6.25, z, 0.6, 2.2, 1);
+  Object.assign(u, { x, y: 6.2, z, rim: 0 });
+  b.riding = true;
+  s.pose(b, 'perch', 10);
+}
+
+/** Down again onto the ground, a little way off. */
+export function* unboard(s: BossSystem, b: Boss): Script {
+  const p = s.host.player;
+  const a = Math.atan2(b.z - p.z, b.x - p.x) + (Math.random() - 0.5) * 1.6;
+  const [x, z] = s.inside(p.x + Math.cos(a) * 9, p.z + Math.sin(a) * 9, 2);
+  b.riding = false;
+  s.pose(b, 'flip', 12);
+  yield* arc(b, x, 0, z, 0.75, 1.2, 1);
+  s.pose(b, 'land', 18);
+  s.say(b, 'stomp', 1);
+  Object.assign(b.saucer!, { tx: 0, ty: 9, tz: 0, v: 3 });
+  yield 0.4;
 }

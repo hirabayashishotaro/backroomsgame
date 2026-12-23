@@ -4,7 +4,7 @@
  * every entity's state while in the hall.
  */
 import { ALL_ENTITIES, ENTITIES, type EntityKind } from '../entities/entityDefs';
-import { BOSSES, BOSS_IDS, type BossId } from '../entities/bossDefs';
+import { BOSSES, BOSS_IDS, bossDef, isRandomBoss, type BossId } from '../entities/bossDefs';
 import { ARENA_THEMES, type ArenaTheme } from '../levels/hand/bossArena';
 import { t } from './i18n';
 
@@ -265,13 +265,20 @@ export class CombatLab {
         o.boss = id;
         this.changed();
       }, o.boss === id);
+    // Another one every time it is pressed.
+    const rnd = isRandomBoss(o.boss) ? bossDef(o.boss) : null;
+    this.btn(grid, rnd ? rnd.name : t('lab.bossRandom'), rnd ? t('lab.bossRandomSub', { hp: rnd.hp }) : t('lab.bossRandomNew'), () => {
+      o.boss = `rnd${1 + Math.floor(Math.random() * 999999)}`;
+      o.bossMove = null;
+      this.changed();
+    }, !!rnd);
     this.panel.appendChild(grid);
 
     const go = document.createElement('div');
     go.className = 'lab-row';
     go.style.marginTop = '8px';
     this.panel.appendChild(go);
-    this.btn(go, t('lab.bossGo', { name: BOSSES[o.boss].name }), t('lab.bossGoSub'), start, true);
+    this.btn(go, t('lab.bossGo', { name: bossDef(o.boss).name }), t('lab.bossGoSub'), start, true);
     if (this.cb.inBossTest())
       this.btn(go, t('lab.resume'), t('lab.bossResumeSub'), () => {
         this.hide();
@@ -285,7 +292,7 @@ export class CombatLab {
         this.changed();
       }, on);
     pick(moves, t('lab.bossAll'), o.bossMove === null, () => (o.bossMove = null));
-    for (const m of BOSSES[o.boss].moves) pick(moves, m.name, o.bossMove === m.id, () => (o.bossMove = m.id));
+    for (const m of bossDef(o.boss).moves) pick(moves, m.name, o.bossMove === m.id, () => (o.bossMove = m.id));
     const hp = row(t('lab.bossHealth'));
     for (const [k, n] of [[1, 1], [0.6, 2], [0.3, 3]]) pick(hp, t('lab.bossPhase', { p: Math.round(k * 100), n }), o.bossHealth === k, () => (o.bossHealth = k));
     const where = row(t('lab.bossWhere'));

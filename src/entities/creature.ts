@@ -1,6 +1,6 @@
 /** Model and description of anything the journal or the bestiary remembers. */
 import type * as THREE from 'three';
-import { BOSSES, bossFromKey } from './bossDefs';
+import { bossDef, bossFromKey } from './bossDefs';
 import { buildBossMesh } from './bossModels';
 import type { ChimeraGenome } from './chimera';
 import { ENTITIES, type EntityKind } from './entityDefs';
@@ -20,6 +20,6 @@ export function creatureMesh(c: Creature): THREE.Group {
 
 export function creatureHint(c: Creature): string {
   const boss = bossFromKey(c.key);
-  if (boss) return BOSSES[boss].hint;
+  if (boss) return bossDef(boss).hint;
   return c.genome ? (c.genome as ChimeraGenome).hint : (ENTITIES[c.kind as EntityKind]?.hint ?? '');
 }

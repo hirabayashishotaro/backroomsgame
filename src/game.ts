@@ -15,7 +15,7 @@ import { groundHeight, rayBox, toWorldBox, type FloorRect, type WBox } from './w
 import { chunkKey, type ChunkData, type Prop, type PropKind, type ZoneKind } from './world/chunkData';
 import { WorldDeltas } from './world/deltas';
 import { sampleTerrain, type TerrainGrid } from './world/terrain';
-import { buildItemMesh, buildPropMesh, buildReturnAnchor, disposeObject } from './world/objectMeshes';
+import { buildItemMesh, buildBossDoor, buildPropMesh, buildReturnAnchor, disposeObject } from './world/objectMeshes';
 import { CROUCH_EYE, EYE_HEIGHT, PlayerController } from './player/controller';
 import { Inventory } from './player/inventory';
 import { Stats, type DeathCause } from './player/stats';
@@ -27,7 +27,7 @@ import { waterTime } from './systems/water';
 import { ENDING_LEVEL, EscapeProgress, LECTURE_LEVEL, isEndingLevel, type EscapeStage } from './systems/escape';
 import { LECTURE_T, LectureEnding, type Slide } from './world/lectureEnding';
 import { ModelViewer } from './ui/modelViewer';
-import { bossKey, bossOf } from './entities/bossDefs';
+import { bossKey, bossOf, type BossId } from './entities/bossDefs';
 import type { Boss } from './entities/bossSystem';
 import { creatureMesh } from './entities/creature';
 import { disposeEntityMesh } from './entities/models';
@@ -857,6 +857,9 @@ export class Game {
     return (this.inArena && this.lab.options.god) || (this.bossTest && this.lab.options.bossGod);
   }
 
+  /** The boss of the developer's fight under way. */
+  private testBoss: BossId = 'saint';
+
   /** Developer: fight the chosen boss at once, armed. */
   private startBossTest(): void {
     const o = this.lab.options;
@@ -864,7 +867,8 @@ export class Game {
     this.arenaWon = null;
     this.deadTimer = 0;
     this.hud.hideDeath();
-    this.devJump(bossTestArena(theme, this.rng.int(0, 99999), (id) => bossOf(id) === o.boss));
+    this.testBoss = o.boss;
+    this.devJump(bossTestArena(theme, this.rng.int(0, 99999), () => true));
     this.bossTestReady();
   }
 
@@ -957,7 +961,7 @@ export class Game {
     const boss = this.started && this.bossTest;
     const on = this.started && (this.inArena || boss);
     if (on && !boss && !this.paused) this.labEndless(dt);
-    this.ents.bosses.only = boss ? this.lab.options.bossMove : null;
+    this.ents.bosses.only = boss && this.lab.options.boss === this.testBoss ? this.lab.options.bossMove : null;
     this.ents.aiStopped = on && this.lab.options.aiStopped;
     if (on && this.lab.options.infiniteAmmo) for (const a of ['pistol', 'magnum', 'kunai', 'rocket', 'shotgun'] as const) this.arsenal.reserve[a] = AMMO_MAX[a];
     this.lab.updateInfo(
@@ -1168,7 +1172,8 @@ export class Game {
       if (extra) data.props = [...data.props, extra];
     }
     for (const p of data.props) {
-      const pm = buildPropMesh(p, sampler(p.x + ox, 1.5, p.z + oz, 0, 1, 0));
+      // A door to a boss arena shows itself by its colour.
+      const pm = this.leadsToBoss(p, key) ? buildBossDoor(p) : buildPropMesh(p, sampler(p.x + ox, 1.5, p.z + oz, 0, 1, 0));
       // Home again: every door in Level 0 shows the missing-texture checkerboard.
       if (glitchDoors) pm.traverse((o) => ((o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).material = missingMat(3)) : undefined));
       group.add(pm);
@@ -1965,7 +1970,7 @@ export class Game {
       this.bossT -= dt;
       if (this.bossT > 0) return;
       this.bossT = 2.5;
-      this.ents.spawnBoss(bossOf(this.level.id), 0, 0, this.bossTest ? this.lab.options.bossHealth : 1);
+      this.ents.spawnBoss(this.bossTest ? this.testBoss : bossOf(this.level.id), 0, 0, this.bossTest ? this.lab.options.bossHealth : 1);
       this.audio.entityVoice('roar', 0, 12);
       return;
     }
@@ -2083,6 +2088,14 @@ export class Game {
       back: from && { ...from },
       color,
     });
+  }
+
+  /** Does this door open onto a boss arena (the same question `takeExit` asks when you go through)? */
+  private leadsToBoss(p: Prop, key: string): boolean {
+    if (this.mode === 'escape' && this.escape.doorTarget(this.level.id)) return false;
+    const rule = this.findExit('door', (r) => r.prop === p.kind);
+    const exitKey = `${key}:${p.uid}`;
+    return !!rule && !!arenaBehind(this.worldSeed, this.level.id, rule, exitKey) && !this.usedDoors.has(this.level.id + '|' + exitKey);
   }
 
   private startTransition(tr: Transition): void {

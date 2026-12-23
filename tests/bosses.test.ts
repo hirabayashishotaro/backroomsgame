@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { BOOST, BOSSES, MAX_HIT, BOSS_IDS, bossFromKey, bossKey, inZone, phaseOf, pickMove, type BossId, type Situation } from '../src/entities/bossDefs';
-import { MOVES } from '../src/entities/bossMoves';
-import { POSES, applyPose, buildBossMesh } from '../src/entities/bossModels';
+import { BOOST, BOSSES, MAX_HIT, BOSS_IDS, bossDef, bossFromKey, bossKey, inZone, phaseOf, pickMove, type BossId, type Situation } from '../src/entities/bossDefs';
+import { bossGenome, TECHS } from '../src/entities/bossGenome';
+import { MOVES, movesOf } from '../src/entities/bossMoves';
+import { applyPose, buildBossMesh, posesOf } from '../src/entities/bossModels';
 import { BossSystem, type Boss, type BossHost } from '../src/entities/bossSystem';
 import { ENTITIES } from '../src/entities/entityDefs';
 import { PlayerController } from '../src/player/controller';
 import { Rng } from '../src/core/rng';
 
 const R = 32;
+/** Some of those put together at random. */
+const RANDOM: BossId[] = Array.from({ length: 9 }, (_, i) => `rnd${1000 + i * 7919}` as const);
+const ALL: BossId[] = [...BOSS_IDS, ...RANDOM];
 const calm: Situation = { dist: 12, hp: 1, edge: 15, behind: false, still: 0, far: 0 };
 
 function setup(id: BossId, o: { px?: number; pz?: number; wall?: number | null } = {}) {
@@ -63,9 +67,9 @@ describe('the bosses', () => {
       const near = count({ ...calm, dist: 3 });
       const far = count({ ...calm, dist: 25, far: 8 });
       const low = count({ ...calm, hp: 0.2 });
-      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback' }[id];
+      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback', gunner: 'flank' }[id];
       expect(near[melee]).toBeGreaterThan((far[melee] ?? 0) + 100);
-      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs' }[id];
+      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs', gunner: 'strafe' }[id];
       expect(low[late]).toBeGreaterThan(40);
       expect(count(calm)[late] ?? 0).toBe(0);
       expect(new Set([near, far, low].flatMap(Object.keys)).size).toBe(d.moves.length);
@@ -88,10 +92,10 @@ describe('the bosses', () => {
     expect(inZone({ ...fan, shape: 'circle' }, 0, 7)).toBe(true);
   });
 
-  it('are large, face -Z, stand on the floor and hold every pose', () => {
-    for (const id of BOSS_IDS) {
+  it('are large (but for one of human size), face -Z, stand on the floor and hold every pose', () => {
+    for (const id of ALL) {
       const g = buildBossMesh(id);
-      for (const [n, p] of Object.entries(POSES[id])) {
+      for (const [n, p] of Object.entries(posesOf(id))) {
         applyPose(g, id, p, 1.3, 0.4, 3);
         g.traverse((o) => expect([...o.position, ...o.scale, o.rotation.x, o.rotation.y, o.rotation.z].every(Number.isFinite), id + n).toBe(true));
       }
@@ -99,20 +103,21 @@ describe('the bosses', () => {
       g.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(g, true);
       const size = box.getSize(new THREE.Vector3());
-      expect(Math.max(size.y, size.z)).toBeGreaterThan(5);
+      if (id === 'gunner') expect(size.y).toBeLessThan(2.3);
+      else expect(Math.max(size.y, size.z)).toBeGreaterThan(5);
       expect(box.min.y, id).toBeGreaterThan(-0.4);
     }
   });
 
-  it.each(BOSS_IDS)('%s: every technique runs to its end at every phase, threatens a target that stands still, and leaves nothing behind', (id) => {
+  it.each(ALL)('%s: every technique runs to its end at every phase, threatens a target that stands still, and leaves nothing behind', (id) => {
     const harmless: string[] = [];
-    for (const m of BOSSES[id].moves)
+    for (const m of bossDef(id).moves)
         for (const phase of [0, 1, 2]) {
           // At the distance the technique is meant for.
           const dist = [3, 6, 10, 14, 20].reduce((a, d) => (m.fit({ ...calm, dist: d, hp: 0.2 }) > m.fit({ ...calm, dist: a, hp: 0.2 }) ? d : a), 3);
           const { sys, boss, hits, fx, player } = setup(id, { pz: dist });
           boss.phase = phase;
-          sys.begin(boss, m.id, MOVES[id][m.id](sys, boss));
+          sys.begin(boss, m.id, movesOf(id)[m.id](sys, boss));
           let t = 0;
           while (boss.move === m.id && t < 20) {
             step(sys, boss);
@@ -131,12 +136,11 @@ describe('the bosses', () => {
     expect(harmless).toEqual([]);
   });
 
-  it('never strike without warning: nothing hurts in the first 0.4 s of a technique', () => {
-    for (const id of BOSS_IDS)
-      for (const m of BOSSES[id].moves) {
+  it.each(ALL)('%s: never strikes without warning: nothing hurts in the first 0.4 s of a technique', (id) => {
+      for (const m of bossDef(id).moves) {
         const { sys, boss, hits } = setup(id, { pz: 6 });
         boss.phase = 2;
-        sys.begin(boss, m.id, MOVES[id][m.id](sys, boss));
+        sys.begin(boss, m.id, movesOf(id)[m.id](sys, boss));
         for (let t = 0; t < 0.4; t += 1 / 30) step(sys, boss);
         expect(hits, id + m.id).toEqual([]);
       }
@@ -208,7 +212,7 @@ describe('the bosses', () => {
     expect(c.hits.length).toBeGreaterThan(0);
   });
 
-  it.each(BOSS_IDS)('%s: a whole fight: many techniques, both changes, then it falls and its attacks vanish', (id) => {
+  it.each(ALL)('%s: a whole fight: many techniques, both changes, then it falls and its attacks vanish', (id) => {
     {
       const { sys, boss, player, fx } = setup(id);
       const seen = new Set<string>();
@@ -228,5 +232,75 @@ describe('the bosses', () => {
       expect(busy(sys)).toBe(0);
       expect(fx.children).toEqual([boss.mesh]);
     }
+  });
+
+  it('put together at random: the same from the same number, all different, with techniques of every kind', () => {
+    const ids = Array.from({ length: 300 }, (_, i) => `rnd${i + 1}` as const);
+    const most = Math.max(...Object.entries(ENTITIES).filter(([k]) => k !== 'boss' && k !== 'bug').map(([, e]) => e.hp));
+    const used = new Set<string>();
+    for (const id of ids) {
+      const g = bossGenome(id);
+      const d = g.def;
+      expect(d.hp).toBeGreaterThan(most * 2);
+      expect(d.moves.length).toBeGreaterThanOrEqual(7);
+      expect(d.moves.length).toBeLessThanOrEqual(10);
+      expect(new Set(d.moves.map((m) => m.id)).size).toBe(d.moves.length);
+      expect(new Set(d.moves.map((m) => TECHS[m.id].kind)).size).toBe(7);
+      expect(Object.keys(movesOf(id)).sort()).toEqual(d.moves.map((m) => m.id).sort());
+      expect(g.topY * d.scale).toBeGreaterThan(5.9);
+      expect(g.topY * d.scale).toBeLessThan(9.6);
+      expect(bossFromKey(bossKey(id))).toBe(id);
+      d.moves.forEach((m) => used.add(m.id));
+    }
+    expect([...used].sort()).toEqual(Object.keys(TECHS).sort());
+    expect(new Set(ids.map((id) => { const g = bossGenome(id); return [g.lower, g.torso, g.head, g.heads, g.arms, g.hand, g.back, g.pattern].join(); })).size).toBeGreaterThan(280);
+    expect(new Set(ids.map((id) => bossDef(id).name)).size).toBeGreaterThan(200);
+  });
+
+  it('the soldier comes on a saucer, slips aside when shot at, and runs out of dodges', () => {
+    const { sys, boss } = setup('gunner', { pz: 14 });
+    step(sys, boss);
+    expect(boss.riding).toBe(true);
+    expect(boss.y).toBeGreaterThan(5);
+    for (let t = 0; t < 5 && boss.move === 'enter'; t += 1 / 30) step(sys, boss);
+    expect(boss.riding).toBe(false);
+    expect(boss.y).toBe(0);
+    let dodged = 0;
+    for (let i = 0; i < 60; i++) {
+      boss.rest = 99;
+      const d = Math.hypot(boss.x, boss.z - 14);
+      const was = boss.dodge > 0;
+      sys.playerFires([0, 1.6, 14], [boss.x / d, -0.6 / d, (boss.z - 14) / d], boss);
+      if (!was && boss.dodge > 0) dodged++;
+      step(sys, boss, 1, 0.05);
+    }
+    // Three in hand, and about one more every 1.3 s: far fewer than the shots.
+    expect(dodged).toBeGreaterThanOrEqual(3);
+    expect(dodged).toBeLessThanOrEqual(6);
+    // Not while she kneels to fire, and not from a shot that misses by far.
+    boss.wits = 3;
+    boss.dodge = -9;
+    sys.playerFires([0, 1.6, 14], [-(boss.z - 14) / 20, 0, boss.x / 20], boss); // (at a right angle)
+    expect(boss.dodge).toBeLessThan(0);
+    boss.glide = null;
+    sys.begin(boss, 'suppress', MOVES.gunner.suppress(sys, boss));
+    step(sys, boss);
+    const d = Math.hypot(boss.x, boss.z - 14);
+    sys.playerFires([0, 1.6, 14], [boss.x / d, -0.6 / d, (boss.z - 14) / d], boss);
+    expect(boss.dodge).toBeLessThan(0);
+  });
+
+  it('big bubbles can be shot down', () => {
+    const { sys, boss, hits } = setup('gunner', { pz: 14 });
+    sys.begin(boss, 'bubbles', MOVES.gunner.bubbles(sys, boss));
+    for (let t = 0; t < 2; t += 1 / 30) step(sys, boss);
+    const n = sys.shots.length;
+    expect(n).toBeGreaterThan(0);
+    const s = sys.shots[0];
+    const l = Math.hypot(s.x, s.y - 1.6, s.z - 14);
+    for (let i = 0; i < 40; i++) sys.playerFires([0, 1.6, 14], [s.x / l, (s.y - 1.6) / l, (s.z - 14) / l], boss);
+    sys.updateHazards(1 / 60);
+    expect(sys.shots.length).toBeLessThan(n);
+    expect(hits).toEqual([]);
   });
 });

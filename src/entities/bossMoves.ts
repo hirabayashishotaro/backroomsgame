@@ -4,13 +4,16 @@
  * from the situation (bossDefs.ts).
  */
 import * as THREE from 'three';
-import { BOOST, type BossId } from './bossDefs';
+import { BOOST, isRandomBoss, type BossId, type NamedBoss } from './bossDefs';
+import { bossGenome } from './bossGenome';
+import { gunner } from './bossGunnerMoves';
+import { randomMoves } from './bossRandomMoves';
 import { LOB_R } from './bossSystem';
 import type { Boss, BossSystem, Script } from './bossSystem';
 import { starGeometry, swordGeometry } from './bossModels';
 
 type S = BossSystem;
-type MoveFn = (s: S, b: Boss) => Script;
+export type MoveFn = (s: S, b: Boss) => Script;
 
 const TAU = Math.PI * 2;
 const m = (color: number, o: THREE.MeshBasicMaterialParameters = {}) => new THREE.MeshBasicMaterial({ color, transparent: true, ...o });
@@ -867,4 +870,6 @@ const surfer: Record<string, MoveFn> = {
   },
 };
 
-export const MOVES: Record<BossId, Record<string, MoveFn>> = { saint, drifter, clown, piper, surfer };
+export const MOVES: Record<NamedBoss, Record<string, MoveFn>> = { saint, drifter, clown, piper, surfer, gunner };
+
+export const movesOf = (id: BossId): Record<string, MoveFn> => (isRandomBoss(id) ? randomMoves(bossGenome(id)) : MOVES[id]);

@@ -8,7 +8,7 @@ import { PlayerController, type WorldQuery } from '../player/controller';
 import { groundHeight, rayBox, type WBox } from '../world/collision';
 import { ENTITIES, type EntityKind } from './entityDefs';
 import type { ChimeraGenome, ChimeraSound } from './chimera';
-import { BOSSES, phaseOf, type BossId } from './bossDefs';
+import { bossDef, phaseOf, type BossId } from './bossDefs';
 import { BossSystem, type Boss } from './bossSystem';
 import { BLAST_KNOCK, BLOATER, BOMBER, BOULDER, FANMAN, GIANT, GUST, NAMAHAGE, NAMAHAGE_DASH, PEEKER, WITCH, inSlash, chimeraReach, hurt, newBrain, think, type BrainState } from './brain';
 import { animateEntity, buildBombMesh, buildBoulderMesh, buildChimeraMesh, buildEntityMesh, buildFxProjectile, buildWindMesh, buildRocketMesh, disposeEntityMesh, setEntityAlpha } from './models';
@@ -431,7 +431,7 @@ export class EntitySystem {
     const boss = this.bosses.create(id, x, z);
     body.x = x;
     body.z = z;
-    const def = BOSSES[id];
+    const def = bossDef(id);
     const brain = newBrain('boss');
     brain.hp = def.hp * health;
     boss.phase = phaseOf(health);
@@ -766,7 +766,7 @@ export class EntitySystem {
     let best: RayHit | null = null;
     for (const e of this.entities) {
       if (e.brain.mode === 'flee' && e.brain.hp <= 0) continue;
-      if (e.boss && e.boss.ghost < 0.5) continue; // behind its veil
+      if (e.boss && (e.boss.ghost < 0.5 || e.boss.dodge > 0)) continue; // behind its veil, or slipping aside
       const b = e.body;
       // Into the model's frame: x = its right, z = its back (it faces -z).
       const yaw = e.mesh.rotation.y;
@@ -784,7 +784,7 @@ export class EntitySystem {
       const ky = (e.mesh.scale.y || base) / base;
       for (const hb of e.boss ? e.boss.def.hitboxes : e.genome ? e.genome.hitboxes : HITBOXES[e.kind]) {
         const d = (hb.d ?? hb.r) * k;
-        const box: WBox = { minX: -hb.r * k, maxX: hb.r * k, minY: b.y + hb.y0 * ky, maxY: b.y + hb.y1 * ky, minZ: hb.f - d, maxZ: hb.f + d };
+        const box: WBox = { minX: -hb.r * k, maxX: hb.r * k, minY: b.y + hb.y0 * ky, maxY: b.y + hb.y1 * ky, minZ: hb.f * k - d, maxZ: hb.f * k + d };
         const h = rayBox(lox, oy, loz, ldx, dy, ldz, box, max);
         if (h && (!best || h.t < best.t - 1e-4 || (Math.abs(h.t - best.t) < 0.05 && hb.head))) best = { t: h.t, entity: e, head: hb.head };
       }
@@ -810,9 +810,15 @@ export class EntitySystem {
     this.spark(at[0], at[1], at[2], 0xa01010);
   }
 
+  /** You fire: a boss that is quick on its feet may slip aside, big bubbles may burst. */
+  private alertBosses(o: [number, number, number], d: [number, number, number]): void {
+    for (const e of this.entities) if (e.boss) this.bosses.playerFires(o, d, e.boss);
+  }
+
   /** Hitscan shot (pistol): instant, damage falls off with distance. */
   /** Returns where the shot ended (hit point, or the end of its range). */
   hitscan(def: WeaponDef, o: [number, number, number], d: [number, number, number]): [number, number, number] {
+    this.alertBosses(o, d);
     const h = this.castRay(o[0], o[1], o[2], d[0], d[1], d[2], def.range);
     if (!h) return [o[0] + d[0] * def.range, o[1] + d[1] * def.range, o[2] + d[2] * def.range];
     const at: [number, number, number] = [o[0] + d[0] * h.t, o[1] + d[1] * h.t, o[2] + d[2] * h.t];
@@ -826,6 +832,7 @@ export class EntitySystem {
 
   /** Projectile (magnum bullet or thrown kunai). */
   launch(def: WeaponDef, o: [number, number, number], d: [number, number, number], start: THREE.Vector3): void {
+    this.alertBosses(o, d);
     const speed = def.speed ?? 100;
     let mesh: THREE.Object3D;
     if (def.kind === 'thrown') {

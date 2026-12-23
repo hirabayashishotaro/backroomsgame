@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { ARENA_S, ARENA_THEMES, arenaGenome, arenaSlots, bossTestArena, isBossTest, randomArenaId } from '../src/levels/hand/bossArena';
 import { ARENA_DOOR_SHARE, arenaBehind, makeGenContext, resolveExitTarget, resolveLevel } from '../src/levels/registry';
 import { entityTableFor } from '../src/entities/director';
-import { BOSS_IDS, bossOf } from '../src/entities/bossDefs';
+import { BOSS_IDS, RANDOM_BOSS_SHARE, bossOf, isRandomBoss } from '../src/entities/bossDefs';
 import { materialTable } from '../src/world/materialTable';
 
-const ids = ARENA_THEMES.flatMap((t) => [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `boss:${t}:${n}`));
+const ids = [...ARENA_THEMES.flatMap((t) => [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `boss:${t}:${n}`)), ...Array.from({ length: 24 }, (_, i) => `boss:mix:${100 + i * 37}`)];
 const chunksOf = (id: string, seed = 5) => {
   const def = resolveLevel(id);
   const ctx = makeGenContext(seed, def);
@@ -99,10 +99,14 @@ describe('boss arenas', () => {
     expect(resolveExitTarget(9, id, out, 'x').startsWith('boss:')).toBe(false);
   });
 
-  it('holds only its boss: always the same one, and all four can be met', () => {
+  it('holds only its boss: always the same one, and every one can be met', () => {
     expect(entityTableFor(ids[0], { dark: false, safe: false })).toEqual([]);
     for (const id of ids) expect(bossOf(id)).toBe(bossOf(id));
-    expect(new Set(ids.map(bossOf)).size).toBe(BOSS_IDS.length);
+    const all = Array.from({ length: 400 }, (_, i) => bossOf(randomArenaId(i * 7919)));
+    expect(new Set(all.filter((b) => !isRandomBoss(b))).size).toBe(BOSS_IDS.length);
+    const share = all.filter(isRandomBoss).length / all.length;
+    expect(share).toBeGreaterThan(RANDOM_BOSS_SHARE * 0.75);
+    expect(share).toBeLessThan(RANDOM_BOSS_SHARE * 1.25);
   });
 
   it("the developer's fights use arenas of their own, for any boss in any world", () => {

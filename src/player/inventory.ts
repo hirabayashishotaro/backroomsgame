@@ -1,5 +1,5 @@
 /** 6-slot item bar, one item per slot (SPEC §17, extended for weapons). */
-import { ITEMS, type ItemId } from '../items/itemDefs';
+import { isItemId, type ItemId } from '../items/itemDefs';
 
 export const SLOTS = 8;
 
@@ -62,7 +62,7 @@ export class Inventory {
   load(data: { slots: Array<ItemId | null>; selected: number }): void {
     this.slots = new Array(SLOTS).fill(null).map((_, i) => {
       const s = data.slots?.[i];
-      return s && s in ITEMS ? s : null;
+      return isItemId(s) ? s : null;
     });
     this.selected = data.selected ?? 0;
   }

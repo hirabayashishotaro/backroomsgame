@@ -11,13 +11,18 @@
  * - Rocket launcher (rare): slow rocket that explodes; the blast throws
  *   everything back - including you (rocket jumps), without hurting you.
  */
-export type WeaponId = 'pistol' | 'magnum' | 'kunai' | 'axe' | 'rocket' | 'shotgun' | 'staff' | 'laser' | 'fist' | 'silver_pistol' | 'gold_pistol';
+export type BaseWeaponId = 'pistol' | 'magnum' | 'kunai' | 'axe' | 'rocket' | 'shotgun' | 'staff' | 'laser' | 'fist' | 'silver_pistol' | 'gold_pistol';
+/** Put together from a number (weaponGenome.ts). */
+export type GunId = `gun:${number}`;
+/** Left behind by a boss: `relic:<boss>:<technique>` (relicDefs.ts). */
+export type RelicId = `relic:${string}`;
+export type WeaponId = BaseWeaponId | GunId | RelicId;
 export type AmmoType = 'pistol' | 'magnum' | 'kunai' | 'rocket' | 'shotgun';
 
 export interface WeaponDef {
   id: WeaponId;
   name: string;
-  kind: 'hitscan' | 'projectile' | 'thrown' | 'melee' | 'spell' | 'beam';
+  kind: 'hitscan' | 'projectile' | 'thrown' | 'melee' | 'spell' | 'beam' | 'relic';
   /** Rounds per magazine (0 = no magazine: kunai uses the reserve directly, axe none). */
   mag: number;
   ammo?: AmmoType;
@@ -62,9 +67,46 @@ export interface WeaponDef {
   trophy?: 'silver' | 'gold';
   /** Explodes on impact: blast radius (m), knockback on entities and on the player (m/s). */
   explosive?: { radius: number; knock: number; selfKnock: number };
+
+  // --- What random weapons can do besides (weaponGenome.ts) ---
+  /** No ammunition: the magazine fills itself again (`reloadTime`). */
+  charge?: boolean;
+  /** Shots per pull of the trigger, `gap` seconds apart (each takes a round). */
+  burst?: { n: number; gap: number };
+  /** Goes through this many bodies. */
+  pierce?: number;
+  /** Projectile: bounces off walls this many times. */
+  bounce?: number;
+  /** Projectile: turns toward the nearest enemy (rad/s). */
+  home?: number;
+  /** Projectile: bursts into this many smaller ones where it hits. */
+  split?: number;
+  /** Projectile: flies out, turns, and comes back to your hand, cutting both ways. */
+  returns?: boolean;
+  /** Projectile: hit radius (m; default a thin line). */
+  size?: number;
+  /** Jumps on to `n` more enemies within `range` m, each for `share` of the damage. */
+  chain?: { n: number; range: number; share: number };
+  /** Burns: this share of the damage again, over `time` seconds. */
+  burn?: { share: number; time: number };
+  /** Slows what it hits for this many seconds. */
+  chill?: number;
+  /** Health you get back per point of damage. */
+  leech?: number;
+  /** Pushes what it hits (m/s). */
+  push?: number;
+  /** Melee: cuts everything within this angle (rad, whole width). */
+  sweep?: number;
+  /** Melee: also sends a flying cut (share of the damage, range m). */
+  slash?: { share: number; range: number };
+  /** Colours of what it fires (light, second), and its shape. */
+  fx?: { color: number; second: number; shape: 'bolt' | 'arrow' | 'disc' | 'nail' | 'grenade' | 'rocket' | 'flame' | 'slash' | 'tracer' | 'orb' };
+  sound?: { kind: 'light' | 'heavy' | 'rocket' | 'zap' | 'throw' | 'flame'; pitch: number };
+  /** A boss's technique: the boss, the technique, seconds until it can be used again. */
+  relic?: { boss: string; move: string; cooldown: number };
 }
 
-export const WEAPONS: Record<WeaponId, WeaponDef> = {
+export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
   pistol: {
     id: 'pistol',
     name: 'ピストル',

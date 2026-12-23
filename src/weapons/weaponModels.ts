@@ -4,6 +4,9 @@
  */
 import * as THREE from 'three';
 import type { WeaponId } from './weaponDefs';
+import { relicInfo } from './relicDefs';
+import { isGun, isRelic } from './weaponIndex';
+import { weaponGenome, type Part } from './weaponGenome';
 import { swapInGLB } from '../world/glbModels';
 import { chromeMaterial } from '../proc-tex/chrome';
 
@@ -24,7 +27,54 @@ function cyl(g: THREE.Group, r: number, len: number, x: number, y: number, z: nu
   return m;
 }
 
+/** A model from a list of pieces (random weapons, bosses' keepsakes). Lit pieces ignore the shade. */
+function fromParts(parts: Part[], muzzleAt: [number, number, number], shade: number): THREE.Group {
+  const g = new THREE.Group();
+  const mats = new Map<string, THREE.MeshBasicMaterial>();
+  for (const p of parts) {
+    // A little darker or lighter by the kind of piece, so that unlit shapes read.
+    const k = p.glow ? 1 : shade * (p.s === 'cyl' ? 0.92 : p.s === 'cone' ? 1.06 : 1);
+    const key = `${p.c}:${k}`;
+    let m = mats.get(key);
+    if (!m) mats.set(key, (m = new THREE.MeshBasicMaterial({ color: new THREE.Color(p.c).multiplyScalar(k) })));
+    const [a, b, c] = p.a;
+    const geo =
+      p.s === 'box' ? new THREE.BoxGeometry(a, b, c)
+      : p.s === 'cyl' ? new THREE.CylinderGeometry(a, a, b, 12).rotateX(Math.PI / 2)
+      : p.s === 'cone' ? new THREE.ConeGeometry(a, b, 8).rotateX(-Math.PI / 2)
+      : p.s === 'ball' ? new THREE.SphereGeometry(a, 12, 9)
+      : new THREE.TorusGeometry(a, b, 6, 20);
+    if (!p.glow) facets(geo);
+    const mesh = new THREE.Mesh(geo, m);
+    if (!p.glow) m.vertexColors = true;
+    mesh.position.set(...p.p);
+    if (p.r) mesh.rotation.set(...p.r);
+    g.add(mesh);
+  }
+  const muzzle = new THREE.Object3D();
+  muzzle.name = 'muzzle';
+  muzzle.position.set(...muzzleAt);
+  g.add(muzzle);
+  return g;
+}
+
+/** Shading baked into the corners: lighter on top, darker below and at the sides. */
+function facets(g: THREE.BufferGeometry): void {
+  const n = g.attributes.normal;
+  const c = new Float32Array(n.count * 3);
+  for (let i = 0; i < n.count; i++) c.fill(0.78 + 0.24 * n.getY(i) + 0.07 * n.getX(i) + 0.05 * n.getZ(i), i * 3, i * 3 + 3);
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+}
+
 export function buildWeaponModel(id: WeaponId, shade = 1): THREE.Group {
+  if (isGun(id)) {
+    const w = weaponGenome(id);
+    return fromParts(w.parts, w.muzzle, shade);
+  }
+  if (isRelic(id)) {
+    const w = relicInfo(id);
+    if (w) return fromParts(w.parts, w.muzzle, shade);
+  }
   const g = new THREE.Group();
   const k = (c: number) => new THREE.Color(c).multiplyScalar(shade).getHex();
   const muzzle = new THREE.Object3D();

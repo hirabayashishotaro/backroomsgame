@@ -4,8 +4,11 @@
  * location, and are disposed with the chunk (userData.ownMat).
  */
 import * as THREE from 'three';
-import { ITEMS, type ItemId } from '../items/itemDefs';
+import { itemOf, type ItemId } from '../items/itemDefs';
 import { buildWeaponModel } from '../weapons/weaponModels';
+import { relicInfo } from '../weapons/relicDefs';
+import { weaponGenome } from '../weapons/weaponGenome';
+import { isGun, isRelic } from '../weapons/weaponIndex';
 import type { Prop } from './chunkData';
 import { getTexture } from '../proc-tex/textures';
 import { patchMaterial } from '../systems/lighting';
@@ -57,7 +60,7 @@ function bottleGeometry(): THREE.BufferGeometry {
 /** Build a small world model for an item. `light` is the baked brightness at its spot. */
 export function buildItemMesh(id: ItemId, light: number): THREE.Group {
   const b = Math.min(1.3, 0.45 + light * 0.9);
-  const def = ITEMS[id];
+  const def = itemOf(id);
   if (def.kind === 'weapon') {
     // Lying on its side on the ground.
     const w = buildWeaponModel(def.weapon!, Math.max(0.5, b));
@@ -65,6 +68,24 @@ export function buildItemMesh(id: ItemId, light: number): THREE.Group {
     w.position.y = id === 'axe' ? 0.03 : id === 'rocket' ? 0.065 : 0.025;
     const g = new THREE.Group();
     g.add(w);
+    const relic = isRelic(id) ? relicInfo(id) : null;
+    const gun = isGun(id) ? weaponGenome(id) : null;
+    if (relic || gun) w.position.y = 0.05;
+    if (relic) {
+      // It floats upright in a shaft of its boss's light.
+      w.rotation.set(Math.PI / 2 - 0.35, 0, 0);
+      w.position.y = 0.75;
+      w.scale.setScalar(1.5);
+    }
+    if (relic || (gun && gun.rarity >= 2)) {
+      const c = relic ? relic.glow : (gun!.def.fx?.color ?? 0xffe08a);
+      const h = relic ? 2.4 : 0.9;
+      const shaft = part(geo('shine', () => new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0)), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: relic ? 0.12 : 0.1, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+      shaft.scale.set(relic ? 0.5 : 0.35, h, relic ? 0.5 : 0.35);
+      const disc = part(geo('shine-disc', () => new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2)), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.35, depthWrite: false }), 0, 0.02, 0);
+      disc.scale.setScalar(relic ? 0.5 : 0.35);
+      g.add(shaft, disc);
+    }
     if (id === 'kunai')
       for (let k = 1; k < 4; k++) {
         const c = buildWeaponModel('kunai', Math.max(0.5, b));

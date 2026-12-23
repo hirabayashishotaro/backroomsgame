@@ -1,5 +1,5 @@
 /** HUD (SPEC §17): health + dash bars, 4-slot item bar, level title card, prompts, fades. */
-import { ITEMS } from '../items/itemDefs';
+import { itemOf } from '../items/itemDefs';
 import { SLOTS, type Inventory } from '../player/inventory';
 import type { Stats } from '../player/stats';
 import { itemIcon } from '../proc-tex/icons';
@@ -21,7 +21,7 @@ const CSS = `
 .hud-slot .k { position: absolute; left: 5px; top: 2px; font-size: 11px; opacity: 0.55; }
 .hud-slot img { width: 52px; height: 52px; image-rendering: auto; }
 .hud-held { position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%); font-size: 14px; opacity: 0.9; }
-.hud-msg { position: absolute; left: 50%; top: 64%; transform: translateX(-50%); text-align: center; transition: opacity 0.5s;
+.hud-msg { white-space: pre-line; position: absolute; left: 50%; top: 64%; transform: translateX(-50%); text-align: center; transition: opacity 0.5s;
   font-size: 15px; }
 .hud-prompt { position: absolute; left: 50%; top: 55%; transform: translateX(-50%); font-size: 15px;
   background: rgba(0,0,0,0.45); padding: 4px 12px; border-radius: 4px; }
@@ -423,14 +423,14 @@ export class Hud {
         if (id) {
           const img = document.createElement('img');
           img.src = itemIcon(id, 104);
-          img.alt = ITEMS[id].name;
+          img.alt = itemOf(id).name;
           el.appendChild(img);
         }
       });
     }
     this.slots.forEach((el, i) => el.classList.toggle('sel', i === this.inv.selected));
     const h = this.inv.held;
-    this.held.textContent = h ? ITEMS[h].name : '';
+    this.held.textContent = h ? itemOf(h).name : '';
 
     if (this.hitT > 0) {
       this.hitT -= dt;

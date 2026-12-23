@@ -4,9 +4,10 @@
  * ammunition turns up a little more often. Placed on existing item spots, so
  * everything lands on walkable ground in every kind of level.
  */
-import { hash01, hashString } from '../core/rng';
+import { hash01, hashInts, hashString } from '../core/rng';
 import type { ChunkData, ItemSpawn } from '../world/chunkData';
-import type { ItemId } from './itemDefs';
+import { ammoBoxOf, type ItemId } from './itemDefs';
+import { GUN_SHARE, gunFrom } from '../weapons/weaponGenome';
 
 export interface Corpse {
   uid: string;
@@ -17,7 +18,7 @@ export interface Corpse {
 }
 
 /** Chance per chunk of a corpse with a weapon, and per item spot of loose ammo. */
-export const CORPSE_P = 0.0675; // 1.5x (user request)
+export const CORPSE_P = 0.09; // 1.5x, then up again with the random weapons (user requests)
 export const AMMO_P = 0.12;
 
 const WEAPON_TABLE: Array<[ItemId, number]> = [
@@ -54,9 +55,9 @@ export function augmentLoot(data: ChunkData, levelSeed: number, safeLevel: boole
       // The body lies next to the spot; the weapon and a spare magazine lie on it.
       const rot = hash01(levelSeed, 1302, key) * Math.PI * 2;
       corpses.push({ uid: 'corpse', x: it.x, y: it.y, z: it.z, rot });
-      const w = pick(hash01(levelSeed, 1303, key));
+      const w = hash01(levelSeed, 1305, key) < GUN_SHARE ? gunFrom(hashInts(levelSeed, 1306, key)) : pick(hash01(levelSeed, 1303, key));
       it.id = w;
-      const ammo: ItemId | null = w === 'pistol' ? 'ammo_pistol' : w === 'magnum' ? 'ammo_magnum' : w === 'rocket' ? 'ammo_rocket' : w === 'shotgun' ? 'ammo_shotgun' : null;
+      const ammo = ammoBoxOf(w);
       if (ammo) extra.push({ uid: it.uid + ':a', id: ammo, x: it.x + Math.cos(rot) * 0.5, y: it.y, z: it.z + Math.sin(rot) * 0.5, rot });
       return;
     }

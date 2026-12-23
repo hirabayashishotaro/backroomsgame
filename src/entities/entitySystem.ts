@@ -9,12 +9,16 @@ import { groundHeight, rayBox, type WBox } from '../world/collision';
 import { ENTITIES, type EntityKind } from './entityDefs';
 import type { ChimeraGenome, ChimeraSound } from './chimera';
 import { bossDef, phaseOf, type BossId } from './bossDefs';
-import { BossSystem, type Boss } from './bossSystem';
+import { BossSystem, disposeTree, type Boss } from './bossSystem';
 import { BLAST_KNOCK, BLOATER, BOMBER, BOULDER, FANMAN, GIANT, GUST, NAMAHAGE, NAMAHAGE_DASH, PEEKER, WITCH, inSlash, chimeraReach, hurt, newBrain, think, type BrainState } from './brain';
 import { animateEntity, buildBombMesh, buildBoulderMesh, buildChimeraMesh, buildEntityMesh, buildFxProjectile, buildWindMesh, buildRocketMesh, disposeEntityMesh, setEntityAlpha } from './models';
 import { stepProjectile } from '../weapons/weaponLogic';
 import { falloffFactor, type WeaponDef } from '../weapons/weaponDefs';
 import { buildWeaponModel } from '../weapons/weaponModels';
+import { relicInfo } from '../weapons/relicDefs';
+import type { RelicId } from '../weapons/weaponDefs';
+import { buildShotMesh } from '../weapons/shotModels';
+import { buildEcho, RelicCast } from './relicCast';
 import type { AudioSystem, EntityVoiceKind } from '../systems/audio';
 
 export interface Host {
@@ -39,6 +43,8 @@ export interface Host {
   onSeen: (kind: EntityKind, name?: string, genome?: ChimeraGenome, boss?: BossId) => void;
   onKilled: (kind: EntityKind, at: { x: number; y: number; z: number }, name?: string, genome?: ChimeraGenome, boss?: BossId) => void;
   onHit: (head: boolean, kill: boolean) => void;
+  /** A weapon that drinks: health for you. */
+  onLeech: (hp: number) => void;
 }
 
 interface Entity {
@@ -73,6 +79,10 @@ interface Entity {
   genome?: ChimeraGenome;
   /** Bosses: their own fight logic (bossSystem.ts). */
   boss?: Boss;
+  /** Slowed by a cold weapon: seconds left. */
+  chillT?: number;
+  /** Burning (or poisoned): damage per second, seconds left, colour, time to the next spark. */
+  burn?: { dps: number; t: number; color: number; tick: number; def: WeaponDef };
   /** Display name and full health (a random entity's own). */
   name: string;
   maxHp: number;
@@ -194,6 +204,12 @@ interface Projectile {
   def: WeaponDef;
   mesh: THREE.Object3D;
   travelled: number;
+  /** Bodies it has gone through, bounces left, on its way back to your hand. */
+  passed?: Set<Entity>;
+  bounces?: number;
+  back?: boolean;
+  /** One of the pieces a splitting shot bursts into. */
+  piece?: boolean;
 }
 
 export interface LooseKunai {
@@ -334,6 +350,8 @@ export class EntitySystem {
     for (const e of this.entities) disposeEntityMesh(e.mesh);
     this.entities.length = 0;
     this.bosses.clear();
+    for (const c of this.casts) this.keepEcho(c.echo.id, c.end());
+    this.casts.length = 0;
     for (const p of this.projectiles) p.mesh.removeFromParent();
     this.projectiles.length = 0;
     for (const k of this.kunai) k.mesh.removeFromParent();
@@ -470,6 +488,7 @@ export class EntitySystem {
   // ---------------------------------------------------------------- update --
 
   update(dt: number): void {
+    const step = dt;
     const p = this.host.player;
     const vx = dt > 0 ? (p.x - this.prevPX) / dt : 0;
     const vz = dt > 0 ? (p.z - this.prevPZ) / dt : 0;
@@ -485,6 +504,10 @@ export class EntitySystem {
 
     for (let i = this.entities.length - 1; i >= 0; i--) {
       const e = this.entities[i];
+      if (e.burn) this.burning(e, step);
+      // The cold: time runs slower for it (bosses feel it less).
+      const dt = e.chillT && e.chillT > 0 ? step * (e.boss ? 0.8 : 0.45) : step;
+      if (e.chillT) e.chillT = Math.max(0, e.chillT - step);
       if (e.boss) {
         if (!this.updateBossEntity(e, e.boss, dt)) {
           disposeEntityMesh(e.mesh);
@@ -740,6 +763,7 @@ export class EntitySystem {
         this.lasers.delete(e);
       }
     this.bosses.updateHazards(dt);
+    this.updateCasts(dt);
     this.updateProjectiles(dt);
     this.updateShots(dt);
     this.updateStrikes(dt);
@@ -762,10 +786,11 @@ export class EntitySystem {
   // --------------------------------------------------------------- hitting --
 
   /** Nearest entity hit along a ray within max, or null. */
-  rayEntities(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): RayHit | null {
+  rayEntities(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, skip?: Set<Entity>, pad = 0): RayHit | null {
     let best: RayHit | null = null;
     for (const e of this.entities) {
       if (e.brain.mode === 'flee' && e.brain.hp <= 0) continue;
+      if (skip?.has(e)) continue;
       if (e.boss && (e.boss.ghost < 0.5 || e.boss.dodge > 0)) continue; // behind its veil, or slipping aside
       const b = e.body;
       // Into the model's frame: x = its right, z = its back (it faces -z).
@@ -784,7 +809,7 @@ export class EntitySystem {
       const ky = (e.mesh.scale.y || base) / base;
       for (const hb of e.boss ? e.boss.def.hitboxes : e.genome ? e.genome.hitboxes : HITBOXES[e.kind]) {
         const d = (hb.d ?? hb.r) * k;
-        const box: WBox = { minX: -hb.r * k, maxX: hb.r * k, minY: b.y + hb.y0 * ky, maxY: b.y + hb.y1 * ky, minZ: hb.f * k - d, maxZ: hb.f * k + d };
+        const box: WBox = { minX: -hb.r * k - pad, maxX: hb.r * k + pad, minY: b.y + hb.y0 * ky - pad, maxY: b.y + hb.y1 * ky + pad, minZ: hb.f * k - d - pad, maxZ: hb.f * k + d + pad };
         const h = rayBox(lox, oy, loz, ldx, dy, ldz, box, max);
         if (h && (!best || h.t < best.t - 1e-4 || (Math.abs(h.t - best.t) < 0.05 && hb.head))) best = { t: h.t, entity: e, head: hb.head };
       }
@@ -793,9 +818,9 @@ export class EntitySystem {
   }
 
   /** Nearest hit: entity or world. */
-  castRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): RayHit | null {
+  castRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, skip?: Set<Entity>, pad = 0): RayHit | null {
     const w = this.host.rayWorld(ox, oy, oz, dx, dy, dz, max);
-    const e = this.rayEntities(ox, oy, oz, dx, dy, dz, w ?? max);
+    const e = this.rayEntities(ox, oy, oz, dx, dy, dz, w ?? max, skip, pad);
     if (e) return e;
     return w === null ? null : { t: w, entity: null, head: false };
   }
@@ -808,6 +833,180 @@ export class EntitySystem {
     this.host.onHit(head, dead);
     if (dead) this.host.onKilled(e.kind, { x: e.body.x, y: e.body.y, z: e.body.z }, e.name, e.genome, e.boss?.id);
     this.spark(at[0], at[1], at[2], 0xa01010);
+    this.perks(e, def, total, at);
+  }
+
+  // ------------------------------------------------ what random weapons add --
+
+  /** Everything a hit does besides its damage (`dmg` = what it did). */
+  private perks(e: Entity, def: WeaponDef, dmg: number, at: [number, number, number], chain = true): void {
+    const p = this.host.player;
+    const alive = e.brain.hp > 0;
+    if (def.leech) this.host.onLeech(dmg * def.leech);
+    if (def.push && alive && !e.boss && e.kind !== 'giant') e.body.knock(e.body.x - p.x || 0.01, e.body.z - p.z, def.push * Math.min(1, dmg / 40), 1.5);
+    if (def.chill && alive) e.chillT = Math.max(e.chillT ?? 0, def.chill);
+    if (def.burn && alive) {
+      // Fresh hits add up: what is left of the old fire and the new one, over the full time again.
+      const left = e.burn ? e.burn.dps * e.burn.t : 0;
+      e.burn = { dps: (left + dmg * def.burn.share) / def.burn.time, t: def.burn.time, color: def.fx?.color ?? 0xff8030, tick: 0, def };
+    }
+    if (def.chain && chain) {
+      const seen = new Set([e]);
+      let from = at;
+      for (let n = 0; n < def.chain.n; n++) {
+        let next: Entity | null = null;
+        let best = def.chain.range;
+        for (const o of this.entities) {
+          if (seen.has(o) || o.brain.hp <= 0 || Math.abs(o.body.y - e.body.y) > 5) continue;
+          const d = this.gap(o, from[0], from[2]);
+          if (d < best) (best = d), (next = o);
+        }
+        if (!next) break;
+        seen.add(next);
+        const to: [number, number, number] = [next.body.x, next.body.y + 1.1, next.body.z];
+        const [rx, rz] = this.host.toRender(from[0], from[2]);
+        this.beam(new THREE.Vector3(rx, from[1], rz), to, def.fx?.color ?? 0xfff0a0);
+        const d = dmg * def.chain.share;
+        this.wound(next, d);
+        this.perks(next, def, d, to, false);
+        from = to;
+      }
+    }
+  }
+
+  /** Damage without a shot: fire, a leap of lightning, a relic. */
+  private wound(e: Entity, dmg: number, quiet = false): void {
+    if (e.brain.hp <= 0) return;
+    const dead = hurt(e.brain, dmg);
+    e.flash = Math.max(e.flash, quiet ? 0.35 : 1);
+    if (!quiet || dead) this.host.onHit(false, dead);
+    if (dead) this.host.onKilled(e.kind, { x: e.body.x, y: e.body.y, z: e.body.z }, e.name, e.genome, e.boss?.id);
+  }
+
+  private burning(e: Entity, dt: number): void {
+    const f = e.burn!;
+    f.t -= dt;
+    f.tick -= dt;
+    if (f.t <= 0 || e.brain.hp <= 0) {
+      e.burn = undefined;
+      return;
+    }
+    if (f.tick > 0) return;
+    // (In steps, so that the brain is not told of a new wound every frame.)
+    f.tick = 0.25;
+    this.wound(e, f.dps * 0.25, true);
+    const w = e.boss ? e.boss.def.body : 0.4;
+    this.spark(e.body.x + (Math.random() - 0.5) * w * 2, e.body.y + 0.4 + Math.random() * (e.boss ? 3.5 : 1.3), e.body.z + (Math.random() - 0.5) * w * 2, f.color, 3, 0.4);
+  }
+
+  /** Every living enemy that a weapon can touch now. */
+  private foes(): Entity[] {
+    return this.entities.filter((e) => e.brain.hp > 0 && e.brain.alpha > 0.3 && !(e.boss && (e.boss.ghost < 0.5 || e.boss.dodge > 0 || e.boss.dying >= 0)));
+  }
+
+  /** Half-width of its body, and its height. */
+  private bulk(e: Entity): { r: number; h: number } {
+    if (e.boss) return { r: e.boss.def.body * 0.7, h: Math.max(...e.boss.def.hitboxes.map((h) => h.y1)) };
+    const boxes = e.genome?.hitboxes ?? HITBOXES[e.kind];
+    return { r: Math.max(0, Math.max(...boxes.map((h) => h.r)) - 0.3), h: Math.max(...boxes.map((h) => h.y1)) };
+  }
+
+  /** The enemy nearest to where you aim (within about 35 degrees, in sight), or null. */
+  private aimed(o: [number, number, number], d: [number, number, number], max: number, cone = 0.8): Entity | null {
+    let best: Entity | null = null;
+    let score = cone;
+    for (const e of this.foes()) {
+      const [dx, dy, dz] = [e.body.x - o[0], e.body.y + 1 - o[1], e.body.z - o[2]];
+      const l = Math.hypot(dx, dy, dz) || 1;
+      if (l > max) continue;
+      const c = (dx * d[0] + dy * d[1] + dz * d[2]) / l;
+      if (c <= score) continue;
+      const w = this.host.rayWorld(o[0], o[1], o[2], dx / l, dy / l, dz / l, l);
+      if (w !== null && w < l - 0.6) continue;
+      score = c;
+      best = e;
+    }
+    return best;
+  }
+
+  /** Uses of bosses' keepsakes under way. */
+  readonly casts: RelicCast<Entity>[] = [];
+
+  /** The echo's body for the keepsake in your hand, made ahead of its use. */
+  private spare: { boss: BossId; mesh: THREE.Group } | null = null;
+  readyRelic(id: RelicId): void {
+    const r = relicInfo(id);
+    if (r && this.spare?.boss !== r.boss) this.keepEcho(r.boss, buildEcho(r.boss));
+  }
+  private keepEcho(boss: BossId, mesh: THREE.Group): void {
+    if (this.spare) disposeTree(this.spare.mesh);
+    this.spare = { boss, mesh };
+  }
+  private takeEcho(boss: BossId): THREE.Group {
+    const s = this.spare;
+    if (s?.boss !== boss) return buildEcho(boss);
+    this.spare = null;
+    return s.mesh;
+  }
+
+  /** You use a boss's keepsake: its technique, aimed at the enemy you look at (or at that spot). */
+  castRelic(id: RelicId, o: [number, number, number], d: [number, number, number]): boolean {
+    const r = relicInfo(id);
+    if (!r) return false;
+    const p = this.host.player;
+    const target = this.aimed(o, d, 45);
+    let aim: [number, number, number];
+    if (target) aim = [target.body.x, target.body.y, target.body.z];
+    else {
+      // Out in front of you, as far as the way is clear.
+      const flat = Math.hypot(d[0], d[2]) || 1;
+      const [fx, fz] = [d[0] / flat, d[2] / flat];
+      const far = Math.max(1, Math.min(12, (this.host.rayWorld(o[0], o[1], o[2], fx, 0, fz, 12) ?? 12) - 0.6));
+      aim = [p.x + fx * far, p.y, p.z + fz * far];
+    }
+    // From the floor under you, even in the middle of a jump.
+    const g = this.groundAt(p.x, p.z, p.y + 0.5);
+    this.casts.push(
+      new RelicCast<Entity>(
+        {
+          fx: this.host.fx,
+          audio: this.host.audio,
+          toRender: this.host.toRender,
+          rayWorld: this.host.rayWorld,
+          spark: (x, y, z, c, size, life) => this.spark(x, y, z, c, size, life),
+          player: p,
+          foes: () => this.foes(),
+          see: (e) => ({ x: e.body.x, y: e.body.y, z: e.body.z, ...this.bulk(e), grounded: e.boss ? e.boss.y < 0.4 : e.body.grounded }),
+          hurt: (e, dmg, at, kx, kz, knock, up) => {
+            this.spark(at[0], at[1], at[2], r.glow, 6, 0.3);
+            this.wound(e, dmg);
+            if (knock && !e.boss && e.kind !== 'giant') e.body.knock(kx || 0.01, kz, knock, up);
+          },
+          tug: (e, dx, dz, v, step) => {
+            if (e.boss || e.kind === 'giant') return;
+            e.body.kx += dx * v * 6 * step;
+            e.body.kz += dz * v * 6 * step;
+          },
+        },
+        r.boss,
+        r.move,
+        // (The whirlpool turns round the middle of its ring: that is the enemy.)
+        r.move === 'whirl' && target ? [aim[0], aim[1], aim[2] + 0.01] : [p.x, Number.isFinite(g) && g > p.y - 6 ? g : p.y, p.z],
+        aim,
+        target,
+        r,
+        this.takeEcho(r.boss),
+      ),
+    );
+    return true;
+  }
+
+  private updateCasts(dt: number): void {
+    for (let i = this.casts.length - 1; i >= 0; i--)
+      if (!this.casts[i].tick(dt)) {
+        this.keepEcho(this.casts[i].echo.id, this.casts[i].end());
+        this.casts.splice(i, 1);
+      }
   }
 
   /** You fire: a boss that is quick on its feet may slip aside, big bubbles may burst. */
@@ -819,15 +1018,20 @@ export class EntitySystem {
   /** Returns where the shot ended (hit point, or the end of its range). */
   hitscan(def: WeaponDef, o: [number, number, number], d: [number, number, number]): [number, number, number] {
     this.alertBosses(o, d);
-    const h = this.castRay(o[0], o[1], o[2], d[0], d[1], d[2], def.range);
-    if (!h) return [o[0] + d[0] * def.range, o[1] + d[1] * def.range, o[2] + d[2] * def.range];
-    const at: [number, number, number] = [o[0] + d[0] * h.t, o[1] + d[1] * h.t, o[2] + d[2] * h.t];
-    if (h.entity) this.damage(h.entity, def, def.damage * falloffFactor(def, h.t), h.head, at);
-    else {
-      this.spark(at[0] - d[0] * 0.03, at[1] - d[1] * 0.03, at[2] - d[2] * 0.03, 0xffe0a0);
-      this.host.audio.impact(false, this.panTo(at[0], at[2]), h.t);
+    const passed = new Set<Entity>();
+    for (;;) {
+      const h = this.castRay(o[0], o[1], o[2], d[0], d[1], d[2], def.range, passed);
+      if (!h) return [o[0] + d[0] * def.range, o[1] + d[1] * def.range, o[2] + d[2] * def.range];
+      const at: [number, number, number] = [o[0] + d[0] * h.t, o[1] + d[1] * h.t, o[2] + d[2] * h.t];
+      if (!h.entity) {
+        this.spark(at[0] - d[0] * 0.03, at[1] - d[1] * 0.03, at[2] - d[2] * 0.03, def.fx?.color ?? 0xffe0a0);
+        this.host.audio.impact(false, this.panTo(at[0], at[2]), h.t);
+        return at;
+      }
+      this.damage(h.entity, def, def.damage * falloffFactor(def, h.t), h.head, at);
+      passed.add(h.entity);
+      if (passed.size > (def.pierce ?? 0)) return at;
     }
-    return at;
   }
 
   /** Projectile (magnum bullet or thrown kunai). */
@@ -837,6 +1041,8 @@ export class EntitySystem {
     let mesh: THREE.Object3D;
     if (def.kind === 'thrown') {
       mesh = buildWeaponModel('kunai', 1);
+    } else if (def.fx) {
+      mesh = buildShotMesh(def);
     } else if (def.explosive) {
       mesh = buildRocketMesh();
     } else {
@@ -846,7 +1052,7 @@ export class EntitySystem {
     this.host.fx.add(mesh);
     // Visual starts at the muzzle; the hit test starts at the eye (what you aimed at is what you hit).
     mesh.position.copy(start);
-    this.projectiles.push({ x: o[0], y: o[1], z: o[2], vx: d[0] * speed, vy: d[1] * speed, vz: d[2] * speed, g: def.gravity ?? 0, def, mesh, travelled: 0 });
+    this.projectiles.push({ x: o[0], y: o[1], z: o[2], vx: d[0] * speed, vy: d[1] * speed, vz: d[2] * speed, g: def.gravity ?? 0, def, mesh, travelled: 0, bounces: def.bounce ?? 0 });
   }
 
   private updateProjectiles(dt: number): void {
@@ -856,6 +1062,12 @@ export class EntitySystem {
       let done = false;
       for (let s = 0; s < sub && !done; s++) {
         const h = dt / sub;
+        if (pr.def.home && !pr.back) this.homing(pr, h);
+        if (pr.back && this.comeBack(pr, h)) {
+          done = true;
+          this.dropShot(pr);
+          break;
+        }
         const x0 = pr.x;
         const y0 = pr.y;
         const z0 = pr.z;
@@ -864,9 +1076,12 @@ export class EntitySystem {
         const sy = pr.y - y0;
         const sz = pr.z - z0;
         const len = Math.hypot(sx, sy, sz) || 1e-6;
-        const hit = this.castRay(x0, y0, z0, sx / len, sy / len, sz / len, len);
+        const pad = pr.def.size ?? 0;
+        // (On its way back it flies over everything but bodies.)
+        const hit = pr.back ? this.rayEntities(x0, y0, z0, sx / len, sy / len, sz / len, len, pr.passed, pad) : this.castRay(x0, y0, z0, sx / len, sy / len, sz / len, len, pr.passed, pad);
         pr.travelled += len;
-        if (hit) {
+        if (hit && pr.def.fx) done = this.shotHits(pr, hit, [x0, y0, z0], [sx / len, sy / len, sz / len]);
+        else if (hit) {
           const at: [number, number, number] = [x0 + (sx / len) * hit.t, y0 + (sy / len) * hit.t, z0 + (sz / len) * hit.t];
           if (pr.def.explosive) {
             // Detonate just in front of the surface it hit.
@@ -888,8 +1103,10 @@ export class EntitySystem {
       }
       // A thrown kunai past its range starts to drop (and stays collectable).
       if (!done && pr.def.kind === 'thrown' && pr.travelled > pr.def.range) pr.g = 9.8;
-      if (!done && ((pr.def.kind !== 'thrown' && pr.travelled > pr.def.range) || pr.y < this.host.player.y - 60)) {
-        pr.mesh.removeFromParent();
+      if (!done && pr.def.returns && !pr.back && pr.travelled > pr.def.range) this.turnBack(pr);
+      if (!done && ((pr.def.kind !== 'thrown' && pr.travelled > (pr.back ? 200 : pr.def.range)) || pr.y < this.host.player.y - 60)) {
+        if (pr.def.explosive && pr.def.fx) this.rocketBlast(pr.def, [pr.x, pr.y, pr.z], null);
+        this.dropShot(pr);
         done = true;
       }
       if (done) {
@@ -902,12 +1119,189 @@ export class EntitySystem {
       const target = new THREE.Vector3(rx, pr.y, rz);
       pr.mesh.position.lerp(target, pr.def.kind === 'thrown' ? 1 : 0.35 + 0.65 * blend);
       pr.mesh.lookAt(pr.mesh.position.x + pr.vx, pr.mesh.position.y + pr.vy, pr.mesh.position.z + pr.vz);
-      if (pr.def.explosive) this.spark(pr.x - pr.vx * 0.012, pr.y - pr.vy * 0.012, pr.z - pr.vz * 0.012, Math.random() < 0.3 ? 0xffa040 : 0x9a9a96, 3 + Math.random() * 2, 0.6);
+      if (pr.def.fx) this.trail(pr, dt);
+      else if (pr.def.explosive) this.spark(pr.x - pr.vx * 0.012, pr.y - pr.vy * 0.012, pr.z - pr.vz * 0.012, Math.random() < 0.3 ? 0xffa040 : 0x9a9a96, 3 + Math.random() * 2, 0.6);
     }
+  }
+
+  // --- shots of random weapons ---
+
+  private dropShot(pr: Projectile): void {
+    pr.mesh.removeFromParent();
+    if (pr.def.fx) pr.mesh.traverse((o) => ((o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).material as THREE.Material).dispose() : undefined));
+  }
+
+  /** Turns toward the nearest enemy ahead of it. */
+  private homing(pr: Projectile, dt: number): void {
+    const v = Math.hypot(pr.vx, pr.vy, pr.vz) || 1;
+    const d: [number, number, number] = [pr.vx / v, pr.vy / v, pr.vz / v];
+    let best: Entity | null = null;
+    let score = 0;
+    for (const e of this.foes()) {
+      if (pr.passed?.has(e)) continue;
+      const [dx, dy, dz] = [e.body.x - pr.x, e.body.y + 1.1 - pr.y, e.body.z - pr.z];
+      const l = Math.hypot(dx, dy, dz) || 1;
+      const q = (dx * d[0] + dy * d[1] + dz * d[2]) / l;
+      if (l > 26 || q < 0.1) continue;
+      if (q / (4 + l) > score) (score = q / (4 + l)), (best = e);
+    }
+    if (!best) return;
+    const [dx, dy, dz] = [best.body.x - pr.x, best.body.y + Math.min(1.6, this.bulk(best).h * 0.6) - pr.y, best.body.z - pr.z];
+    const l = Math.hypot(dx, dy, dz) || 1;
+    const w: [number, number, number] = [dx / l, dy / l, dz / l];
+    const ang = Math.acos(Math.max(-1, Math.min(1, w[0] * d[0] + w[1] * d[1] + w[2] * d[2])));
+    if (ang < 1e-3) return;
+    const k = Math.min(1, (pr.def.home! * dt) / ang);
+    const n = [0, 1, 2].map((i) => d[i] + (w[i] - d[i]) * k);
+    const m = Math.hypot(n[0], n[1], n[2]) || 1;
+    [pr.vx, pr.vy, pr.vz] = [(n[0] / m) * v, (n[1] / m) * v, (n[2] / m) * v];
+  }
+
+  /** A blade that comes home: it turns, and can cut everyone once more. */
+  private turnBack(pr: Projectile): void {
+    pr.back = true;
+    pr.passed = undefined;
+    pr.g = 0;
+    pr.travelled = 0;
+  }
+
+  private comeBack(pr: Projectile, dt: number): boolean {
+    const p = this.host.player;
+    const [dx, dy, dz] = [p.x - pr.x, p.y + p.eye - 0.35 - pr.y, p.z - pr.z];
+    const l = Math.hypot(dx, dy, dz);
+    const v = (pr.def.speed ?? 30) * 1.1;
+    if (l < Math.max(0.8, v * dt)) return true;
+    [pr.vx, pr.vy, pr.vz] = [(dx / l) * v, (dy / l) * v, (dz / l) * v];
+    return false;
+  }
+
+  /** A shot of a random weapon meets something. Returns true when that is its end. */
+  private shotHits(pr: Projectile, hit: RayHit, o: [number, number, number], d: [number, number, number]): boolean {
+    const { def } = pr;
+    const at: [number, number, number] = [o[0] + d[0] * hit.t, o[1] + d[1] * hit.t, o[2] + d[2] * hit.t];
+    const out: [number, number, number] = [at[0] - d[0] * 0.15, at[1] - d[1] * 0.15, at[2] - d[2] * 0.15];
+    if (!hit.entity) {
+      this.spark(out[0], out[1], out[2], def.fx!.color, 2);
+      if (def.returns) {
+        [pr.x, pr.y, pr.z] = out;
+        this.turnBack(pr);
+        return false;
+      }
+      if (pr.bounces! > 0) {
+        // Off the wall: the axis it met turns round.
+        pr.bounces!--;
+        [pr.x, pr.y, pr.z] = out;
+        const v: [number, number, number] = [pr.vx, pr.vy, pr.vz];
+        const met = [0, 1, 2].map((i) => {
+          const a: [number, number, number] = [0, 0, 0];
+          a[i] = Math.sign(v[i]) || 1;
+          return Math.abs(d[i]) > 0.02 && this.host.rayWorld(out[0], out[1], out[2], a[0], a[1], a[2], 0.3) !== null;
+        });
+        if (!met.some(Boolean)) met.fill(true);
+        const keep = def.gravity ? 0.65 : 1;
+        [pr.vx, pr.vy, pr.vz] = [0, 1, 2].map((i) => v[i] * (met[i] ? -1 : 1) * keep) as [number, number, number];
+        this.host.audio.impact(false, this.panTo(at[0], at[2]), Math.hypot(at[0] - this.host.player.x, at[2] - this.host.player.z));
+        return false;
+      }
+      if (def.explosive) this.rocketBlast(def, out, null);
+      else this.host.audio.impact(false, this.panTo(at[0], at[2]), Math.hypot(at[0] - this.host.player.x, at[2] - this.host.player.z));
+      if (def.split && !pr.piece) this.shatter(pr, out, null);
+      this.dropShot(pr);
+      return true;
+    }
+    if (def.explosive) this.rocketBlast(def, out, hit.entity);
+    else this.damage(hit.entity, def, def.damage, hit.head, at);
+    (pr.passed ??= new Set()).add(hit.entity);
+    if (def.split && !pr.piece && pr.passed.size === 1) this.shatter(pr, at, hit.entity);
+    if (!def.explosive && pr.passed.size <= (def.pierce ?? 0)) return false;
+    this.dropShot(pr);
+    return true;
+  }
+
+  /** It bursts into small ones that fly off in every direction (not into the one it struck). */
+  private shatter(pr: Projectile, at: [number, number, number], from: Entity | null): void {
+    const { def } = pr;
+    const n = def.split!;
+    const small: WeaponDef = { ...def, damage: def.damage * 0.4, split: undefined, bounce: 1, returns: undefined, range: 14, size: Math.max(0.1, (def.size ?? 0.1) * 0.7), explosive: def.explosive && { ...def.explosive, radius: def.explosive.radius * 0.55, selfKnock: 0, knock: def.explosive.knock * 0.5 } };
+    const a0 = Math.random() * Math.PI * 2;
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i / n) * Math.PI * 2;
+      const v = Math.min(26, (def.speed ?? 40) * 0.6);
+      const up = (Math.random() - 0.3) * 6;
+      const mesh = buildShotMesh(small, 0.6);
+      this.host.fx.add(mesh);
+      const [rx, rz] = this.host.toRender(at[0], at[2]);
+      mesh.position.set(rx, at[1], rz);
+      this.projectiles.push({ x: at[0], y: at[1], z: at[2], vx: Math.cos(a) * v, vy: up, vz: Math.sin(a) * v, g: def.gravity ?? 0, def: small, mesh, travelled: 3, bounces: 1, piece: true, passed: from ? new Set([from]) : undefined });
+    }
+  }
+
+  private trail(pr: Projectile, dt: number): void {
+    const fx = pr.def.fx!;
+    const s = fx.shape;
+    if (s === 'disc') pr.mesh.children[0].rotation.y += dt * 22;
+    else if (s === 'flame') {
+      // Swells and thins out along its way.
+      const k = Math.min(1, pr.travelled / pr.def.range);
+      pr.mesh.scale.setScalar(0.35 + 1.5 * k);
+      pr.mesh.traverse((o) => ((o as THREE.Mesh).isMesh ? void (((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - k)) : undefined));
+      return;
+    }
+    // (Never right in front of your eyes.)
+    if (Math.hypot(pr.x - this.host.player.x, pr.z - this.host.player.z) < 2.5) return;
+    if (Math.random() > dt * (s === 'rocket' || s === 'grenade' ? 60 : 24)) return;
+    if (s === 'nail' || s === 'tracer' || s === 'arrow') return;
+    this.spark(pr.x - pr.vx * 0.012, pr.y - pr.vy * 0.012, pr.z - pr.vz * 0.012, s === 'rocket' && Math.random() < 0.6 ? 0x9a9a96 : Math.random() < 0.6 ? fx.color : fx.second, s === 'rocket' ? 3.5 : 1.6, 0.4);
+  }
+
+  /** A blade that sweeps: everyone within reach and angle (more on the head you aim at). */
+  private sweep(def: WeaponDef): boolean {
+    const p = this.host.player;
+    const ey = p.y + p.eye;
+    const cp = Math.cos(p.pitch);
+    const d: [number, number, number] = [-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp];
+    const reach = def.reach ?? 2.5;
+    const direct = this.castRay(p.x, ey, p.z, d[0], d[1], d[2], reach + 0.4);
+    let any = false;
+    for (const e of this.foes()) {
+      const { r, h } = this.bulk(e);
+      const gap = Math.max(0, this.gap(e, p.x, p.z) - (e.boss ? 0 : 0.3 + r));
+      if (e !== direct?.entity) {
+        if (gap > reach || e.body.y > ey + reach * 0.6 || e.body.y + h < p.y - 0.8) continue;
+        const [dx, dz] = [e.body.x - p.x, e.body.z - p.z];
+        const l = Math.hypot(dx, dz) || 1;
+        const off = Math.acos(Math.max(-1, Math.min(1, (dx * -Math.sin(p.yaw) + dz * -Math.cos(p.yaw)) / l)));
+        if (off > def.sweep! / 2 + Math.atan2(0.3 + r + (e.boss ? e.boss.def.body : 0), l)) continue;
+        const w = this.host.rayWorld(p.x, ey, p.z, dx / l, 0, dz / l, l);
+        if (w !== null && w < l - 0.6 - r) continue;
+      }
+      any = true;
+      const at: [number, number, number] = [e.body.x + (p.x - e.body.x) * 0.3, e.body.y + Math.min(1.2, h * 0.6), e.body.z + (p.z - e.body.z) * 0.3];
+      this.damage(e, def, def.damage, e === direct?.entity && direct.head, at);
+    }
+    if (def.fx || any) {
+      // The arc of the cut.
+      const c = def.fx?.color ?? 0xf4f0e0;
+      for (let i = 0; i <= 8; i++) {
+        const a = p.yaw + (i / 8 - 0.5) * def.sweep!;
+        this.spark(p.x - Math.sin(a) * reach * 0.8, ey - 0.35 + d[1] * reach * 0.6 - Math.abs(i - 4) * 0.02, p.z - Math.cos(a) * reach * 0.8, c, 1.6, 0.18);
+      }
+    }
+    if (!any && direct) {
+      this.spark(p.x + d[0] * (direct.t - 0.05), ey + d[1] * (direct.t - 0.05), p.z + d[2] * (direct.t - 0.05), 0xffe0a0);
+      this.host.audio.impact(false, 0, direct.t);
+    }
+    if (def.slash) {
+      const flying: WeaponDef = { ...def, kind: 'projectile', damage: def.damage * def.slash.share, range: def.slash.range, speed: 26, size: 0.6, pierce: 99, sweep: undefined, slash: undefined, fx: { ...(def.fx ?? { color: 0xf4f0e0, second: 0xffffff }), shape: 'slash' } };
+      const [rx, rz] = this.host.toRender(p.x + d[0], p.z + d[2]);
+      this.launch(flying, [p.x, ey - 0.1, p.z], d, new THREE.Vector3(rx, ey - 0.2 + d[1], rz));
+    }
+    return any;
   }
 
   /** Melee swing: nearest entity in front within reach. */
   melee(def: WeaponDef): boolean {
+    if (def.sweep) return this.sweep(def);
     const p = this.host.player;
     const ey = p.y + p.eye;
     const cp = Math.cos(p.pitch);
@@ -996,9 +1390,9 @@ export class EntitySystem {
     const [x, y, z] = at;
     const p = this.host.player;
     const s = R / 5.5;
-    this.spark(x, y, z, 0xffb050, 55 * s, 0.45);
-    this.spark(x, y, z, 0xfff0c0, 25 * s, 0.25);
-    for (let k = 0; k < 16; k++) this.spark(x + (Math.random() - 0.5) * 3 * s, y + (Math.random() - 0.3) * 2, z + (Math.random() - 0.5) * 3 * s, 0x5a5048, 4, 0.8);
+    this.spark(x, y, z, def.fx?.color ?? 0xffb050, 55 * s, 0.45);
+    this.spark(x, y, z, def.fx?.second ?? 0xfff0c0, 25 * s, 0.25);
+    for (let k = 0; k < (def.fx && R < 3 ? 4 : 16); k++) this.spark(x + (Math.random() - 0.5) * 3 * s, y + (Math.random() - 0.3) * 2, z + (Math.random() - 0.5) * 3 * s, 0x5a5048, 4, 0.8);
     this.host.audio.entityVoice('boom', this.panTo(x, z), Math.hypot(p.x - x, p.z - z));
     for (const e of this.entities) {
       if (e.brain.hp <= 0) continue;
@@ -1014,7 +1408,7 @@ export class EntitySystem {
     const dy = p.y + 0.9 - y;
     const dz = p.z - z;
     const d = Math.hypot(dx, dy, dz);
-    if (d < R) {
+    if (d < R && ex.selfKnock > 0) {
       const k = 1 - d / R;
       const S = ex.selfKnock * (0.35 + 0.65 * k);
       const l = d || 1;
@@ -1790,9 +2184,10 @@ export class EntitySystem {
         // A hit marker now and then while it burns (not every frame).
         this.laserHitT = 0.15;
         this.host.onHit(h.head, false);
+        if (def.fx) this.perks(e, def, def.damage * 0.15, end);
       }
     }
-    if (h && Math.random() < dt * 40) this.spark(end[0] - d[0] * 0.05, end[1] - d[1] * 0.05, end[2] - d[2] * 0.05, 0x9ff6ff, 2, 0.15);
+    if (h && Math.random() < dt * 40) this.spark(end[0] - d[0] * 0.05, end[1] - d[1] * 0.05, end[2] - d[2] * 0.05, def.fx?.color ?? 0x9ff6ff, 2, 0.15);
     // The beam itself: a bright core inside a soft glow, flickering a little.
     if (!this.laserMesh) {
       const g = new THREE.Group();
@@ -1806,6 +2201,7 @@ export class EntitySystem {
     const tgt = new THREE.Vector3(tx, end[1], tz);
     const len = from.distanceTo(tgt);
     const g = this.laserMesh;
+    ((g.children[1] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.setHex(def.fx?.color ?? 0x4fe6ff);
     g.visible = true;
     g.position.copy(from);
     g.lookAt(tgt);

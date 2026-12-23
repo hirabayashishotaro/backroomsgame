@@ -468,6 +468,31 @@ export class AudioSystem {
     this.noise(t + 0.03, big ? 1.2 : 0.7, 'bandpass', 600, 0.6, this.sfxBus, this.env(t + 0.03, big ? 0.18 : 0.1, 0.05, big ? 1.1 : 0.6));
   }
 
+  /** A random weapon's own shot: its kind, a little higher or lower (nothing shrill). */
+  weaponShot(kind: 'light' | 'heavy' | 'rocket' | 'zap' | 'throw' | 'flame', pitch: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const p = pitch;
+    if (kind === 'light' || kind === 'heavy') {
+      const big = kind === 'heavy';
+      const len = (big ? 0.32 : 0.14) / p;
+      this.noise(t, 0.04, 'bandpass', 1900 * p, 0.7, this.sfxBus, this.env(t, big ? 0.7 : 0.45, 0.002, 0.04));
+      this.noise(t, len, 'lowpass', (big ? 950 : 1500) * p, 0.8, this.sfxBus, this.env(t, big ? 0.9 : 0.5, 0.003, len));
+      this.tone(t, 'sine', (big ? 125 : 190) * p, 42, big ? 0.24 : 0.1, this.env(t, big ? 0.75 : 0.35, 0.002, big ? 0.24 : 0.1), this.sfxBus);
+      this.noise(t + 0.03, big ? 0.9 : 0.4, 'bandpass', 580 * p, 0.6, this.sfxBus, this.env(t + 0.03, big ? 0.14 : 0.06, 0.05, big ? 0.8 : 0.35));
+    } else if (kind === 'rocket') {
+      this.tone(t, 'sine', 120 * p, 48, 0.28, this.env(t, 0.8, 0.003, 0.28), this.sfxBus);
+      this.noise(t, 0.6, 'bandpass', 1300 * p, 0.6, this.sfxBus, this.env(t, 0.35, 0.01, 0.55));
+    } else if (kind === 'zap') {
+      this.tone(t, 'triangle', 760 * p, 240 * p, 0.14, this.env(t, 0.22, 0.003, 0.13), this.sfxBus);
+      this.noise(t, 0.08, 'bandpass', 1500 * p, 0.9, this.sfxBus, this.env(t, 0.16, 0.002, 0.07));
+    } else if (kind === 'throw') {
+      this.tone(t, 'triangle', 210 * p, 130 * p, 0.07, this.env(t, 0.25, 0.002, 0.06), this.sfxBus);
+      this.noise(t, 0.16, 'bandpass', 1100 * p, 1.2, this.sfxBus, this.env(t, 0.2, 0.02, 0.13));
+    } else this.noise(t, 0.16, 'lowpass', 900 * p, 0.6, this.sfxBus, this.env(t, 0.22, 0.03, 0.13));
+  }
+
   /** Rocket launch: a thump and a hissing whoosh. */
   rocketLaunch(): void {
     const ctx = this.ctx;

@@ -7,7 +7,8 @@
  */
 import { hash01, hashString, Rng } from '../../core/rng';
 import type { Box, ChunkData, ItemSpawn, LightPanel, Prop } from '../../world/chunkData';
-import type { ItemId } from '../../items/itemDefs';
+import { ammoBoxOf, type ItemId } from '../../items/itemDefs';
+import { GUN_SHARE, gunFrom } from '../../weapons/weaponGenome';
 import type { LevelDefinition } from '../levelDefinition';
 
 export const BASE_PREFIX = 'base:';
@@ -51,13 +52,12 @@ export function baseContents(id: string): { items: ItemSpawn[]; people: Prop[] }
   const n = 2 + rng.int(0, 2);
   const weapons: ItemId[] = [];
   for (let k = 0; k < 20 && weapons.length < n; k++) {
-    const w = pickWeighted(rng);
+    const w = rng.chance(GUN_SHARE) ? gunFrom(rng.int(1, 1e9)) : pickWeighted(rng);
     if (!weapons.includes(w)) weapons.push(w);
   }
   weapons.forEach((w, i) => items.push({ uid: 'w' + i, id: w, x: 10.2 + i * 1.5, y: 0.92, z: R.z1 - 0.75, rot: 0.1 }));
   // Ammunition boxes on the shelf beside it: one for each gun on the rack, plus a few more.
-  const ammoFor: Partial<Record<ItemId, ItemId>> = { pistol: 'ammo_pistol', shotgun: 'ammo_shotgun', magnum: 'ammo_magnum', rocket: 'ammo_rocket' };
-  const ammo: ItemId[] = weapons.map((w) => ammoFor[w]).filter((a): a is ItemId => !!a);
+  const ammo: ItemId[] = weapons.map(ammoBoxOf).filter((a): a is ItemId => !!a);
   for (let k = 0; k < 3; k++) ammo.push(rng.pick(AMMO));
   ammo.slice(0, 7).forEach((a, i) => items.push({ uid: 'a' + i, id: a, x: 17.4 + (i % 4) * 0.9, y: 0.92, z: R.z1 - 0.7 - Math.floor(i / 4) * 0.5, rot: 0 }));
   // Almond water by the cots.

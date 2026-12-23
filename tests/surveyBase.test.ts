@@ -3,7 +3,7 @@ import { makeGenContext, resolveLevel } from '../src/levels/registry';
 import { baseSiteFor, bunkerBox, bunkerDoor, BASE_P } from '../src/world/surveyBase';
 import { baseContents, isBaseLevel } from '../src/levels/hand/surveyBase';
 import { entityTableFor } from '../src/entities/director';
-import { ITEMS } from '../src/items/itemDefs';
+import { itemOf } from '../src/items/itemDefs';
 
 const SEED = 4242;
 
@@ -49,8 +49,8 @@ describe('survey bases', () => {
     const people = d.props.filter((p) => p.kind === 'surveyor').length;
     expect(people).toBeGreaterThanOrEqual(1);
     expect(people).toBeLessThanOrEqual(2);
-    const weapons = d.items.filter((i) => ITEMS[i.id].kind === 'weapon');
-    const ammo = d.items.filter((i) => ITEMS[i.id].kind === 'ammo');
+    const weapons = d.items.filter((i) => itemOf(i.id).kind === 'weapon');
+    const ammo = d.items.filter((i) => itemOf(i.id).kind === 'ammo');
     expect(weapons.length).toBeGreaterThanOrEqual(2);
     expect(ammo.length).toBeGreaterThanOrEqual(3);
     // Different bases, different racks; the same base, the same rack.

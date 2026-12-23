@@ -1,5 +1,8 @@
 /** Canvas-drawn item icons and labels (no image files). */
 import type { ItemId } from '../items/itemDefs';
+import { relicInfo } from '../weapons/relicDefs';
+import { weaponGenome, type Part } from '../weapons/weaponGenome';
+import { isGun, isRelic } from '../weapons/weaponIndex';
 
 const iconCache = new Map<string, string>();
 
@@ -281,12 +284,110 @@ function shapeIcon(id: ItemId, size: number): HTMLCanvasElement {
   return c;
 }
 
+/** The model itself seen from its right side, a little from above, fitted into the square (random weapons, keepsakes). */
+function partsIcon(parts: Part[], size: number, back: string | null): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  if (back) {
+    const q = g.createRadialGradient(size / 2, size / 2, size * 0.05, size / 2, size / 2, size * 0.5);
+    q.addColorStop(0, back + '70');
+    q.addColorStop(1, back + '00');
+    g.fillStyle = q;
+    g.fillRect(0, 0, size, size);
+  }
+  type P3 = [number, number, number];
+  const ring = (r: number, z: number, n = 10): P3[] => Array.from({ length: n }, (_, i) => [Math.cos((i / n) * 6.283) * r, Math.sin((i / n) * 6.283) * r, z]);
+  const shapes = parts.map((p) => {
+    const [a, b, d] = p.a;
+    const pts: P3[] =
+      p.s === 'box' ? [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z): P3 => [(x * a) / 2, (y * b) / 2, (z * d) / 2])))
+      : p.s === 'cyl' ? [...ring(a, -b / 2), ...ring(a, b / 2)]
+      : p.s === 'cone' ? [...ring(a, b / 2), [0, 0, -b / 2]]
+      : p.s === 'ball' ? [...ring(a, 0), ...ring(a, 0).map(([x, y]): P3 => [0, x, y]), ...ring(a, 0).map(([x, y]): P3 => [x, 0, y])]
+      : [...ring(a + b, 0, 16)];
+    const [rx, ry, rz] = p.r ?? [0, 0, 0];
+    let deep = 0;
+    const flat = pts.map(([x, y, z]): [number, number] => {
+      // three.js order XYZ: about z first, then y, then x.
+      [x, y] = [x * Math.cos(rz) - y * Math.sin(rz), x * Math.sin(rz) + y * Math.cos(rz)];
+      [x, z] = [x * Math.cos(ry) + z * Math.sin(ry), -x * Math.sin(ry) + z * Math.cos(ry)];
+      [y, z] = [y * Math.cos(rx) - z * Math.sin(rx), y * Math.sin(rx) + z * Math.cos(rx)];
+      [x, y, z] = [x + p.p[0], y + p.p[1], z + p.p[2]];
+      deep += x / pts.length;
+      // (Muzzle to the right and up, on a slant; canvas y points down.)
+      const [u, v] = [-z * 0.94 + x * 0.34, y - x * 0.3];
+      return [u * 0.82 - v * 0.57, -u * 0.57 - v * 0.82];
+    });
+    return { p, flat: hull(flat), deep };
+  });
+  const all = shapes.flatMap((s) => s.flat);
+  const [x0, x1] = [Math.min(...all.map((q) => q[0])), Math.max(...all.map((q) => q[0]))];
+  const [y0, y1] = [Math.min(...all.map((q) => q[1])), Math.max(...all.map((q) => q[1]))];
+  const k = (size * 0.86) / Math.max(x1 - x0, y1 - y0);
+  const [ox, oy] = [size / 2 - (k * (x0 + x1)) / 2, size / 2 - (k * (y0 + y1)) / 2];
+  g.lineJoin = 'round';
+  // A dark edge round the whole, so it reads on any background.
+  for (const pass of [0, 1])
+    for (const { p, flat } of shapes.sort((a, b) => a.deep - b.deep)) {
+      g.beginPath();
+      flat.forEach(([x, y], i) => (i ? g.lineTo(ox + x * k, oy + y * k) : g.moveTo(ox + x * k, oy + y * k)));
+      g.closePath();
+      const [r, gr, b] = [(p.c >> 16) & 255, (p.c >> 8) & 255, p.c & 255];
+      g.strokeStyle = pass ? `rgb(${(r * 0.55) | 0},${(gr * 0.55) | 0},${(b * 0.55) | 0})` : 'rgba(0,0,0,0.75)';
+      g.lineWidth = pass ? size / 90 : size / 16;
+      if (pass) {
+        // (A ring is hollow.)
+        if (p.s === 'ring') {
+          g.strokeStyle = `rgb(${r},${gr},${b})`;
+          g.lineWidth = Math.max(1, p.a[1] * 1.8 * k);
+        } else {
+          const up = p.glow ? 1 : 1.12;
+          g.fillStyle = `rgb(${Math.min(255, r * up + 14) | 0},${Math.min(255, gr * up + 14) | 0},${Math.min(255, b * up + 14) | 0})`;
+          g.fill();
+        }
+      }
+      g.stroke();
+    }
+  return c;
+}
+
+/** Convex hull (gift of Andrew's monotone chain). */
+function hull(pts: Array<[number, number]>): Array<[number, number]> {
+  const s = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (list: Array<[number, number]>) => {
+    const h: Array<[number, number]> = [];
+    for (const q of list) {
+      while (h.length > 1) {
+        const [a, b] = [h[h.length - 2], h[h.length - 1]];
+        if ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) > 0) break;
+        h.pop();
+      }
+      h.push(q);
+    }
+    h.pop();
+    return h;
+  };
+  return [...half(s), ...half(s.reverse())];
+}
+
+/** The picture of a weapon that was put together from pieces, or null. */
+function builtIcon(id: ItemId, size: number): HTMLCanvasElement | null {
+  const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
+  if (isGun(id)) {
+    const w = weaponGenome(id);
+    return partsIcon(w.parts, size, w.rarity ? ['', '#6ab4ff', '#c884ff', '#ffc040'][w.rarity] : null);
+  }
+  const r = isRelic(id) ? relicInfo(id) : null;
+  return r && partsIcon(r.parts, size, hex(r.glow));
+}
+
 /** Data URL for an item icon (cached). */
 export function itemIcon(id: ItemId, size = 64): string {
   const key = id + ':' + size;
   let url = iconCache.get(key);
   if (!url) {
-    const c = id === 'almond_water' ? almondWaterIcon(size) : shapeIcon(id, size);
+    const c = id === 'almond_water' ? almondWaterIcon(size) : (builtIcon(id, size) ?? shapeIcon(id, size));
     url = c.toDataURL();
     iconCache.set(key, url);
   }

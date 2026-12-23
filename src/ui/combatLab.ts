@@ -6,6 +6,8 @@
 import { ALL_ENTITIES, ENTITIES, type EntityKind } from '../entities/entityDefs';
 import { BOSSES, BOSS_IDS, bossDef, isRandomBoss, type BossId } from '../entities/bossDefs';
 import { ARENA_THEMES, type ArenaTheme } from '../levels/hand/bossArena';
+import { relicMoves } from '../weapons/relicDefs';
+import type { RelicId } from '../weapons/weaponDefs';
 import { t } from './i18n';
 
 export interface LabOptions {
@@ -37,6 +39,9 @@ export interface LabCallbacks {
   spawn: (kind: EntityKind) => void;
   clearEntities: () => void;
   refillWeapons: () => void;
+  /** Eight new random weapons; one boss's keepsake. */
+  randomGuns: () => void;
+  give: (id: RelicId) => void;
   resume: () => void;
   optionsChanged: (o: LabOptions) => void;
 }
@@ -211,6 +216,12 @@ export class CombatLab {
       this.cb.refillWeapons();
       this.cb.resume();
     });
+    this.btn(trow, t('lab.guns'), t('lab.gunsSub'), () => {
+      this.hide();
+      if (!this.cb.inArena() && !this.cb.inBossTest()) this.cb.enterArena();
+      this.cb.randomGuns();
+      this.cb.resume();
+    });
     this.btn(trow, t('lab.clear'), '', () => {
       this.cb.clearEntities();
       this.render();
@@ -293,6 +304,15 @@ export class CombatLab {
       }, on);
     pick(moves, t('lab.bossAll'), o.bossMove === null, () => (o.bossMove = null));
     for (const m of bossDef(o.boss).moves) pick(moves, m.name, o.bossMove === m.id, () => (o.bossMove = m.id));
+    // What it leaves behind: take one in your hand right away.
+    const relics = row(t('lab.relic'));
+    for (const m of relicMoves(o.boss))
+      this.btn(relics, m.name, '', () => {
+        this.hide();
+        if (!this.cb.inArena() && !this.cb.inBossTest()) this.cb.enterArena();
+        this.cb.give(`relic:${o.boss}:${m.id}`);
+        this.cb.resume();
+      });
     const hp = row(t('lab.bossHealth'));
     for (const [k, n] of [[1, 1], [0.6, 2], [0.3, 3]]) pick(hp, t('lab.bossPhase', { p: Math.round(k * 100), n }), o.bossHealth === k, () => (o.bossHealth = k));
     const where = row(t('lab.bossWhere'));

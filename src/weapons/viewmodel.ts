@@ -1,8 +1,10 @@
 /** The item in your hands: hip/ADS poses, kick, reload, swing, throw and muzzle flash. */
 import * as THREE from 'three';
 import type { ItemId } from '../items/itemDefs';
-import { ITEMS } from '../items/itemDefs';
+import { itemOf } from '../items/itemDefs';
 import { buildWeaponModel } from './weaponModels';
+import { weaponGenome, type Hold } from './weaponGenome';
+import { isGun, isRelic } from './weaponIndex';
 import { buildItemMesh } from '../world/objectMeshes';
 
 interface Pose {
@@ -25,6 +27,24 @@ const POSES: Record<string, Pose> = {
   fist: { hip: new THREE.Vector3(0.2, -0.2, -0.32), ads: new THREE.Vector3(0.2, -0.2, -0.32), rot: new THREE.Euler(0.15, 0, 0) },
   almond_water: { hip: new THREE.Vector3(0.2, -0.24, -0.38), ads: new THREE.Vector3(0.2, -0.24, -0.38), rot: new THREE.Euler(0, 0, 0) },
 };
+
+/** How random weapons are held, by their family's grip. */
+const HOLDS: Record<Hold, Pose> = {
+  gun: POSES.pistol,
+  long: { hip: new THREE.Vector3(0.18, -0.18, -0.3), ads: new THREE.Vector3(0, -0.125, -0.32), rot: new THREE.Euler(0, 0, 0) },
+  tube: POSES.rocket,
+  staff: POSES.staff,
+  blade: POSES.axe,
+  disc: { hip: new THREE.Vector3(0.24, -0.2, -0.3), ads: new THREE.Vector3(0.17, -0.18, -0.32), rot: new THREE.Euler(0.5, 0.2, 0.35) },
+};
+
+function poseOf(id: ItemId | null | undefined): Pose {
+  if (id === null) return POSES.fist;
+  if (id === undefined) return POSES.pistol;
+  if (isGun(id)) return HOLDS[weaponGenome(id).hold];
+  if (isRelic(id)) return id.startsWith('relic:gunner') ? HOLDS.gun : HOLDS.staff;
+  return POSES[id] ?? POSES.pistol;
+}
 
 export class ViewModel {
   readonly root = new THREE.Group();
@@ -87,7 +107,7 @@ export class ViewModel {
       this.raiseT = 0;
       return;
     }
-    const def = ITEMS[id];
+    const def = itemOf(id);
     if (def.kind === 'weapon') this.model = buildWeaponModel(def.weapon!, 0.95);
     else if (id === 'almond_water') this.model = buildItemMesh(id, 0.9);
     if (!this.model) return;
@@ -98,7 +118,7 @@ export class ViewModel {
   }
 
   /** Fired: visual kick (and flash for guns). */
-  fire(kind: 'hitscan' | 'projectile' | 'thrown' | 'melee' | 'spell' | 'beam', strength: number): void {
+  fire(kind: 'hitscan' | 'projectile' | 'thrown' | 'melee' | 'spell' | 'beam' | 'relic', strength: number): void {
     if (kind === 'beam') {
       // Firing the laser: a steady tremble.
       this.kickT = 0;
@@ -106,7 +126,7 @@ export class ViewModel {
       return;
     }
     if (kind === 'melee') this.swingT = 0;
-    else if (kind === 'thrown' || kind === 'spell') this.throwT = 0;
+    else if (kind === 'thrown' || kind === 'spell' || kind === 'relic') this.throwT = 0;
     else {
       this.kickT = 0;
       this.kickAmt = strength;
@@ -121,7 +141,7 @@ export class ViewModel {
   }
 
   update(dt: number, opts: { aiming: boolean; bob: number; speed: number; lookDX: number; lookDY: number }): void {
-    const pose = POSES[this.current === null ? 'fist' : (this.current ?? 'pistol')] ?? POSES.pistol;
+    const pose = poseOf(this.current);
     this.ads += ((opts.aiming ? 1 : 0) - this.ads) * Math.min(1, dt * 14);
     const p = pose.hip.clone().lerp(pose.ads, this.ads);
     // Sway and bob (smaller while aiming)

@@ -27,7 +27,7 @@ describe('weapon loot', () => {
         }
       }
     expect(corpses / chunks).toBeGreaterThan(0.01);
-    expect(corpses / chunks).toBeLessThan(0.1);
+    expect(corpses / chunks).toBeLessThan(0.14);
     expect(ammo).toBeGreaterThan(corpses);
     expect(weapons.size).toBeGreaterThanOrEqual(3);
   });

@@ -2,7 +2,8 @@
  * Weapon state machine (pure, unit-tested): magazines, reserves, reloading,
  * fire rate and the magnum's "kick, then the next shot returns" recoil.
  */
-import { AMMO_MAX, AMMO_PICKUP, WEAPONS, type AmmoType, type WeaponDef, type WeaponId } from './weaponDefs';
+import { AMMO_MAX, AMMO_PICKUP, type AmmoType, type WeaponDef, type WeaponId } from './weaponDefs';
+import { weaponOf } from './weaponIndex';
 
 export interface FireResult {
   def: WeaponDef;
@@ -29,7 +30,7 @@ export class Arsenal {
 
   /** Picking up a weapon: a fresh magazine. A duplicate weapon becomes ammo. */
   gainWeapon(id: WeaponId, alreadyOwned: boolean): void {
-    const def = WEAPONS[id];
+    const def = weaponOf(id);
     if (id === 'kunai') {
       this.addAmmo('kunai', AMMO_PICKUP.kunai);
       return;
@@ -50,20 +51,20 @@ export class Arsenal {
 
   /** Rounds available to fire right now. */
   loaded(id: WeaponId): number {
-    const def = WEAPONS[id];
-    if (def.kind === 'melee' || def.kind === 'spell' || def.infinite) return Infinity;
+    const def = weaponOf(id);
+    if (def.kind === 'melee' || def.kind === 'spell' || def.kind === 'beam' || def.infinite) return Infinity;
     if (def.mag === 0) return this.reserve[def.ammo!];
     return this.mags[id] ?? 0;
   }
 
   canReload(id: WeaponId): boolean {
-    const def = WEAPONS[id];
-    return def.mag > 0 && !def.infinite && !this.reloading && (this.mags[id] ?? 0) < def.mag && this.reserve[def.ammo!] > 0;
+    const def = weaponOf(id);
+    return def.mag > 0 && !def.infinite && !this.reloading && (this.mags[id] ?? 0) < def.mag && (!!def.charge || this.reserve[def.ammo!] > 0);
   }
 
   startReload(id: WeaponId): boolean {
     if (!this.canReload(id)) return false;
-    this.reloading = { id, left: WEAPONS[id].reloadTime };
+    this.reloading = { id, left: weaponOf(id).reloadTime };
     return true;
   }
 
@@ -79,10 +80,11 @@ export class Arsenal {
       this.reloading.left -= dt;
       if (this.reloading.left <= 0) {
         const id = this.reloading.id;
-        const def = WEAPONS[id];
+        const def = weaponOf(id);
         const need = def.mag - (this.mags[id] ?? 0);
-        const take = Math.min(need, this.reserve[def.ammo!]);
-        this.reserve[def.ammo!] -= take;
+        // (A weapon that charges itself needs no ammunition.)
+        const take = def.charge ? need : Math.min(need, this.reserve[def.ammo!]);
+        if (!def.charge) this.reserve[def.ammo!] -= take;
         this.mags[id] = (this.mags[id] ?? 0) + take;
         this.reloading = null;
         return true;
@@ -101,7 +103,7 @@ export class Arsenal {
 
   /** Try to fire. Returns null if not possible (cooldown, reloading, empty). */
   fire(id: WeaponId): FireResult | 'empty' | null {
-    const def = WEAPONS[id];
+    const def = weaponOf(id);
     if (this.cooldown > 0 || (this.reloading && def.kind !== 'melee' && def.kind !== 'spell')) return null;
     if (def.kind !== 'melee' && def.kind !== 'spell') {
       if (this.loaded(id) <= 0) return 'empty';
@@ -116,6 +118,13 @@ export class Arsenal {
     const kick = def.kick ?? 0;
     this.recoilDebt = kick;
     return { def, returnPitch, kick };
+  }
+
+  /** One more round without a new pull of the trigger (the rest of a burst). */
+  spend(id: WeaponId): boolean {
+    if ((this.mags[id] ?? 0) <= 0 || this.reloading) return false;
+    this.mags[id] = this.mags[id]! - 1;
+    return true;
   }
 
   toJSON(): ArsenalData {

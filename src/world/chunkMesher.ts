@@ -44,6 +44,8 @@ export class LevelMaterials {
         if (d.tint) m.color.setRGB(...d.tint);
         return patchMaterial(m);
       }
+      case 'cutout':
+        return patchMaterial(new THREE.MeshBasicMaterial({ map: getTexture(d.tex!).texture, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide }));
       case 'clear':
         return patchMaterial(new THREE.MeshBasicMaterial({ color: d.color, transparent: true, opacity: d.opacity, depthWrite: false, side: THREE.DoubleSide }));
       case 'water': {

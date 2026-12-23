@@ -85,6 +85,11 @@ const GROUND_SETS: Array<[string, string, string]> = [
   ['cedar', 'cedar-dark', ''], // its sauna
   ['path', 'onsen-rock', ''], // its open-air bath
   ['tile-aqua', 'sento-tile', ''], // its cold bath
+  ['meadow', 'arena-marble', ''], // the boss arenas: flower meadow,
+  ['flagstone', 'arena-marble', ''], // marble terraces,
+  ['ice', 'ice-deep', ''], // the frozen lake,
+  ['ash', 'basalt', ''], // the crater,
+  ['parquet', 'book-wall', ''], // the great library
 ];
 
 const LIQUIDS: Array<{ mat: string; lava: boolean }> = [
@@ -98,8 +103,8 @@ const LIQUIDS: Array<{ mat: string; lava: boolean }> = [
   { mat: 'lava', lava: true },
 ];
 
-const CEILING_TEX = ['sento-ceiling', 'flat:ffffff', 'gen:rock:3a3430:801', 'ceiling-tile', 'gen:concrete:4a4844:802', 'gen:pooltile:f2f0e6:803', 'gen:wood:3e2a18:804', 'gen:flesh:7a2838:805', 'gen:marble:eceae6:806', 'studs'];
-const WALL_TEX = ['sento-tile', 'gen:wood:dcb88c:931', 'gen:tile:5fb8c8:936', 'memphis-squiggle', 'plaster', 'wallpaper-yellow', 'gen:concrete:8a8680:811', 'gen:tile:d9e3e6:812', 'gen:brick:7a3b2a:813', 'gen:marble:eceae6:814', 'gen:rock:5a5450:815'];
+const CEILING_TEX = ['gen:coffer:d8d2c4:807', 'gen:ice:5a94c0:808', 'sento-ceiling', 'flat:ffffff', 'gen:rock:3a3430:801', 'ceiling-tile', 'gen:concrete:4a4844:802', 'gen:pooltile:f2f0e6:803', 'gen:wood:3e2a18:804', 'gen:flesh:7a2838:805', 'gen:marble:eceae6:806', 'studs'];
+const WALL_TEX = ['bookspines', 'gen:slabs:e9e6de:816', 'sento-tile', 'gen:wood:dcb88c:931', 'gen:tile:5fb8c8:936', 'memphis-squiggle', 'plaster', 'wallpaper-yellow', 'gen:concrete:8a8680:811', 'gen:tile:d9e3e6:812', 'gen:brick:7a3b2a:813', 'gen:marble:eceae6:814', 'gen:rock:5a5450:815'];
 
 /** The genome of a fusion level (deterministic from its id). */
 export function fusionGenome(id: string): FusionGenome {
@@ -117,8 +122,8 @@ export function fusionGenome(id: string): FusionGenome {
   const pool = [...ALL_FEATURES];
   const features: FeatureId[] = [];
   while (features.length < nf) features.push(pool.splice(rng.int(0, pool.length - 1), 1)[0]);
-  const sky = rng.pick<SkyKind>(hostile ? ['night', 'void', 'dusk', 'overcast', 'synth'] : ['day', 'dusk', 'night', 'dawn', 'overcast', 'void', 'synth', 'vapor']);
-  const brightness = roof === 'ceiling' ? (hostile ? 0.06 : 0.12 + rng.float() * 0.3) : { day: 1, dusk: 0.6, dawn: 0.7, night: 0.25, overcast: 0.75, void: 0.15, synth: 0.35, vapor: 0.95 }[sky] * (hostile ? 0.6 : 1);
+  const sky = rng.pick<SkyKind>(hostile ? ['night', 'void', 'dusk', 'overcast', 'synth', 'ember'] : ['day', 'dusk', 'night', 'dawn', 'overcast', 'void', 'synth', 'vapor', 'clear', 'aurora', 'ember']);
+  const brightness = roof === 'ceiling' ? (hostile ? 0.06 : 0.12 + rng.float() * 0.3) : { day: 1, dusk: 0.6, dawn: 0.7, night: 0.25, overcast: 0.75, void: 0.15, synth: 0.35, vapor: 0.95, clear: 1, aurora: 0.38, ember: 0.5 }[sky] * (hostile ? 0.6 : 1);
   return {
     base,
     amp,
@@ -392,6 +397,7 @@ export function overlayChunk(data: ChunkData, seed: number, spec: OverlaySpec): 
     }
   data.solids = [...data.solids, ...o.solids];
   data.decor = [...data.decor, ...o.decor];
+  if (o.polys.length) data.polys = [...(data.polys ?? []), ...o.polys];
 }
 
 /** Wrap a level's arrival so it never lands inside an overlay piece. */

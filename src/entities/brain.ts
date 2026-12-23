@@ -174,9 +174,10 @@ export function think(b: BrainState, p: Perception, dt: number): Decision {
     return { speed: 0, gone: false };
   }
 
-  if (b.kind === 'chimera' && b.g) return thinkChimera(b, b.g, p, dt);
+  if (b.g) return thinkChimera(b, b.g, p, dt);
   switch (b.kind) {
     case 'chimera':
+    case 'boss':
       return { speed: def.walk, gone: false };
     case 'smiler': {
       // Hold its gaze and back away: it fades. Turn and run: it gives chase.
@@ -415,7 +416,7 @@ export function hurt(b: BrainState, dmg: number): boolean {
   if ((b.kind === 'hound' || b.kind === 'skinstealer') && dmg >= 50) {
     b.mode = 'stagger';
     b.t = 0;
-  } else if (b.kind === 'chimera') {
+  } else if (b.g) {
     // Random entities: shooting it wakes it up, unless it is mid-technique or keeps its distance.
     if (b.g?.move !== 'range' && b.mode !== 'attack' && b.mode !== 'fuse' && b.mode !== 'chase') {
       b.mode = 'chase';

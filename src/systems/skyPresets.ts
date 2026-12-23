@@ -1,6 +1,6 @@
 /** Sky presets (pure data, shared by level definitions and the sky dome). */
 
-export type SkyKind = 'day' | 'dusk' | 'night' | 'dawn' | 'void' | 'overcast' | 'synth' | 'vapor';
+export type SkyKind = 'day' | 'dusk' | 'night' | 'dawn' | 'void' | 'overcast' | 'synth' | 'vapor' | 'clear' | 'aurora' | 'ember';
 
 export interface SkyDef {
   kind: SkyKind;
@@ -33,6 +33,10 @@ export const SKY_PRESETS: Record<SkyKind, SkyColors> = {
   void: { top: 0x000000, horizon: 0x05060a, bottom: 0x000000, sun: 0x000000, sunDir: [0, 1, 0], sunSize: 0, stars: 0.35, clouds: 0, cloudColor: 0x000000 },
   synth: { top: 0x02010c, horizon: 0x3a0a5a, bottom: 0x05020f, sun: 0xff7af4, sun2: 0xe010c8, stripes: 1, sunDir: [0, 0.11, -1], sunSize: 0.075, stars: 0.5, clouds: 0, cloudColor: 0x000000 },
   vapor: { top: 0x4a8af0, horizon: 0xe2b4f4, bottom: 0xb49ae8, sun: 0xffc4f4, sunDir: [0.18, 0.32, -1], sunSize: 0.05, stars: 0, clouds: 0.45, cloudColor: 0xf0c8f8, moon: { dir: [-0.12, 0.38, -1], size: 0.045, color: 0xe8f8d8 } },
+  // For the boss arenas (and any random level): a clear blue noon, a green polar night, a sky over a fire.
+  clear: { top: 0x2f7ed2, horizon: 0xcfe6f4, bottom: 0xa8c4d4, sun: 0xfffaea, sunDir: [0.62, 0.8, -0.35], sunSize: 0.012, stars: 0, clouds: 0.22, cloudColor: 0xffffff },
+  aurora: { top: 0x061428, horizon: 0x1f6a6a, bottom: 0x0a1c28, sun: 0xdff4ff, sunDir: [-0.45, 0.6, -0.6], sunSize: 0.008, stars: 1, clouds: 0.62, cloudColor: 0x2fc49a },
+  ember: { top: 0x1a0a10, horizon: 0xb8431c, bottom: 0x2a0c08, sun: 0xff8a40, sunDir: [-0.6, 0.3, -0.7], sunSize: 0.02, stars: 0.1, clouds: 0.75, cloudColor: 0x5a2420 },
   overcast: { top: 0x7a8492, horizon: 0xb4bcc4, bottom: 0x8a929a, sun: 0xffffff, sunDir: [0, 1, 0], sunSize: 0, stars: 0, clouds: 0.9, cloudColor: 0xd0d6dc },
 };
 

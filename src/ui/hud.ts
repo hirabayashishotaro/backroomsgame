@@ -31,6 +31,10 @@ const CSS = `
 .hud-cross .dot { width: 3px; height: 3px; left: -1.5px; top: -1.5px; border-radius: 50%; }
 .hud-cool { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; display: none; pointer-events: none;
   -webkit-mask: radial-gradient(circle, transparent 17px, #000 18px, #000 21px, transparent 22px); mask: radial-gradient(circle, transparent 17px, #000 18px, #000 21px, transparent 22px); }
+.hud-boss { position: absolute; left: 50%; top: 26px; transform: translateX(-50%); width: min(620px, 60vw); display: none; text-align: center; }
+.hud-boss span { font-size: 15px; letter-spacing: 0.4em; }
+.hud-boss div { height: 7px; margin-top: 6px; background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.22); }
+.hud-boss i { display: block; height: 100%; background: linear-gradient(90deg, #7a1420, #d8323c); transition: width 0.12s linear; }
 .hud-hit { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; transition: opacity 0.12s; }
 .hud-hit i { position: absolute; width: 10px; height: 2px; background: #fff; box-shadow: 0 0 2px #000; }
 .hud-ammo { position: absolute; right: 22px; bottom: 96px; text-align: right; font-variant-numeric: tabular-nums; }
@@ -248,6 +252,25 @@ export class Hud {
     this.cool.style.background = full
       ? `rgba(${rgb},0.55)`
       : `conic-gradient(rgba(${rgb},0.75) ${deg}deg, rgba(255,255,255,0.16) ${deg}deg)`;
+  }
+
+  private boss: HTMLElement | null = null;
+  /** The boss's name and health along the top (null hides it). */
+  bossBar(name: string | null, k = 1): void {
+    if (name === null) {
+      if (this.boss) this.boss.style.display = 'none';
+      return;
+    }
+    if (!this.boss) {
+      this.boss = document.createElement('div');
+      this.boss.className = 'hud-boss';
+      this.boss.append(document.createElement('span'), document.createElement('div'));
+      this.boss.children[1].appendChild(document.createElement('i'));
+      this.root.appendChild(this.boss);
+    }
+    this.boss.style.display = 'block';
+    this.boss.children[0].textContent = name;
+    (this.boss.children[1].firstChild as HTMLElement).style.width = Math.max(0, Math.min(1, k)) * 100 + '%';
   }
 
   /** Hit marker: white = body, red = head, larger = kill. */

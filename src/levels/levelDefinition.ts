@@ -137,6 +137,8 @@ export interface LevelDefinition {
   meshDetail?: number;
   /** Extra background sounds of the world (e.g. buckets echoing in a bathhouse). */
   soundscape?: 'sento';
+  /** A round arena (boss levels): nobody leaves this circle around the origin; shots stop at its wall up to `wallH`. */
+  arena?: { radius: number; wallH: number };
   /** Lava: touching it burns and sends you back to the last safe spot. */
   lava?: { y: number; damage: number };
 }

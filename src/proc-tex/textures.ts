@@ -682,6 +682,219 @@ function paving(hex: string, seed: number): ProcTexture {
   return finish(c, 2);
 }
 
+/** A wildflower meadow, 10 m a repeat: mottled grass with drifts of small flowers. */
+function meadow(): ProcTexture {
+  const S = 1024;
+  const [c, ctx] = canvas(S);
+  const rng = new Rng(9801);
+  ctx.fillStyle = '#5f7f33';
+  ctx.fillRect(0, 0, S, S);
+  // Everything is drawn wrapped, so the repeat has no seam.
+  const wrapped = (x: number, y: number, r: number, draw: (x: number, y: number) => void) => {
+    for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) if (x + dx > -r && x + dx < S + r && y + dy > -r && y + dy < S + r) draw(x + dx, y + dy);
+  };
+  for (let i = 0; i < 90; i++) {
+    const r = rng.range(50, 170);
+    const col = rng.pick(['78,112,40', '118,138,62', '62,96,38', '138,146,74']);
+    wrapped(rng.float() * S, rng.float() * S, r, (x, y) => {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `rgba(${col},0.34)`);
+      g.addColorStop(1, `rgba(${col},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    });
+  }
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 15000; i++) {
+    const x = rng.float() * S;
+    const y = rng.float() * S;
+    ctx.strokeStyle = `rgba(${rng.pick(['38,64,20', '152,172,84', '92,124,46', '176,178,104'])},${rng.range(0.25, 0.6)})`;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + rng.range(-5, 5), y - rng.range(4, 12));
+    ctx.stroke();
+  }
+  for (let k = 0; k < 46; k++) {
+    const cx = rng.float() * S;
+    const cy = rng.float() * S;
+    const spread = rng.range(30, 110);
+    const col = rng.pick(['#fbfaf2', '#fbfaf2', '#f6d94e', '#f0a4bc', '#c9b2ea', '#e8685c']);
+    for (let i = 0; i < 34; i++) {
+      const a = rng.float() * Math.PI * 2;
+      const d = Math.sqrt(rng.float()) * spread;
+      const r = rng.range(1.3, 3);
+      wrapped(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r, (x, y) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+  }
+  return finish(c, 10);
+}
+
+/** A tuft of grass and flowers on a clear background (cut-out planes). */
+function grassTuft(): ProcTexture {
+  const S = 256;
+  const [c, ctx] = canvas(S);
+  const rng = new Rng(9802);
+  ctx.clearRect(0, 0, S, S);
+  for (let i = 0; i < 130; i++) {
+    const x = rng.range(14, S - 14);
+    const h = rng.range(60, 190) * (1 - Math.abs(x / S - 0.5) * 0.9);
+    const lean = rng.range(-26, 26);
+    ctx.fillStyle = rng.pick(['#4c6e28', '#6c8c3a', '#86a04a', '#3e5c22', '#a0a85c']);
+    ctx.beginPath();
+    ctx.moveTo(x - 2.6, S);
+    ctx.quadraticCurveTo(x + lean * 0.2, S - h * 0.6, x + lean, S - h);
+    ctx.quadraticCurveTo(x + lean * 0.2 + 3, S - h * 0.6, x + 2.6, S);
+    ctx.fill();
+    if (i % 5 === 0) {
+      ctx.fillStyle = rng.pick(['#fdfcf4', '#fdfcf4', '#f8dc50', '#f2a8c0', '#cbb4ee']);
+      for (let k = 0; k < 6; k++) {
+        ctx.beginPath();
+        ctx.arc(x + lean + Math.cos(k * 1.05) * 5, S - h + Math.sin(k * 1.05) * 5, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#e8b030';
+      ctx.beginPath();
+      ctx.arc(x + lean, S - h, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  return finish(c, 1);
+}
+
+/** Two shelves of book spines, 2.4 m a repeat. */
+function bookSpines(): ProcTexture {
+  const S = 512;
+  const [c, ctx] = canvas(S);
+  const rng = new Rng(9803);
+  ctx.fillStyle = '#1c100a';
+  ctx.fillRect(0, 0, S, S);
+  const rows = 5;
+  const h = S / rows;
+  for (let r = 0; r < rows; r++) {
+    let x = 0;
+    while (x < S - 6) {
+      const w = Math.min(S - x, rng.range(9, 24));
+      const bh = h * rng.range(0.68, 0.9);
+      const y = (r + 1) * h - 9 - bh;
+      const col = rng.pick(['#6e2420', '#2c4050', '#3e4a2a', '#70502c', '#4a2c40', '#8c7648', '#2a2a30', '#5a3420', '#94866a']);
+      ctx.fillStyle = col;
+      ctx.fillRect(x, y, w - 1, bh);
+      ctx.fillStyle = 'rgba(255,240,200,0.12)';
+      ctx.fillRect(x + 1, y, 2, bh);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(x + w - 3, y, 2, bh);
+      if (rng.chance(0.7)) {
+        ctx.fillStyle = 'rgba(222,186,96,0.75)';
+        ctx.fillRect(x + 2, y + bh * 0.16, w - 5, 2);
+        ctx.fillRect(x + 2, y + bh * 0.78, w - 5, 2);
+      }
+      x += w;
+    }
+    ctx.fillStyle = '#5a3a20';
+    ctx.fillRect(0, (r + 1) * h - 9, S, 9);
+    ctx.fillStyle = 'rgba(255,220,160,0.2)';
+    ctx.fillRect(0, (r + 1) * h - 9, S, 2);
+  }
+  return finish(c, 2.4);
+}
+
+/** Cloudy ice with pale fractures, 6 m a repeat. */
+function iceTexture(hex: string, seed: number): ProcTexture {
+  const S = 512;
+  const [c, ctx] = canvas(S);
+  const rng = new Rng(seed);
+  ctx.fillStyle = rgb(hex);
+  ctx.fillRect(0, 0, S, S);
+  for (let i = 0; i < 60; i++) {
+    const r = rng.range(30, 120);
+    const x = rng.range(r, S - r);
+    const y = rng.range(r, S - r);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const light = rng.chance(0.5);
+    g.addColorStop(0, light ? 'rgba(255,255,255,0.22)' : 'rgba(20,60,100,0.2)');
+    g.addColorStop(1, light ? 'rgba(255,255,255,0)' : 'rgba(20,60,100,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  for (let i = 0; i < 26; i++) {
+    let x = rng.float() * S;
+    let y = rng.float() * S;
+    let a = rng.float() * Math.PI * 2;
+    ctx.strokeStyle = `rgba(245,252,255,${rng.range(0.2, 0.6)})`;
+    ctx.lineWidth = rng.range(0.6, 2.2);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let k = 0; k < 7; k++) {
+      a += rng.range(-0.6, 0.6);
+      x += Math.cos(a) * rng.range(12, 34);
+      y += Math.sin(a) * rng.range(12, 34);
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  noiseFill(ctx, rng, S, 8);
+  return finish(c, 6);
+}
+
+/** Large dressed stone slabs with fine joints, 3 m a repeat. */
+function slabsTexture(hex: string, seed: number): ProcTexture {
+  const S = 512;
+  const [c, ctx] = canvas(S);
+  const rng = new Rng(seed);
+  ctx.fillStyle = rgb(hex, 0.74);
+  ctx.fillRect(0, 0, S, S);
+  const rows = 4;
+  const h = S / rows;
+  for (let r = 0; r < rows; r++) {
+    const n = 3;
+    const off = r % 2 ? S / n / 2 : 0;
+    for (let k = -1; k < n; k++) {
+      const w = S / n;
+      ctx.fillStyle = rgb(hex, 0.93 + (((k + n) % n) * 7 + r * 5) % 4 * 0.035);
+      ctx.fillRect(k * w + off + 1.5, r * h + 1.5, w - 3, h - 3);
+    }
+  }
+  noiseFill(ctx, rng, S, 10);
+  stains(ctx, rng, S, 6, '90,80,60');
+  return finish(c, 3);
+}
+
+/** Coffered vault panels, 4 m a repeat. */
+function cofferTexture(hex: string, seed: number): ProcTexture {
+  const S = 256;
+  const [c, ctx] = canvas(S);
+  const rng = new Rng(seed);
+  for (const [m, k] of [[0, 1], [26, 0.62], [34, 0.8], [58, 0.5], [66, 0.7]] as const) {
+    ctx.fillStyle = rgb(hex, k);
+    ctx.fillRect(m, m, S - 2 * m, S - 2 * m);
+  }
+  noiseFill(ctx, rng, S, 10);
+  return finish(c, 4);
+}
+
+/** Herringbone-like parquet blocks, 2.4 m a repeat. */
+function parquetTexture(hex: string, seed: number): ProcTexture {
+  const S = 512;
+  const [c, ctx] = canvas(S);
+  const rng = new Rng(seed);
+  const n = 4;
+  const u = S / n;
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < n; j++)
+      for (let k = 0; k < 4; k++) {
+        ctx.fillStyle = rgb(hex, rng.range(0.8, 1.2));
+        if ((i + j) % 2) ctx.fillRect(i * u + (k * u) / 4 + 1, j * u + 1, u / 4 - 2, u - 2);
+        else ctx.fillRect(i * u + 1, j * u + (k * u) / 4 + 1, u - 2, u / 4 - 2);
+      }
+  noiseFill(ctx, rng, S, 14);
+  return finish(c, 2.4);
+}
+
 function flowers(hex: string, seed: number): ProcTexture {
   const S = 128;
   const [c, ctx] = canvas(S);
@@ -1313,6 +1526,9 @@ const FACTORIES: Record<string, () => ProcTexture> = {
   tatami,
   shoji,
   'aero-tile': aeroTile,
+  meadow,
+  'grass-tuft': grassTuft,
+  bookspines: bookSpines,
   grate,
   studs,
   'clouds-window': cloudsWindow,
@@ -1346,6 +1562,10 @@ export function getTexture(key: string): ProcTexture {
       else if (type === 'leaves') t = leaves(hex, n);
       else if (type === 'paving') t = paving(hex, n);
       else if (type === 'flowers') t = flowers(hex, n);
+      else if (type === 'ice') t = iceTexture(hex, n);
+      else if (type === 'slabs') t = slabsTexture(hex, n);
+      else if (type === 'coffer') t = cofferTexture(hex, n);
+      else if (type === 'parquet') t = parquetTexture(hex, n);
       else t = genTexture(type, hex, n);
     } else if (key.startsWith('flat:')) {
       t = flat('#' + key.split(':')[1]);

@@ -5,13 +5,16 @@ import { ALL_ENTITIES } from '../src/entities/entityDefs';
 const levels = (n: number, withVoid: boolean) => [...Array.from({ length: n }, (_, i) => String(i + 10)), ...(withVoid ? ['void'] : [])];
 
 describe('escape mode', () => {
-  it('needs 50 levels and 30 kills including every kind and one random entity before the Bug appears (no Void needed)', () => {
+  it('needs 50 levels and 30 kills including every kind and one random entity and one boss before the Bug appears (no Void needed)', () => {
     const e = new EscapeProgress();
     for (let i = 0; i < 40; i++) e.recordKill('hound');
     expect(e.check(levels(60, false))).toBeNull(); // not every kind yet
     for (const k of ALL_ENTITIES) e.recordKill(k);
     expect(e.check(levels(60, false))).toBeNull(); // no random entity yet
     e.recordKill('chimera');
+    expect(ALL_ENTITIES).not.toContain('boss'); // a boss is not one of the kinds
+    expect(e.check(levels(60, false))).toBeNull(); // no boss yet
+    e.recordKill('boss');
     expect(e.check(levels(49, false))).toBeNull(); // 49 levels
     expect(e.check(['arena', 'shibuya', 'frontrooms', ...levels(50, false)])).toBe('bug'); // 50 counted, without the Void
     expect(e.stage).toBe('bug');
@@ -51,6 +54,13 @@ describe('escape mode', () => {
     expect(f.stage).toBe('home');
     f.load(undefined);
     expect(f.stage).toBe('collect');
+  });
+
+  it('recovers kills a save forgot from the journal', () => {
+    const e = new EscapeProgress();
+    e.recordKill('hound');
+    e.recover([{ kind: 'hound', defeated: 4 }, { kind: 'chimera', defeated: 1 }, { kind: 'chimera', defeated: 2 }, { kind: 'bug', defeated: 1 }]);
+    expect(e.data.kills).toEqual({ hound: 4, chimera: 3 });
   });
 
   it('the lecture hall is an ending too', () => {

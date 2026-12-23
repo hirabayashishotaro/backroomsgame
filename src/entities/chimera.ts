@@ -9,7 +9,7 @@
  * built from the genome in models.ts and the behaviour lives in brain.ts.
  */
 import { hashString, Rng } from '../core/rng';
-import { HP_SCALE, type EntityKind } from './entityDefs';
+import { ENTITIES, HP_SCALE, type EntityKind } from './entityDefs';
 import type { EntityVoiceKind } from '../systems/audio';
 
 export type Lower = 'biped' | 'quad' | 'spider' | 'float' | 'serpent' | 'wheel' | 'tripod';
@@ -196,6 +196,8 @@ export interface ChimeraOptions {
   giant?: boolean;
   /** Entities already living in this level: their traits are left to them (the random ones borrow from the others). */
   exclude?: readonly EntityKind[];
+  /** Fixed size and technique (bosses). */
+  force?: { scale: number; attack: Attack };
 }
 
 /** Tallest a random entity may be where the giant cannot go (m). */
@@ -215,7 +217,7 @@ export function chimeraGenome(seed: number, opts: ChimeraOptions = {}): ChimeraG
   let attack = (ranged && rangedOk.length) || !meleeOk.length ? rng.pick(rangedOk.length ? rangedOk : RANGED) : rng.pick(meleeOk);
   // The head says nothing about the technique (a rifle head need not snipe, a fan head need not blow).
   const head: Head = rng.pick<Head>(['sphere', 'eye', 'tv', 'skull', 'mask', 'fan', 'none', 'lantern', 'cone', 'rifle']);
-  const arms: 0 | 2 | 4 = upper === 'orb' || upper === 'blob' ? rng.pick([0, 2]) : rng.pick([2, 2, 2, 4, 0]);
+  const arms: 0 | 2 | 4 = opts.force ? 2 : upper === 'orb' || upper === 'blob' ? rng.pick([0, 2]) : rng.pick([2, 2, 2, 4, 0]);
   // Throwing and slashing need hands.
   if (arms === 0 && (attack === 'slash' || attack === 'lob' || attack === 'boulder')) {
     const handless = (['contact', 'wind', 'lightning', 'stomp'] as Attack[]).filter((a) => free(ATTACK_FROM[a]));
@@ -225,6 +227,7 @@ export function chimeraGenome(seed: number, opts: ChimeraOptions = {}): ChimeraG
     const ok = m.filter((x) => free(MOVE_FROM[x]));
     return ok.length ? ok : (['rush'] as Move[]);
   };
+  if (opts.force) attack = opts.force.attack;
   const move: Move = RANGED.includes(attack) ? (rng.chance(0.85) ? 'range' : 'drift') : attack === 'burst' ? rng.pick(moveOk(['rush', 'creep'])) : rng.pick(moveOk(['rush', 'rush', 'creep', 'hopper', 'drift']));
   const close = RANGED.includes(attack) && free(['witch']) && rng.chance(0.35) ? 'gust' : 'none';
   const effect = rng.pick<Effect>(['none', 'none', 'aura', 'orbit', 'trail', 'flicker', 'pulse']);
@@ -234,6 +237,7 @@ export function chimeraGenome(seed: number, opts: ChimeraOptions = {}): ChimeraG
   const r = rng.float();
   let scale = opts.giant && r < 0.18 ? 1.8 + rng.float() * 1.6 : r < 0.25 ? 0.55 + rng.float() * 0.25 : 0.85 + rng.float() * (opts.giant ? 0.75 : 0.45);
   if (!opts.giant) scale = Math.min(scale, CHIMERA_MAX_H_NARROW / (LOWER_H[lower] + UPPER_H[upper] + HEAD_H[head]));
+  if (opts.force) scale = opts.force.scale;
   // Colours
   const hue = rng.float();
   const sat = rng.chance(0.2) ? rng.float() * 0.15 : 0.35 + rng.float() * 0.55;
@@ -286,6 +290,28 @@ export function chimeraGenome(seed: number, opts: ChimeraOptions = {}): ChimeraG
     impact: rng.pick<EntityVoiceKind>(['boom', 'stomp', 'thunder']),
   };
   return { seed, name, hint, lower, upper, head, arms, attack, close, move, effect, pattern, color, accent, glow, scale, hipY, shoulderY, height, width, walk, run, hp, damage, cooldown, burst, near: st.near, far: st.far, voice, fx, sound, hitboxes, chest };
+}
+
+/**
+ * A stand-in boss for an arena (until the hand-designed bosses exist): a very
+ * large random body with a heavy technique and a wind burst when crowded.
+ */
+export function bossGenome(seed: number): ChimeraGenome {
+  const rng = new Rng(seed ^ 0xb055);
+  const attack = rng.pick<Attack>(['slash', 'boulder', 'lightning', 'lob']);
+  const g = chimeraGenome(seed, { giant: true, force: { scale: 2.5 + rng.float() * 0.7, attack } });
+  return {
+    ...g,
+    name: ENTITIES.boss.name,
+    hint: ENTITIES.boss.hint,
+    hp: ENTITIES.boss.hp,
+    damage: Math.max(30, g.damage),
+    cooldown: Math.min(g.cooldown, 2.6),
+    close: attack === 'slash' ? 'none' : 'gust',
+    move: attack === 'slash' ? 'rush' : 'range',
+    walk: 2.6,
+    run: 4.6,
+  };
 }
 
 function chimeraHint(attack: Attack, move: Move, close: 'gust' | 'none'): string {

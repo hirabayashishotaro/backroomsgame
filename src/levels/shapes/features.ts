@@ -9,6 +9,7 @@
 import type { Box } from '../../world/chunkData';
 import { box, emptyOut, type Light, type Out } from './kit';
 import { bust, column, neonPalm, sculpture } from '../hand/aesthetic';
+import { archBay, block, bookBay, flatFrame, piece, pipeMouth, wallQuad, type PieceId } from './arenaKit';
 import { bathTub, lockers, muralWall, rockPool, saunaStove, saunaTiers, washRow } from '../hand/sento';
 
 export type FeatureId =
@@ -46,7 +47,14 @@ export type FeatureId =
   | 'okepile'
   | 'rockpool'
   | 'saunatiers'
-  | 'lockers';
+  | 'lockers'
+  | 'arcade'
+  | 'cafe'
+  | 'icespires'
+  | 'basalts'
+  | 'bookwall'
+  | 'floodlight'
+  | 'outfall';
 
 export const ALL_FEATURES: FeatureId[] = [
   'books',
@@ -83,6 +91,13 @@ export const ALL_FEATURES: FeatureId[] = [
   'rockpool',
   'saunatiers',
   'lockers',
+  'arcade',
+  'cafe',
+  'icespires',
+  'basalts',
+  'bookwall',
+  'floodlight',
+  'outfall',
 ];
 
 /** Height needed at scale 1 (m), footprint half-size, and words for names. */
@@ -121,6 +136,13 @@ export const FEATURE_INFO: Record<FeatureId, { h: number; r: number; name: strin
   rockpool: { h: 1.8, r: 4.6, name: '岩風呂', adj: '岩風呂の湧く' },
   saunatiers: { h: 1.4, r: 3.4, name: 'サウナの段', adj: 'サウナの段が光る' },
   lockers: { h: 2.1, r: 2.4, name: '木のロッカー', adj: 'ロッカーの並ぶ' },
+  arcade: { h: 6, r: 6.6, name: '白い回廊', adj: '白い回廊の残る' },
+  cafe: { h: 2.7, r: 2.2, name: '日傘の席', adj: '日傘の並ぶ' },
+  icespires: { h: 5, r: 1.8, name: '氷柱', adj: '氷柱の突き出た' },
+  basalts: { h: 3.6, r: 1.8, name: '玄武岩の柱', adj: '玄武岩の立つ' },
+  bookwall: { h: 5.4, r: 5, name: '書架の壁', adj: '書架のそびえる' },
+  floodlight: { h: 10.4, r: 1.8, name: '照明塔', adj: '照明塔の灯る' },
+  outfall: { h: 5, r: 1.8, name: '放水管', adj: '水の吐き出される' },
 };
 
 /**
@@ -463,6 +485,58 @@ export function drawFeature(o: Out, p: Placement, lights: Light[]): void {
         lockers(t, x - 2.2, x + 2.2, z, -1);
         lockers(t, x - 2.2, x + 2.2, z, 1);
       });
+      break;
+    }
+    // --- Pieces of the boss arenas (polygons, with plain boxes for collision) ---
+    case 'cafe':
+    case 'icespires':
+    case 'basalts':
+    case 'floodlight': {
+      const id = ({ cafe: 'cafe', icespires: 'icespire', basalts: 'basalt', floodlight: 'mast' } as const)[p.f as 'cafe'] as PieceId;
+      const fit = Number.isFinite(p.room) ? Math.min(p.f === 'cafe' ? 1 : s, (p.room - 0.2) / FEATURE_INFO[p.f].h) : p.f === 'cafe' ? Math.min(s, 1.4) : s;
+      if (fit < 0.35) break;
+      const t = { polys: o.polys, solids: [] as Box[] };
+      piece(t, id, x, y, z, p.rot ? Math.PI / 2 : 0, fit, k);
+      for (const b of t.solids) (b.overlay = true), o.solids.push(b);
+      if (p.f === 'floodlight') lights.push({ x: x + (p.rot ? 3 : 0), y: y + 7 * fit, z: z + (p.rot ? 0 : 3), I: 5 });
+      break;
+    }
+    case 'arcade': {
+      // Three arches of the white amphitheatre, standing by themselves (two-sided).
+      const h = top(6 * Math.min(s, 1.6));
+      if (h < 3) break;
+      const w = Math.min(4, h * 0.75);
+      const a = p.rot ? Math.PI / 2 : 0;
+      for (const turn of [a, a + Math.PI]) {
+        const F = flatFrame(x, y, z, turn);
+        for (let i = -1; i <= 1; i++) archBay(o.polys, F, (i - 0.5) * w, (i + 0.5) * w, 0, h, -0.4, { wall: 'arena-marble', trim: 'arena-trim' }, { open: true, depth: 0.8 });
+        const G = flatFrame(x, y, z, turn + Math.PI / 2);
+        wallQuad(o.polys, G, -0.4, 0, 0.4, h, -1.5 * w, 'arena-marble', 0.95);
+      }
+      for (let i = -1; i <= 2; i++) solid(x + (i - 0.5) * w - 0.24 * w, y, z - 0.42, x + (i - 0.5) * w + 0.24 * w, y + h, z + 0.42, 'hidden');
+      break;
+    }
+    case 'bookwall': {
+      const h = top(5.4);
+      if (h < 3) break;
+      const a = p.rot ? Math.PI / 2 : 0;
+      for (const turn of [a, a + Math.PI]) {
+        const F = flatFrame(x, y, z, turn);
+        for (let i = -1; i <= 1; i++) bookBay(o.polys, F, (i - 0.5) * 2.8, (i + 0.5) * 2.8, 0, h, -0.55, { wall: 'wood-dark', trim: 'wood-dark' }, false);
+        wallQuad(o.polys, flatFrame(x, y, z, turn + Math.PI / 2), -0.6, 0, 0.6, h, -4.3, 'wood-dark');
+      }
+      solid(x - 4.3, y, z - 0.6, x + 4.3, y + h, z + 0.6, 'hidden');
+      break;
+    }
+    case 'outfall': {
+      // A concrete pier of the reservoir, still pouring.
+      const h = top(5 * Math.min(s, 1.5));
+      if (h < 3) break;
+      const F = flatFrame(x, y, z, p.rot ? Math.PI / 2 : 0);
+      block(o.polys, F, -1, 0, -0.6, 1, h, 0.8, 'stone', { sides: true, back: true, under: true });
+      pipeMouth(o.polys, F, 0, h * 0.72, -0.6);
+      wallQuad(o.polys, F, -0.55, 0.02, 0.55, h * 0.72 - 0.1, -1.55, 'falling-water');
+      solid(x - 1, y, z - 0.8, x + 1, y + h, z + 0.6, 'hidden');
       break;
     }
     case 'bones': {

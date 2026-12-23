@@ -2,7 +2,7 @@
  * Chunk geometry as plain typed arrays with baked vertex lighting (pure, no
  * three.js) so it can be built in a Web Worker (SPEC §3.1 / Phase 10).
  */
-import type { Box, ChunkData } from './chunkData';
+import type { Box, ChunkData, Poly } from './chunkData';
 import type { LightSampler, Palette } from '../levels/levelDefinition';
 import { materialTable, matMetres } from './materialTable';
 import { terrainAt } from './terrain';
@@ -83,6 +83,28 @@ class GeoBuilder {
     this.uv.push(u, v);
     this.col.push(r, g, b);
     return this.pos.length / 3 - 1;
+  }
+
+  /** A free polygon (fan of triangles), flat-shaded. */
+  poly(p: Poly, m: number): void {
+    const v = p.p;
+    const n = v.length / 3;
+    const ax = v[3] - v[0], ay = v[4] - v[1], az = v[5] - v[2];
+    const k = (n - 1) * 3;
+    const bx = v[k] - v[0], by = v[k + 1] - v[1], bz = v[k + 2] - v[2];
+    let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l;
+    ny /= l;
+    nz /= l;
+    const sh = p.shade ?? 1;
+    const base = this.pos.length / 3;
+    for (let i = 0; i < n; i++) {
+      const x = v[i * 3], y = v[i * 3 + 1], z = v[i * 3 + 2];
+      const L = this.light(x + this.ox + nx * 0.05, y + ny * 0.05, z + this.oz + nz * 0.05, nx, ny, nz) * sh;
+      this.vertex(x, y, z, nx, ny, nz, p.uv[i * 2] / m, p.uv[i * 2 + 1] / m, L * this.tint[0], L * this.tint[1], L * this.tint[2]);
+    }
+    for (let i = 1; i < n - 1; i++) this.idx.push(base, base + i, base + i + 1);
   }
 
   toArrays(mat: string): MeshArrays | null {
@@ -221,10 +243,13 @@ export function buildChunkArrays(data: ChunkData, palette: Palette, H: number, s
       }
   }
   for (const b of data.solids) {
+    if (b.mat === 'hidden') continue; // collision only (the shape itself is drawn with polygons)
     const m = matMetres(table, b.mat);
     addBox(gbFor(b.mat), b, H, m, fmod(ox, m), fmod(oz, m), table[b.mat]?.fit);
   }
   for (const b of data.decor) addBox(gbFor(b.mat), b, H, matMetres(table, b.mat), 0, 0, table[b.mat]?.fit);
+
+  for (const p of data.polys ?? []) gbFor(p.mat).poly(p, matMetres(table, p.mat));
 
   const meshes: MeshArrays[] = [];
   for (const [key, gb] of builders) {

@@ -4,6 +4,7 @@
  */
 import { HAND_LEVEL_IDS, hasHandLevel, resolveLevel } from '../levels/registry';
 import { genomeOf, GRAMMAR_LABEL, makeGeneratedLevel, SKY_LABEL } from '../levels/procedural/generated';
+import { ARENA_THEMES } from '../levels/hand/bossArena';
 import { t } from './i18n';
 
 export interface LevelEntry {
@@ -33,6 +34,16 @@ export function generatedExamples(): LevelEntry[] {
     out.push({ id, label: `Level ${id}`, sub });
   }
   return out.sort((a, b) => a.sub.localeCompare(b.sub, 'ja'));
+}
+
+/** Boss arenas: three examples of each world. */
+export function arenaEntries(): LevelEntry[] {
+  return ARENA_THEMES.flatMap((th) =>
+    [1, 2, 3].map((n) => {
+      const L = resolveLevel(`boss:${th}:${n}`);
+      return { id: L.id, label: `${L.title} — ${L.name}`, sub: `${L.kindLabel}${L.sky ? '・' + SKY_LABEL[L.sky.kind] : '・屋内'}` };
+    }),
+  );
 }
 
 const CSS = `
@@ -85,6 +96,7 @@ export class LevelSelect {
       panel.append(h3, grid);
     };
     section(t('dev.hand'), handLevelEntries());
+    section(t('dev.boss'), arenaEntries());
     section(t('dev.generated'), generatedExamples());
     const h3 = document.createElement('h3');
     h3.textContent = t('dev.any');

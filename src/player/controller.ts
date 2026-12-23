@@ -18,6 +18,8 @@ export interface WorldQuery {
   terrain?: (x: number, z: number) => number | null;
   /** Ceiling rectangles near a point: solid from below (you bump your head). */
   ceilings?: (x: number, z: number) => FloorRect[];
+  /** Radius of a round arena around the origin (nobody leaves it), or null. */
+  round?: () => number | null;
 }
 
 /** Steepest walkable terrain slope (rise / run): about 47 degrees. */
@@ -130,6 +132,16 @@ export class PlayerController {
       }
       this.x = r.x;
       this.z = r.z;
+    }
+    const round = world.round?.();
+    if (round) {
+      // Slide along the smooth circular wall.
+      const d = Math.hypot(this.x, this.z);
+      const lim = round - PLAYER_RADIUS;
+      if (d > lim) {
+        this.x *= lim / d;
+        this.z *= lim / d;
+      }
     }
     const moved = Math.hypot(this.x - px, this.z - pz);
     this.distanceWalked += moved;

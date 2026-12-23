@@ -1,5 +1,5 @@
 /** Entities (SPEC §7). Behaviour is original; Wiki descriptions are not copied. */
-export type EntityKind = 'smiler' | 'hound' | 'duller' | 'faceling' | 'skinstealer' | 'bloater' | 'giant' | 'gunman' | 'witch' | 'bomber' | 'peeker' | 'spider' | 'namahage' | 'fanman' | 'chimera' | 'bug';
+export type EntityKind = 'smiler' | 'hound' | 'duller' | 'faceling' | 'skinstealer' | 'bloater' | 'giant' | 'gunman' | 'witch' | 'bomber' | 'peeker' | 'spider' | 'namahage' | 'fanman' | 'chimera' | 'bug' | 'boss';
 
 export interface EntityDef {
   kind: EntityKind;
@@ -186,7 +186,18 @@ export const ENTITIES: Record<EntityKind, EntityDef> = {
     life: 100000,
     hint: '黒と紫の格子模様の人型。テクスチャが読み込めなかったような姿で、ときどき跳ぶように位置がずれる。襲ってはこない。世界のほつれそのもの。',
   },
+  boss: {
+    // Boss-class entities live only in the boss arenas. Each carries its own body (chimera.ts bossGenome) until the hand-designed ones arrive.
+    kind: 'boss',
+    name: '円の主',
+    hp: 1000 * HP_SCALE,
+    damage: 35,
+    walk: 2,
+    run: 4,
+    life: Infinity,
+    hint: '閉ざされた円の真ん中で待っている、大きな影。',
+  },
 };
 
-/** Every ordinary kind (the escape condition counts these; the Bug is special). */
+/** Every ordinary kind (the escape condition counts these; the Bug, random entities and bosses are separate). */
 export const ALL_ENTITIES: EntityKind[] = ['smiler', 'hound', 'duller', 'faceling', 'skinstealer', 'bloater', 'giant', 'gunman', 'witch', 'bomber', 'peeker', 'spider', 'namahage', 'fanman'];

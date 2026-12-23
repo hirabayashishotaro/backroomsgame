@@ -1,4 +1,5 @@
 import { isBaseLevel, makeBaseLevel } from './hand/surveyBase';
+import { isBossLevel, makeBossArena, randomArenaId } from './hand/bossArena';
 import { hashString, hashInts } from '../core/rng';
 import type { ExitRule, GenContext, LevelDefinition } from './levelDefinition';
 import { level0 } from './hand/level0';
@@ -58,6 +59,7 @@ export function hasHandLevel(id: string): boolean {
 export function resolveLevel(id: string): LevelDefinition {
   // Behind a bunker door: a survey base (each one its own level).
   if (isBaseLevel(id)) return makeBaseLevel(id);
+  if (isBossLevel(id)) return makeBossArena(id);
   const hand = HAND_LEVELS[id];
   if (hand) return hand;
   if (id in SHAPE_LEVELS) {
@@ -88,6 +90,21 @@ export function resolveExitTarget(worldSeed: number, levelId: string, rule: Exit
   // lead into the endless sea of generated levels instead of a named one.
   const roll = hashInts(worldSeed, hashString(levelId), hashString('wild:' + rule.kind + ':' + exitKey)) / 4294967296;
   if (rule.kind !== 'walk' && roll < RANDOM_EXIT_SHARE) return randomLevelId(hashInts(worldSeed, hashString(levelId), hashString('pick:' + exitKey)));
+  return namedTarget(worldSeed, levelId, rule, exitKey);
+}
+
+/** Share of ordinary doors that open onto a boss arena (none in Level 0, where a run begins). */
+export const ARENA_DOOR_SHARE = 0.12;
+
+/** The boss arena behind a door, or null if it is an ordinary one. Each such door has its own arena. */
+export function arenaBehind(worldSeed: number, levelId: string, rule: ExitRule, exitKey: string): string | null {
+  if (rule.kind !== 'door' || levelId === '0' || isBossLevel(levelId)) return null;
+  const h = hashInts(worldSeed, hashString(levelId), hashString('arena:' + exitKey));
+  return h / 4294967296 < ARENA_DOOR_SHARE ? randomArenaId(hashInts(h, 0xa7e4a)) : null;
+}
+
+/** One of the exit's own targets, by weight. */
+function namedTarget(worldSeed: number, levelId: string, rule: ExitRule, exitKey: string): string {
   const total = rule.targets.reduce((s, t) => s + t.weight, 0);
   let x = (hashInts(worldSeed, hashString(levelId), hashString(rule.kind + ':' + exitKey)) / 4294967296) * total;
   for (const t of rule.targets) {

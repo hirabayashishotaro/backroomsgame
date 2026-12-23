@@ -17,6 +17,21 @@ export interface Box {
   overlay?: boolean;
 }
 
+/**
+ * A free polygon (visual only, no collision): 3 or 4 corners, counter-clockwise
+ * seen from the front. Used where axis-aligned boxes are too blocky (round
+ * walls, arches, parasols).
+ */
+export interface Poly {
+  mat: string;
+  /** Corners x, y, z in order (chunk-local). */
+  p: number[];
+  /** Texture coordinates in metres, u, v per corner. */
+  uv: number[];
+  /** Brightness multiplier (recesses, soffits). Default 1. */
+  shade?: number;
+}
+
 export interface LightPanel {
   x: number;
   y: number;
@@ -100,6 +115,8 @@ export interface ChunkData {
   solids: Box[];
   /** Non-collidable rendered boxes (outlets, wall linings). */
   decor: Box[];
+  /** Free polygons (visual only). */
+  polys?: Poly[];
   lights: LightPanel[];
   /** Smooth heightfield ground (natural terrain), local coordinates. */
   terrain?: TerrainGrid;

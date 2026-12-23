@@ -4,7 +4,7 @@ import { Input } from './core/input';
 import { legacySkin, loadSettings, saveSettings, type Action, type Settings } from './core/settings';
 import { getNative } from './core/storage';
 import { hash01, hashString, Rng } from './core/rng';
-import { entryHash, makeGenContext, parseWorldSeed, resolveExitTarget, resolveLevel } from './levels/registry';
+import { arenaBehind, entryHash, makeGenContext, parseWorldSeed, resolveExitTarget, resolveLevel } from './levels/registry';
 import type { ExitRule, GenContext, LevelDefinition, LightSampler, SpawnPoint } from './levels/levelDefinition';
 import { ChunkManager } from './world/chunkManager';
 import { arraysToGroup, buildChunkMesh, disposeChunkMesh, LevelMaterials } from './world/chunkMesher';
@@ -38,8 +38,9 @@ import { AMMO_MAX, AMMO_PICKUP, WEAPONS, type WeaponId } from './weapons/weaponD
 import { ViewModel } from './weapons/viewmodel';
 import { EntitySystem } from './entities/entitySystem';
 import { CHIMERA_HAND_WEIGHT, Director, entityTableFor, giantAllowed, isHandTable } from './entities/director';
-import { chimeraGenome, chimeraSpecies, type ChimeraGenome } from './entities/chimera';
+import { bossGenome, chimeraGenome, chimeraSpecies, type ChimeraGenome } from './entities/chimera';
 import { ALL_ENTITIES, ENTITIES, type EntityKind } from './entities/entityDefs';
+import { arenaSlots, isBossLevel } from './levels/hand/bossArena';
 import { augmentLoot } from './items/weaponLoot';
 import { isWeapon } from './items/itemDefs';
 import { buildAvatar, handMaterials, holdAngleFor, holdInHand, poseAvatar, type Skin } from './player/avatar';
@@ -180,6 +181,8 @@ export function readLaunchOptions(): LaunchOptions {
 
 /** Chance that a defeated witch drops its staff. */
 const STAFF_DROP_P = 0.3;
+/** Boss arenas: seconds between things being laid out again along the edge. */
+const SUPPLY_EVERY = 25;
 const SLOT_ACTIONS: Action[] = ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7', 'slot8'];
 
 export class Game {
@@ -323,6 +326,7 @@ export class Game {
         this.hud.hurtFlash();
       },
       onSeen: (kind, name, genome) => {
+        if (kind === 'boss') return;
         // The journal remembers it for this level, and the bestiary keeps its model.
         const key = genome ? 'chimera:' + genome.seed : kind;
         const c = { key, kind, name: name ?? ENTITIES[kind].name, genome };
@@ -331,7 +335,9 @@ export class Game {
       },
       onKilled: (kind, at, name, genome) => {
         this.hud.message(t('entity.killed', { name: name ?? ENTITIES[kind].name }), 2);
-        {
+        if (kind === 'boss') this.onBossDown();
+        // (The stand-in bosses are not written into the bestiary; the hand-designed ones will be.)
+        else {
           // Defeated without having been looked at: it still goes into the bestiary.
           const key = genome ? 'chimera:' + genome.seed : kind;
           const c = { key, kind, name: name ?? ENTITIES[kind].name, genome };
@@ -459,6 +465,8 @@ export class Game {
     this.journal.load(null);
     this.mode = 'endless';
     this.escape.reset();
+    this.usedDoors.clear();
+    this.arenaWon = null;
     this.endingTimer = -1;
     this.hud.hideCredits();
     this.playTime = 0;
@@ -567,6 +575,8 @@ export class Game {
     this.slot = slot;
     this.mode = d.mode ?? 'endless';
     this.escape.load(d.escape);
+    for (const k of d.arenas?.doors ?? []) this.usedDoors.add(k);
+    this.arenaWon = d.arenas?.won[0] ?? null;
     this.run = { deaths: d.run?.deaths ?? 0, hurt: d.run?.hurt ?? 0 };
     this.inventory.load(d.inventory);
     this.arsenal.load(d.arsenal);
@@ -576,6 +586,8 @@ export class Game {
     this.playTime = d.playTime;
     this.history.push(...d.history);
     this.journal.load(d.journal, (k) => ENTITIES[k as EntityKind]?.name ?? k);
+    // (Saves once lost their kill counts when a run was continued: the journal still has them.)
+    if (this.mode === 'escape') this.escape.recover(this.journal.data.creatures ?? []);
     // Runs from before the shared bestiary: bring what they met into it.
     this.bestiary.merge(this.journal.data.creatures ?? [], (id) => this.journal.data.levels[id]?.title ?? 'Level ' + id);
     for (const [lid, list] of Object.entries(d.anchors)) this.anchors[lid] = list.map((a) => ({ ...a, back: { ...a.back } }));
@@ -615,6 +627,7 @@ export class Game {
       arsenal: this.arsenal.toJSON(),
       escape: this.mode === 'escape' ? this.escape.toJSON() : undefined,
       run: { ...this.run },
+      arenas: { doors: [...this.usedDoors], won: this.arenaWon ? [this.arenaWon] : [] },
     };
   }
 
@@ -805,17 +818,17 @@ export class Game {
   private dropCount = 0;
 
   /** Stand a door in the world at (x, y, z), its front facing `rotY` (added to the chunk there). */
-  private spawnDoorAt(x: number, y: number, z: number, rotY: number): void {
+  private spawnDoorAt(x: number, y: number, z: number, rotY: number, uid = 'bug-door', quiet = false): void {
     const S = this.level.chunkSize;
     const cx = Math.floor(x / S);
     const cz = Math.floor(z / S);
     const c = this.chunks.column(cx, cz, this.chunks.slabCoord(y)).map((h) => h.handle)[0];
     if (!c) return;
-    const prop: Prop = { uid: 'bug-door', kind: 'plain-door', x: x - c.ox, y, z: z - c.oz, rotY, color: 0x8a8f94 };
+    const prop: Prop = { uid, kind: 'plain-door', x: x - c.ox, y, z: z - c.oz, rotY, color: 0x8a8f94 };
     const mesh = buildPropMesh(prop, c.sampler(x, y + 1.5, z, 0, 1, 0));
     c.group.add(mesh);
     c.props.push({ uid: prop.uid, kind: prop.kind, x, y, z, rotY, key: c.key });
-    this.audio.door();
+    if (!quiet) this.audio.door();
   }
 
   /** Developer mode 3: an escape run already at the Bug stage, in Level 0, armed. */
@@ -978,6 +991,11 @@ export class Game {
     this.drifterClock = 25;
     for (const a of Object.values(this.anchors).flat()) if (a.mesh) disposeObject(a.mesh), (a.mesh = undefined);
     this.level = resolveLevel(id);
+    // A fight always starts over from the beginning: the boss whole, everything back along the edge.
+    if (isBossLevel(id) && this.arenaWon !== id) delete this.deltas.data[id];
+    this.hud.bossBar(null);
+    this.bossT = 2.5;
+    this.supplyT = SUPPLY_EVERY;
     this.ctx = makeGenContext(this.worldSeed, this.level);
     this.crowd?.dispose();
     this.crowd = null;
@@ -1048,6 +1066,7 @@ export class Game {
     this.player.grounded = true;
     this.walkWarned = false;
     for (const a of this.anchors[this.level.id] ?? []) this.showAnchor(a);
+    if (this.arenaWon === id) this.spawnDoorAt(0, 0, 0, Math.atan2(s.x, s.z), 'boss-exit', true);
     const open = this.level.environment === 'open-sky' || this.level.ceilingHeight >= 9;
     this.entityTable = entityTableFor(this.level.id, { dark: this.level.palette.ambient < 0.12, safe: this.level.id === 'frontrooms', open });
     // Big random entities only where the giant can go; they borrow the traits of entities that do not live here.
@@ -1073,7 +1092,7 @@ export class Game {
     const delta = this.deltas.get(this.level.id, key);
     const items = new Map<string, WorldItem>();
     // Rare weapons with fallen survey-team members, and loose ammunition.
-    const corpses = augmentLoot(data, ctx.levelSeed, this.level.id === 'frontrooms');
+    const corpses = augmentLoot(data, ctx.levelSeed, this.level.id === 'frontrooms' || isBossLevel(this.level.id));
     for (const c of corpses) {
       const m = buildCorpse(sampler(c.x + ox, 0.3, c.z + oz, 0, 1, 0));
       m.position.set(c.x - Math.cos(c.rot) * 0.55, c.y, c.z - Math.sin(c.rot) * 0.55);
@@ -1203,6 +1222,7 @@ export class Game {
     floors: (x: number, z: number) => this.floorsNear(x, z),
     terrain: (x: number, z: number) => this.terrainAt(x, z),
     ceilings: (x: number, z: number) => this.ceilingsNear(x, z),
+    round: () => this.level.arena?.radius ?? null,
   };
 
   /**
@@ -1420,6 +1440,25 @@ export class Game {
 
   /** World ray (walls, floors, terrain), marching in short segments so long rays stay cheap. */
   private rayWorld(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number | null {
+    // The round wall of a boss arena (up to its height; above it, shots fly on into the seats).
+    const ring = this.level.arena;
+    if (ring) {
+      const a = dx * dx + dz * dz;
+      const b = ox * dx + oz * dz;
+      const c = ox * ox + oz * oz - ring.radius * ring.radius;
+      if (a > 1e-9 && c < 0) {
+        const hit = (-b + Math.sqrt(b * b - a * c)) / a;
+        if (hit < max && oy + dy * hit < ring.wallH) {
+          const first = this.rayBoxes(ox, oy, oz, dx, dy, dz, hit);
+          return first ?? hit;
+        }
+      }
+    }
+    return this.rayBoxes(ox, oy, oz, dx, dy, dz, max);
+  }
+
+  /** Boxes, floors, ceilings and terrain along a ray. */
+  private rayBoxes(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number | null {
     const seg = 6;
     for (let s0 = 0; s0 < max; s0 += seg) {
       const len = Math.min(seg, max - s0);
@@ -1454,7 +1493,8 @@ export class Game {
   }
 
   private isSafeSpot(x: number, z: number): boolean {
-    if (this.inArena) return false;
+    // (No hiding by the white door while a boss is alive.)
+    if (this.inArena || (isBossLevel(this.level.id) && this.arenaWon !== this.level.id)) return false;
     for (const a of this.anchors[this.level.id] ?? []) if (Math.hypot(a.x - x, a.z - z) < 5) return true;
     return false;
   }
@@ -1657,7 +1697,7 @@ export class Game {
   /** Indoor levels get survey bases (not the special places). */
   private basesHere(): boolean {
     const id = this.level.id;
-    return this.level.environment === 'enclosed' && !isBaseLevel(id) && ![ENDING_LEVEL, LECTURE_LEVEL, ARENA_ID, 'frontrooms', 'void'].includes(id);
+    return this.level.environment === 'enclosed' && !isBaseLevel(id) && !isBossLevel(id) && ![ENDING_LEVEL, LECTURE_LEVEL, ARENA_ID, 'frontrooms', 'void'].includes(id);
   }
 
   /** The bunker around a base door: steel walls, a flat roof, a few bolts. */
@@ -1850,6 +1890,63 @@ export class Game {
     this.director.encounterOver({ rate: DIFFICULTY[this.settings.difficulty].entity, maxActive: 1 });
   }
 
+  // --- Boss arenas ---
+
+  /** Doors that have already led to an arena: they lead somewhere else now (user design: one try per door). */
+  private usedDoors = new Set<string>();
+  /** The arena you are in, once its boss is defeated. */
+  private arenaWon: string | null = null;
+  /** Seconds until the boss appears, and until something is laid out again along the edge. */
+  private bossT = 0;
+  private supplyT = SUPPLY_EVERY;
+
+  /** In an arena whose boss still stands (or is about to appear). */
+  private get bossAlive(): boolean {
+    return isBossLevel(this.level.id) && this.arenaWon !== this.level.id;
+  }
+
+  private updateBoss(dt: number): void {
+    if (!this.bossAlive) return;
+    const boss = this.ents.entities.find((e) => e.kind === 'boss');
+    if (!boss) {
+      this.bossT -= dt;
+      if (this.bossT > 0) return;
+      this.bossT = 2.5;
+      this.ents.spawnAt('boss', 0, 0, 0, bossGenome(hashString(this.level.id)));
+      this.audio.entityVoice('roar', 0, 12);
+      return;
+    }
+    this.hud.bossBar(boss.name, boss.brain.hp / boss.maxHp);
+    // A long fight never leaves you without anything to fight with.
+    this.supplyT -= dt;
+    if (this.supplyT <= 0) {
+      this.supplyT = SUPPLY_EVERY;
+      this.restockArena(2, false);
+    }
+  }
+
+  /** Lay things out again in empty places along the edge (`all`: weapons too). */
+  private restockArena(n: number, all: boolean): void {
+    const lying = [...this.chunks.chunks.values()].flatMap((c) => [...c.handle.items.values()]);
+    const free = arenaSlots(this.level.id).filter((s) => (all || s.kind !== 'weapon') && !lying.some((i) => Math.hypot(i.x - s.x, i.z - s.z) < 0.5));
+    for (let k = 0; k < n && free.length; k++) {
+      const s = free.splice(this.rng.int(0, free.length - 1), 1)[0];
+      this.spawnItemAt(s.id, s.x, s.y, s.z, false);
+    }
+  }
+
+  /** The boss fell: the way on opens in the middle of the ring. */
+  private onBossDown(): void {
+    this.arenaWon = this.level.id;
+    this.hud.bossBar(null);
+    // Not on top of you.
+    const p = this.player;
+    const d = Math.hypot(p.x, p.z);
+    const [x, z] = d < 2 ? [d > 0.01 ? (-p.x / d) * 2 : 2, d > 0.01 ? (-p.z / d) * 2 : 0] : [0, 0];
+    this.spawnDoorAt(x, 0, z, Math.atan2(p.x - x, p.z - z), 'boss-exit');
+    this.hud.showBanner(t('boss.down'), '');
+  }
+
   private updateEntities(dt: number): void {
     const tune = { rate: DIFFICULTY[this.settings.difficulty].entity, maxActive: this.settings.difficulty === 'hard' ? 4 : this.settings.difficulty === 'easy' ? 2 : 3 };
     const safe = this.isSafeSpot(this.player.x, this.player.z) || !!this.transition;
@@ -1865,7 +1962,7 @@ export class Game {
       if (!this.ents.trySpawn(ev.kind, () => this.rng.float(), ev.kind === 'chimera' ? this.pickChimera() : undefined)) this.director.retrySoon();
     }
     // Escape mode: once the conditions are met, the Bug keeps turning up (one at a time).
-    if (this.mode === 'escape' && this.escape.stage === 'bug' && !this.transition && !this.inArena && !isBaseLevel(this.level.id)) {
+    if (this.mode === 'escape' && this.escape.stage === 'bug' && !this.transition && !this.inArena && !isBaseLevel(this.level.id) && !this.bossAlive) {
       const bug = this.ents.entities.find((e) => e.kind === 'bug' && e.brain.hp > 0);
       if (bug) {
         // Stuck somewhere far off (a wall, another floor): it vanishes and turns up again close by.
@@ -1894,6 +1991,7 @@ export class Game {
         }
       }
     }
+    this.updateBoss(dt);
     this.ents.update(dt);
   }
 
@@ -1909,12 +2007,22 @@ export class Game {
   private takeExit(rule: ExitRule, exitKey: string, back: SpawnPoint, color = '#000'): void {
     let levelId = resolveExitTarget(this.worldSeed, this.level.id, rule, exitKey);
     // Escape mode: after the Bug, every way out leads home; from home, a door leads out.
-    if (this.mode === 'escape') levelId = this.escape.overrideTarget(this.level.id, rule.kind) ?? levelId;
+    const forced = this.mode === 'escape' ? this.escape.overrideTarget(this.level.id, rule.kind) : null;
+    const arena = forced ? null : arenaBehind(this.worldSeed, this.level.id, rule, exitKey);
+    const door = this.level.id + '|' + exitKey;
+    if (forced) levelId = forced;
+    else if (arena && !this.usedDoors.has(door)) {
+      // One try: from now on this door leads to its ordinary destination.
+      this.usedDoors.add(door);
+      levelId = arena;
+    }
+    // Out of an arena there is no way back in: the white door ahead leads to where you were before it.
+    const from = isBossLevel(this.level.id) ? this.anchors[this.level.id]?.[0]?.back : { levelId: this.level.id, ...back };
     this.journal.travel(this.level.id, levelId, rule.kind, rule.discovery);
     this.startTransition({
       levelId,
       entry: entryHash(this.level.id, rule.kind + ':' + exitKey),
-      back: { levelId: this.level.id, ...back },
+      back: from && { ...from },
       color,
     });
   }
@@ -1938,7 +2046,14 @@ export class Game {
     // Advance the escape stage before the level is built, so Level 0 is built "home" (glitched doors).
     this.arrivedStage = this.mode === 'escape' && !tr.quiet ? this.escape.arrive(tr.levelId) : null;
     const at = tr.at ?? next.arrival(ctx, tr.entry ?? 0);
+    const left = this.level.id;
     this.enterLevel(tr.levelId, at);
+    // An arena is gone once you leave it.
+    if (isBossLevel(left)) {
+      delete this.anchors[left];
+      delete this.deltas.data[left];
+      this.arenaWon = null;
+    }
     if (!tr.at && next.topology !== 'closed') this.player.yaw = this.pickOpenYaw(at.yaw);
     this.entryPoint = { x: this.player.x, y: this.player.y, z: this.player.z, yaw: this.player.yaw };
     const ending = isEndingLevel(tr.levelId);
@@ -2171,6 +2286,12 @@ export class Game {
     this.ents.clear();
     this.director.reset(this.entityTable.length > 0);
     this.chunks.loadAllSync(s.x, s.z, 1, s.y);
+    if (this.bossAlive) {
+      // The fight starts over, with everything back in its place.
+      this.hud.bossBar(null);
+      this.bossT = 2.5;
+      this.restockArena(Infinity, true);
+    }
     this.hud.hideDeath();
     // ESC on the death screen released the mouse (and the pause menu was skipped then): show it now.
     if (document.pointerLockElement !== this.renderer.domElement && !this.input.padConnected && !this.paused) this.pause();

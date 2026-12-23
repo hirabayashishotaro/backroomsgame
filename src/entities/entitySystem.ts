@@ -274,6 +274,7 @@ const HITBOXES: Record<EntityKind, HitBox[]> = {
     { f: 0, y0: 1.45, y1: 2.05, r: 0.32, d: 0.15, head: true }, // the fan
   ],
   bug: HUMAN(1.8),
+  boss: HUMAN(1.8), // replaced by its genome's boxes
   chimera: HUMAN(1.8), // replaced by each random entity's own boxes
 };
 
@@ -361,6 +362,8 @@ export class EntitySystem {
       const d = d0 + rng() * (d1 - d0);
       const x = p.x + Math.cos(a) * d;
       const z = p.z + Math.sin(a) * d;
+      const round = this.host.world.round?.();
+      if (round && Math.hypot(x, z) > round - 1) continue; // outside a round arena
       const floors = this.host.world.floors(x, z);
       const boxes = this.host.world.boxes(x, z);
       const terr = this.host.world.terrain?.(x, z) ?? null;

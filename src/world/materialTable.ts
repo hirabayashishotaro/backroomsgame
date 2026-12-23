@@ -6,7 +6,7 @@
  */
 import type { Palette } from '../levels/levelDefinition';
 
-export type MatKind = 'lit' | 'lit-transparent' | 'clear' | 'basic' | 'basic-tex' | 'water';
+export type MatKind = 'lit' | 'lit-transparent' | 'cutout' | 'clear' | 'basic' | 'basic-tex' | 'water';
 
 export interface MatDef {
   kind: MatKind;
@@ -51,6 +51,9 @@ const FIXED_METRES: Record<string, number> = {
   terrazzo: 1.5,
   'terrazzo-dark': 1.5,
   'memphis-tile': 1,
+  meadow: 10,
+  bookspines: 2.4,
+  'grass-tuft': 1,
   'sento-tile': 1.2,
   'sento-floor': 0.8,
   'sento-paint': 2,
@@ -86,6 +89,10 @@ const GEN_METRES: Record<string, number> = {
   moss: 2,
   cap: 4,
   pooltile: 1.6,
+  ice: 6,
+  slabs: 3,
+  coffer: 4,
+  parquet: 2.4,
 };
 
 /** Metres covered by one repeat of a procedural texture. */
@@ -171,6 +178,29 @@ export function materialTable(p: Palette): Record<string, MatDef> {
     'lecture-step': lit('gen:carpet:6a3a34:977'),
     'lecture-frame': lit('flat:2a2a2a'),
     'lecture-screen': basic(0xf4f4f0),
+    // Boss arenas ('wall', 'ceiling' and 'floor' are the arena's own stone, trim and ground)
+    meadow: lit('meadow'),
+    'grass-tuft': { kind: 'cutout', tex: 'grass-tuft' },
+    'arena-marble': lit('gen:slabs:e9e6de:981'),
+    'arena-trim': lit('gen:marble:f4f2ec:982'),
+    flagstone: lit('gen:slabs:cdc6b6:983'),
+    ice: lit('gen:ice:a8d4ec:984'),
+    'ice-deep': lit('gen:ice:5a94c0:985'),
+    'ice-crack': lit('flat:f4fcff'),
+    ash: lit('gen:rock:4a4442:986'),
+    ember: basic(0xff6a1e),
+    'book-wall': lit('bookspines'),
+    'arena-coffer': lit('gen:coffer:6a4630:1023'),
+    parquet: lit('gen:parquet:7a4e2c:987'),
+    'red-carpet': lit('gen:carpet:7a1f28:988'),
+    canvas: lit('flat:f6f2e8'),
+    rattan: lit('gen:wood:b08850:989'),
+    'black-iron': lit('flat:26282c'),
+    'falling-water': clear(0xd4f0fa, 0.5),
+    'arena-seat': lit('gen:panel:24406a:990'),
+    'led-white': basic(0xf4fbff),
+    'led-red': basic(0xff3a4a),
+    'led-blue': basic(0x3a9aff),
     // Survey base
     hazard: lit('gen:stripes:d8b020:965'),
     cot: lit('flat:5a6a4a'),

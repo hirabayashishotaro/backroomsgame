@@ -1,6 +1,6 @@
 /** Shared helpers for the shaped worlds (pure). */
 import { hash01 } from '../../core/rng';
-import type { Box, CeilingRect, ChunkData, ItemSpawn, LightPanel, Prop, Zone } from '../../world/chunkData';
+import type { Box, CeilingRect, ChunkData, ItemSpawn, LightPanel, Poly, Prop, Zone } from '../../world/chunkData';
 import type { GenContext, LightSampler } from '../levelDefinition';
 
 export interface Light {
@@ -20,10 +20,11 @@ export interface Out {
   ceilings: CeilingRect[];
   panels: LightPanel[];
   lights: Light[];
+  polys: Poly[];
 }
 
 export function emptyOut(): Out {
-  return { solids: [], decor: [], items: [], props: [], zones: [], floors: [], ceilings: [], panels: [], lights: [] };
+  return { solids: [], decor: [], items: [], props: [], zones: [], floors: [], ceilings: [], panels: [], lights: [], polys: [] };
 }
 
 export function box(list: Box[], x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, mat: string): Box {
@@ -41,6 +42,7 @@ export function toChunk(ctx: GenContext, cx: number, cz: number, cy: number, S: 
     size: S,
     solids: o.solids,
     decor: o.decor,
+    polys: o.polys.length ? o.polys : undefined,
     lights: o.panels,
     floors: o.floors,
     ceilings: o.ceilings,

@@ -56,6 +56,15 @@ export interface SaveData {
   escape?: EscapeData;
   /** Deaths and times hurt by an entity this run (clear rewards). */
   run?: { deaths: number; hurt: number };
+  /** Boss arenas: the doors already used up, and the arenas won. */
+  arenas?: ArenaData;
+}
+
+export interface ArenaData {
+  /** `level|exit key` of every door that has already led to a boss arena (it leads elsewhere now). */
+  doors: string[];
+  /** Arenas whose boss was defeated. */
+  won: string[];
 }
 
 export interface SlotInfo {
@@ -71,6 +80,27 @@ const isPoint = (p: unknown): p is SavedPoint => !!p && typeof p === 'object' &&
 function pitchOf(p: unknown): number {
   const v = (p as { pitch?: unknown }).pitch;
   return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+}
+
+const STAGES = ['collect', 'bug', 'return', 'home', 'ending'];
+
+function escapeOf(v: unknown): EscapeData | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const e = v as { stage?: unknown; kills?: unknown };
+  if (typeof e.stage !== 'string' || !STAGES.includes(e.stage)) return undefined;
+  const kills = Object.entries(e.kills && typeof e.kills === 'object' ? e.kills : {}).filter(([, n]) => isNum(n));
+  return { stage: e.stage as EscapeData['stage'], kills: Object.fromEntries(kills) as EscapeData['kills'] };
+}
+
+function runOf(v: unknown): SaveData['run'] {
+  const r = v as { deaths?: unknown; hurt?: unknown } | undefined;
+  return r && isNum(r.deaths) && isNum(r.hurt) ? { deaths: r.deaths as number, hurt: r.hurt as number } : undefined;
+}
+
+function arenasOf(v: unknown): ArenaData | undefined {
+  const a = v as { doors?: unknown; won?: unknown } | undefined;
+  const strs = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []);
+  return a && typeof a === 'object' ? { doors: strs(a.doors), won: strs(a.won) } : undefined;
 }
 
 /** Validate parsed JSON. Returns null for anything that is not a usable save. */
@@ -101,6 +131,9 @@ export function validateSave(raw: unknown): SaveData | null {
     journal: r.journal && typeof r.journal === 'object' ? (r.journal as JournalData) : undefined,
     mode: r.mode === 'escape' ? 'escape' : 'endless',
     arsenal: r.arsenal && typeof r.arsenal === 'object' ? (r.arsenal as ArsenalData) : undefined,
+    escape: escapeOf(r.escape),
+    run: runOf(r.run),
+    arenas: arenasOf(r.arenas),
   };
 }
 

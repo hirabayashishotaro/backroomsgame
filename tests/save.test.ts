@@ -28,6 +28,17 @@ describe('save slots', () => {
     expect(r.deltas['0']['0,0'].taken).toEqual(['1,2']);
     expect(r.inventory.slots[0]).toBe('almond_water');
   });
+  it('keeps the escape progress, the run record and the arena doors', () => {
+    const escape = { stage: 'collect' as const, kills: { hound: 12, chimera: 2, boss: 1 } };
+    const run = { deaths: 1, hurt: 34 };
+    const arenas = { doors: ['1|0,0:d1'], won: ['boss:crater:4'] };
+    writeSlot(2, sample({ escape, run, arenas } as Partial<SaveData>));
+    const r = readSlot(2)!;
+    expect(r.escape!.kills).toEqual(escape.kills);
+    expect(r.escape!.stage).toBe('collect');
+    expect(r.run).toEqual(run);
+    expect(r.arenas).toEqual(arenas);
+  });
   it('rejects broken or old-version data', () => {
     expect(validateSave(null)).toBeNull();
     expect(validateSave({ ...sample(), version: 0 })).toBeNull();

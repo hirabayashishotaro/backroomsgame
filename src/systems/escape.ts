@@ -1,8 +1,9 @@
 /**
  * Escape mode (the run with an ending; user design, replaces the fixed route):
  *  1. Collect: see 50 levels and defeat 30 entities including at least one
- *     of every kind and at least one random entity (user design; the Void
- *     is no longer required).
+ *     of every kind and at least one random entity, and defeat at least one
+ *     boss (user design; the Void is no longer required). Bosses are not one
+ *     of the kinds.
  *  2. Bug: a glitched, harmless figure ("バグ") starts appearing. Defeat one.
  *  3. Return: whatever way you leave the level, you come back to Level 0.
  *  4. Home: Level 0's doors are glitched and the sounds of the real world leak
@@ -14,7 +15,7 @@ import { ALL_ENTITIES, type EntityKind } from '../entities/entityDefs';
 
 export type EscapeStage = 'collect' | 'bug' | 'return' | 'home' | 'ending';
 
-export const ESCAPE_GOALS = { levels: 50, kills: 30, randomKills: 1 };
+export const ESCAPE_GOALS = { levels: 50, kills: 30, randomKills: 1, bossKills: 1 };
 /** The ending level. */
 export const ENDING_LEVEL = 'shibuya';
 /** The second ending (after the first clear, half the time): the lecture hall. */
@@ -32,6 +33,8 @@ export interface EscapeStatus {
   levels: number;
   /** Random entities defeated. */
   randomKills: number;
+  /** Bosses defeated. */
+  bossKills: number;
   kills: number;
   kinds: number;
   kindsTotal: number;
@@ -53,6 +56,16 @@ export class EscapeProgress {
     this.data = d ? { stage: d.stage, kills: { ...d.kills } } : { stage: 'collect', kills: {} };
   }
 
+  /**
+   * Kills the journal remembers but the progress does not (saves made while
+   * loading a run forgot its kills): take the higher count of each kind.
+   */
+  recover(creatures: Iterable<{ kind: string; defeated: number }>): void {
+    const sum: Partial<Record<EntityKind, number>> = {};
+    for (const c of creatures) if (c.kind !== 'bug') sum[c.kind as EntityKind] = (sum[c.kind as EntityKind] ?? 0) + c.defeated;
+    for (const [k, n] of Object.entries(sum) as Array<[EntityKind, number]>) this.data.kills[k] = Math.max(this.data.kills[k] ?? 0, n);
+  }
+
   toJSON(): EscapeData {
     return { stage: this.data.stage, kills: { ...this.data.kills } };
   }
@@ -64,12 +77,13 @@ export class EscapeProgress {
       if (NOT_COUNTED.has(id)) continue;
       levels++;
     }
-    // Random entities count toward the number of kills (not toward the kinds).
-    const kills = ALL_ENTITIES.reduce((s, k) => s + (this.data.kills[k] ?? 0), 0) + (this.data.kills.chimera ?? 0);
+    // Random entities and bosses count toward the number of kills (not toward the kinds).
+    const bossKills = this.data.kills.boss ?? 0;
+    const kills = ALL_ENTITIES.reduce((s, k) => s + (this.data.kills[k] ?? 0), 0) + (this.data.kills.chimera ?? 0) + bossKills;
     const kinds = ALL_ENTITIES.filter((k) => (this.data.kills[k] ?? 0) > 0).length;
     const randomKills = this.data.kills.chimera ?? 0;
-    const done = levels >= ESCAPE_GOALS.levels && kills >= ESCAPE_GOALS.kills && kinds === ALL_ENTITIES.length && randomKills >= ESCAPE_GOALS.randomKills;
-    return { levels, randomKills, kills, kinds, kindsTotal: ALL_ENTITIES.length, done };
+    const done = levels >= ESCAPE_GOALS.levels && kills >= ESCAPE_GOALS.kills && kinds === ALL_ENTITIES.length && randomKills >= ESCAPE_GOALS.randomKills && bossKills >= ESCAPE_GOALS.bossKills;
+    return { levels, randomKills, bossKills, kills, kinds, kindsTotal: ALL_ENTITIES.length, done };
   }
 
   /** An entity died. Returns the new stage if this changed it. */

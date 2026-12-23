@@ -13,6 +13,7 @@ import type { AudioSystem, EntityVoiceKind } from '../systems/audio';
 import { BOOST, HASTE, MAX_HIT, REST, bossDef, inZone, phaseOf, pickMove, type BossDef, type BossId, type Situation, type ZoneShape } from './bossDefs';
 import { dive } from './bossGunnerMoves';
 import { buildSaucer } from './bossGunner';
+import { enterSage } from './bossSageMoves';
 import { applyPose, buildBossMesh, posesOf, type Pose } from './bossModels';
 import { movesOf } from './bossMoves';
 
@@ -98,6 +99,8 @@ export interface Boss {
   dodge: number;
   dodgePose: string;
   hopT: number;
+  /** Seconds left of a body of gold: hardly anything hurts it. */
+  guard: number;
   /** How it moved since the last frame, in its own frame (right, forward; m/s). */
   dir: [number, number];
   ox: number;
@@ -221,6 +224,35 @@ interface Fade {
   life: number;
 }
 
+/** A closing ring of fire: burns whoever stands in the flames (they can be jumped). */
+interface Ring {
+  x: number;
+  z: number;
+  r: number;
+  /** Closes this fast (m/s) once it burns. */
+  speed: number;
+  warn: number;
+  dmg: number;
+  color: number;
+  t: number;
+  mesh: THREE.Group;
+}
+
+/** A double of the boss, made of hair: scripts pose and turn it like the boss itself. */
+export interface Double {
+  id: BossId;
+  mesh: THREE.Group;
+  x: number;
+  z: number;
+  yaw: number;
+  /** The pose it goes to, and how fast. */
+  want: string;
+  rate: number;
+  pose: Pose;
+  t: number;
+  life: number;
+}
+
 interface Spot {
   x: number;
   z: number;
@@ -268,6 +300,8 @@ export class BossSystem {
   readonly beams: Beam[] = [];
   readonly spots: Spot[] = [];
   readonly fades: Fade[] = [];
+  readonly rings: Ring[] = [];
+  readonly doubles: Double[] = [];
   /** Pull toward a point: seconds left, strength (m/s). */
   private pulls: Array<{ boss: Boss | null; x: number; z: number; t: number; v: number }> = [];
   protected mercy = 0;
@@ -305,13 +339,13 @@ export class BossSystem {
     const mesh = buildBossMesh(id);
     this.host.fx.add(mesh);
     const p = this.host.player;
-    const b: Boss = { id, def, mesh, x, y: 0, z, yaw: Math.atan2(-(p.x - x), -(p.z - z)), t: 0, phase: 0, script: null, wait: 0, rest: 1.6, recent: [], move: null, poseName: 'roar', pose: {}, poseRate: 5, walk: 0, speed: 0, glide: null, track: true, side: 1, sideT: 3, still: 0, far: 0, px: p.x, pz: p.z, alpha: 0, ghost: 1, flash: 0, dying: -1, boost: 0, wits: DODGE.max, dodge: 0, dodgePose: 'duck', hopT: 1.5, dir: [0, 0], ox: x, oz: z, saucer: null, riding: false };
+    const b: Boss = { id, def, mesh, x, y: 0, z, yaw: Math.atan2(-(p.x - x), -(p.z - z)), t: 0, phase: 0, script: null, wait: 0, rest: 1.6, recent: [], move: null, poseName: 'roar', pose: {}, poseRate: 5, walk: 0, speed: 0, glide: null, track: true, side: 1, sideT: 3, still: 0, far: 0, px: p.x, pz: p.z, alpha: 0, ghost: 1, flash: 0, dying: -1, boost: 0, wits: def.dodges ?? DODGE.max, dodge: 0, dodgePose: 'duck', hopT: 1.5, guard: 0, dir: [0, 0], ox: x, oz: z, saucer: null, riding: false };
     if (id === 'gunner') {
       const saucer = buildSaucer();
       mesh.add(saucer);
       b.saucer = { mesh: saucer, x, y: 16, z, tx: x, ty: 7, tz: z, v: 9, rim: 1 };
       this.begin(b, 'enter', enter(this, b));
-    }
+    } else if (id === 'sage') this.begin(b, 'enter', enterSage(this, b));
     return b;
   }
 
@@ -322,7 +356,9 @@ export class BossSystem {
     for (const b of this.beams) disposeTree(b.mesh);
     for (const s of this.spots) disposeTree(s.mesh);
     for (const f of this.fades) disposeTree(f.mesh);
-    this.fades.length = 0;
+    for (const r of this.rings) disposeTree(r.mesh);
+    for (const d of this.doubles) disposeTree(d.mesh);
+    this.fades.length = this.rings.length = this.doubles.length = 0;
     this.zones.length = this.waves.length = this.shots.length = this.beams.length = this.spots.length = this.pulls.length = 0;
     this.mercy = 0;
     this.power = 1;
@@ -348,7 +384,10 @@ export class BossSystem {
     } else b.still += dt;
     b.far = dist > 16 ? b.far + dt : Math.max(0, b.far - dt * 2);
     b.speed = 0;
-    if (!stopped) b.boost = Math.max(0, b.boost - dt);
+    if (!stopped) {
+      b.boost = Math.max(0, b.boost - dt);
+      b.guard = Math.max(0, b.guard - dt);
+    }
     this.power = b.boost > 0 ? BOOST.power : 1;
     this.haste = hasteOf(b);
     if (b.boost > 0 && Math.random() < dt * 9) this.host.spark(b.x + (Math.random() - 0.5) * 3, b.y + 1 + Math.random() * 5, b.z + (Math.random() - 0.5) * 3, 0xffd34a, 2.5, 0.5);
@@ -503,7 +542,7 @@ export class BossSystem {
 
   private footwork(b: Boss, dt: number): void {
     b.dodge -= dt;
-    b.wits = Math.min(DODGE.max, b.wits + (dt / DODGE.regain) * HASTE[b.phase]);
+    b.wits = Math.min(b.def.dodges ?? DODGE.max, b.wits + (dt / DODGE.regain) * HASTE[b.phase]);
   }
 
   private flySaucer(b: Boss, dt: number): void {
@@ -525,7 +564,7 @@ export class BossSystem {
     b.x -= Math.sin(yaw) * v * dt;
     b.z -= Math.cos(yaw) * v * dt;
     b.speed = Math.max(b.speed, v);
-    b.walk += v * dt * (b.def.agile ? 2.3 : b.id === 'clown' ? 1.5 : 1.15);
+    b.walk += v * dt * (b.id === 'sage' ? 1.05 : b.def.agile ? 2.3 : b.id === 'clown' ? 1.5 : 1.15);
   }
 
   protected turn(b: Boss, to: number, rate: number, dt: number): void {
@@ -575,6 +614,7 @@ export class BossSystem {
       b.glide = null;
       b.riding = false;
       b.dodge = -1;
+      b.guard = 0;
       if (b.saucer) Object.assign(b.saucer, { ty: 40, v: 14 });
       this.clear();
       this.pose(b, 'roar', 2.5);
@@ -760,6 +800,61 @@ export class BossSystem {
     this.beams.push({ ...o, t: 0, boss: b, mesh });
   }
 
+  /** A ring of fire of radius `r` that closes on its middle. */
+  ring(o: { x: number; z: number; r: number; speed: number; warn: number; dmg: number; color: number }): void {
+    const g = new THREE.Group();
+    // Tongues of flame along a circle of radius 1: two rows, one inside the other.
+    for (const [n, h, q, a, b] of [[84, 1.25, 1, 0xff3a10, 0xffb030], [60, 0.75, 0.985, 0xff8a20, 0xfff0a0]]) {
+      const pos: number[] = [];
+      const col: number[] = [];
+      const [top, low] = [new THREE.Color(a), new THREE.Color(b)];
+      for (let i = 0; i < n; i++) {
+        const at = (u: number, y: number, c: THREE.Color) => {
+          const w = ((i + u) / n) * Math.PI * 2;
+          pos.push(Math.cos(w) * q, y, Math.sin(w) * q);
+          col.push(c.r, c.g, c.b);
+        };
+        at(-0.25, 0, low);
+        at(1.25, 0, low);
+        at(0.5 + (Math.random() - 0.5) * 0.9, h * (0.55 + Math.random() * 0.6), top);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.add(new THREE.Mesh(geo, basic(0xffffff, 0.8, { vertexColors: true })));
+    }
+    g.add(new THREE.Mesh(new THREE.RingGeometry(0.94, 1.03, 72).rotateX(-Math.PI / 2), basic(o.color, 0.6)));
+    this.host.fx.add(g);
+    this.rings.push({ ...o, warn: o.warn / this.haste, t: 0, mesh: g });
+  }
+
+  /** A double of `b`, tinted; it stands there until its time is up. */
+  double(b: Boss, x: number, z: number, life: number, color: number): Double {
+    const u = b.mesh.userData;
+    b.mesh.userData = {};
+    const mesh = b.mesh.clone(true);
+    b.mesh.userData = u;
+    const joints: Record<string, THREE.Object3D> = {};
+    mesh.traverse((o) => {
+      if (o.name) joints[o.name] = o;
+      const q = o as THREE.Mesh;
+      if (!q.isMesh) return;
+      const old = q.material as THREE.MeshBasicMaterial;
+      q.geometry = q.geometry.clone();
+      q.material = old.clone();
+      const k = old.userData.base === undefined ? old.opacity : (old.userData.base as number);
+      // (Its fading is worked out from this.)
+      (q.material as THREE.MeshBasicMaterial).userData = { base: k * 0.62 * (b.tempo ? 0.7 : 1) };
+      if (old.vertexColors) (q.material as THREE.MeshBasicMaterial).color.set(color).multiplyScalar(1.7);
+    });
+    mesh.userData = { joints };
+    mesh.visible = true;
+    this.host.fx.add(mesh);
+    const d: Double = { id: b.id, mesh, x, z, yaw: b.yaw, want: 'rest', rate: 12, pose: {}, t: 0, life };
+    this.doubles.push(d);
+    return d;
+  }
+
   spot(x: number, z: number, r: number, speed: number, life: number): void {
     const g = new THREE.Group();
     g.add(new THREE.Mesh(new THREE.CircleGeometry(r, 40).rotateX(-Math.PI / 2), basic(0xfff2a8, 0.4)));
@@ -806,6 +901,8 @@ export class BossSystem {
     this.updateShots(dt);
     this.updateBeams(dt);
     this.updateSpots(dt);
+    this.updateRings(dt);
+    this.updateDoubles(dt);
     for (let i = this.fades.length - 1; i >= 0; i--) {
       const f = this.fades[i];
       f.t += dt;
@@ -1033,6 +1130,54 @@ export class BossSystem {
       if (m.t > m.warn + m.dur || b.dying >= 0) {
         disposeTree(m.mesh);
         this.beams.splice(i, 1);
+      }
+    }
+  }
+
+  private updateRings(dt: number): void {
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      r.t += dt;
+      const lit = Math.min(1, r.t / r.warn);
+      if (lit >= 1) r.r -= r.speed * dt;
+      const [rx, rz] = this.host.toRender(r.x, r.z);
+      r.mesh.position.set(rx, Y - 0.02, rz);
+      const q = Math.max(0.05, r.r);
+      r.mesh.children.forEach((m, k) => {
+        // (Low and dim while it only warns.)
+        m.scale.set(q, k > 1 ? 1 : (0.12 + 0.88 * (lit >= 1 ? 1 : lit * lit * 0.35)) * (1 + 0.16 * Math.sin(r.t * (17 + k * 6) + k * 2)), q);
+        m.rotation.y = r.t * (k ? -0.5 : 0.35);
+      });
+      if (lit >= 1) {
+        for (const m of this.targets()) if (Math.abs(Math.hypot(m.x - r.x, m.z - r.z) - r.r) < 0.4 + m.r && (m.grounded || m.y < 0.5)) this.strike(m, r.dmg, r.x - m.x, r.z - m.z, 3, 2);
+        if (Math.random() < dt * 14) {
+          const a = Math.random() * Math.PI * 2;
+          this.host.spark(r.x + Math.cos(a) * r.r, 0.8 + Math.random(), r.z + Math.sin(a) * r.r, r.color, 3, 0.5);
+        }
+      }
+      if (r.r < 0.3) {
+        this.host.spark(r.x, 0.8, r.z, r.color, 16, 0.4);
+        disposeTree(r.mesh);
+        this.rings.splice(i, 1);
+      }
+    }
+  }
+
+  private updateDoubles(dt: number): void {
+    for (let i = this.doubles.length - 1; i >= 0; i--) {
+      const d = this.doubles[i];
+      d.t += dt;
+      const want = posesOf(d.id)[d.want] ?? {};
+      const k = 1 - Math.exp(-dt * d.rate * this.haste);
+      for (const n of new Set([...Object.keys(want), ...Object.keys(d.pose)])) d.pose[n] = (d.pose[n] ?? 0) + ((want[n] ?? 0) - (d.pose[n] ?? 0)) * k;
+      applyPose(d.mesh, d.id, d.pose, d.t + i * 1.3, 0, 0);
+      const [rx, rz] = this.host.toRender(d.x, d.z);
+      d.mesh.position.set(rx, 0, rz);
+      d.mesh.rotation.y = d.yaw;
+      fadeTree(d.mesh, Math.min(1, d.t * 5, Math.max(0, (d.life - d.t) * 5)));
+      if (d.t >= d.life) {
+        disposeTree(d.mesh);
+        this.doubles.splice(i, 1);
       }
     }
   }

@@ -7,11 +7,11 @@ import { hashString } from '../core/rng';
 import { bossGenome } from './bossGenome';
 
 /** The bosses made by hand. */
-export type NamedBoss = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer' | 'gunner';
+export type NamedBoss = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer' | 'gunner' | 'sage';
 /** ... and the ones put together from a number (bossGenome.ts). */
 export type RandomBoss = `rnd${number}`;
 export type BossId = NamedBoss | RandomBoss;
-export const BOSS_IDS: NamedBoss[] = ['saint', 'drifter', 'clown', 'piper', 'surfer', 'gunner'];
+export const BOSS_IDS: NamedBoss[] = ['saint', 'drifter', 'clown', 'piper', 'surfer', 'gunner', 'sage'];
 export const isRandomBoss = (id: string): id is RandomBoss => /^rnd\d+$/.test(id);
 
 /** What the boss can tell about the fight right now. */
@@ -69,6 +69,8 @@ export interface BossDef {
   length?: [number, number];
   /** Quick on its feet: runs, side-steps, and dodges what you shoot at it (bossSystem.ts, `evade`). */
   agile?: boolean;
+  /** Dodges it has in hand, if not the usual number. */
+  dodges?: number;
   hitboxes: BossHitBox[];
   moves: MoveDef[];
 }
@@ -247,6 +249,35 @@ export const BOSSES: Record<NamedBoss, BossDef> = {
       { id: 'dive', name: '天からの急降下', fit: (s) => 1.0 + (s.still > 3 ? 0.8 : 0) + (s.far > 5 ? 0.6 : 0) },
       { id: 'saucer', name: '円盤からの爆撃', fit: (s) => (s.hp <= PHASES[0] ? 1.4 : 0) },
       { id: 'strafe', name: '円盤の掃射', fit: (s) => (s.hp <= PHASES[1] ? 1.9 : 0) },
+    ],
+  },
+  sage: {
+    id: 'sage',
+    name: '雲踏みの猿王',
+    hint: '塔のように伸ばした棒の上から、闘技場を見わたしている猿の王。頭には金の輪と二本の長い羽根。手にした棒は、どこまでも伸びる。床すれすれの大薙ぎと炎の輪は、跳んで越えること。棒が赤く光ったら、横へ。体が金色のあいだは、撃ってもほとんど通らない。',
+    hp: 10800,
+    scale: 2.35,
+    walk: 4.2,
+    keep: 8.5,
+    margin: 2,
+    body: 1.6,
+    agile: true,
+    dodges: 1,
+    hitboxes: [
+      { f: 0, y0: 0, y1: 1.5, r: 0.34, d: 0.32, head: false },
+      { f: 0, y0: 1.5, y1: 1.95, r: 0.2, d: 0.2, head: true },
+    ],
+    moves: [
+      { id: 'chain', name: '棒の連ね打ち', fit: (s) => 2.4 * band(s.dist, 0, 8, 3) + (s.behind && s.dist < 10 ? 0.5 : 0) },
+      { id: 'slam', name: '宙返り打ち', fit: (s) => 1.2 * band(s.dist, 5, 22) + (s.still > 3 ? 0.8 : 0) },
+      { id: 'thrust', name: '伸びる突き', fit: (s) => 1.3 * band(s.dist, 9, 60) + (s.far > 5 ? 0.8 : 0) },
+      { id: 'sweep', name: '大薙ぎ', fit: (s) => 1.0 * band(s.dist, 4, 22) },
+      { id: 'flash', name: '赤い一閃', fit: (s) => 1.2 * band(s.dist, 7, 30) },
+      { id: 'pillar', name: '天の柱', fit: (s) => 0.9 * band(s.dist, 4, 40) + (s.still > 3 ? 0.8 : 0) },
+      { id: 'ring', name: '炎の輪', fit: (s) => 1.0 * band(s.dist, 5, 40) },
+      { id: 'cloud', name: '雲渡り', fit: (s) => 1.0 + (s.far > 5 ? 1.2 : 0) + (s.behind ? 0.5 : 0) },
+      { id: 'doubles', name: '身の毛の分身', fit: (s) => (s.hp <= PHASES[0] ? 1.5 : 0) },
+      { id: 'golden', name: '黄金の身', fit: (s) => (s.hp <= PHASES[1] && !s.boosted ? 1.9 : 0) },
     ],
   },
 };

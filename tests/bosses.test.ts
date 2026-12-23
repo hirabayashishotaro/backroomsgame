@@ -5,6 +5,7 @@ import { bossGenome, TECHS } from '../src/entities/bossGenome';
 import { MOVES, movesOf } from '../src/entities/bossMoves';
 import { applyPose, buildBossMesh, posesOf } from '../src/entities/bossModels';
 import { BossSystem, type Boss, type BossHost } from '../src/entities/bossSystem';
+import { hurt, type BrainState } from '../src/entities/brain';
 import { ENTITIES } from '../src/entities/entityDefs';
 import { PlayerController } from '../src/player/controller';
 import { Rng } from '../src/core/rng';
@@ -28,7 +29,7 @@ function setup(id: BossId, o: { px?: number; pz?: number; wall?: number | null }
   boss.alpha = 1;
   return { sys, boss, player, fx, hits };
 }
-const busy = (s: BossSystem) => s.zones.length + s.waves.length + s.shots.length + s.beams.length + s.spots.length;
+const busy = (s: BossSystem) => s.zones.length + s.waves.length + s.shots.length + s.beams.length + s.spots.length + s.rings.length + s.doubles.length;
 const step = (s: BossSystem, b: Boss, hp = 1, dt = 1 / 30) => {
   const alive = s.update(b, hp, dt);
   s.updateHazards(dt);
@@ -67,9 +68,9 @@ describe('the bosses', () => {
       const near = count({ ...calm, dist: 3 });
       const far = count({ ...calm, dist: 25, far: 8 });
       const low = count({ ...calm, hp: 0.2 });
-      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback', gunner: 'flank' }[id];
+      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback', gunner: 'flank', sage: 'chain' }[id];
       expect(near[melee]).toBeGreaterThan((far[melee] ?? 0) + 100);
-      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs', gunner: 'strafe' }[id];
+      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs', gunner: 'strafe', sage: 'golden' }[id];
       expect(low[late]).toBeGreaterThan(40);
       expect(count(calm)[late] ?? 0).toBe(0);
       expect(new Set([near, far, low].flatMap(Object.keys)).size).toBe(d.moves.length);
@@ -288,6 +289,57 @@ describe('the bosses', () => {
     const d = Math.hypot(boss.x, boss.z - 14);
     sys.playerFires([0, 1.6, 14], [boss.x / d, -0.6 / d, (boss.z - 14) / d], boss);
     expect(boss.dodge).toBeLessThan(0);
+  });
+
+  it('the monkey king waits on his staff, leaps down, and is smaller than the giants', () => {
+    const { sys, boss } = setup('sage', { pz: 16 });
+    for (let t = 0; t < 0.3; t += 1 / 30) step(sys, boss);
+    expect(boss.y).toBeGreaterThan(7);
+    for (let t = 0; t < 8 && boss.move === 'enter'; t += 1 / 30) step(sys, boss);
+    expect(boss.move).toBeNull();
+    expect(boss.y).toBe(0);
+    const tall = (id: BossId) => Math.max(...bossDef(id).hitboxes.map((h) => h.y1)) * bossDef(id).scale;
+    expect(tall('sage')).toBeGreaterThan(tall('gunner') * 2);
+    expect(tall('sage')).toBeLessThan(tall('saint') * 0.75);
+  });
+
+  it('the ring of fire burns only where it burns, and can be jumped', () => {
+    for (const jump of [false, true]) {
+      const { sys, player, hits } = setup('sage', { px: 0, pz: 4 });
+      sys.ring({ x: 0, z: 0, r: 9, speed: 2, warn: 0.5, dmg: 18, color: 0xff4a1a });
+      for (let t = 0; t < 8; t += 1 / 30) {
+        const near = Math.abs((sys.rings[0]?.r ?? 0) - 4) < 0.9;
+        player.y = jump && near ? 1 : 0;
+        player.grounded = !(jump && near);
+        sys.updateHazards(1 / 30);
+        player.x = 0;
+        player.z = 4;
+        if (t < 1.8) expect(hits).toEqual([]);
+      }
+      expect(hits.length > 0).toBe(!jump);
+      expect(sys.rings.length).toBe(0);
+    }
+  });
+
+  it('his long sweep can be jumped; a body of gold is hardly hurt, for a while', () => {
+    const { sys, boss, player, hits } = setup('sage', { pz: 10 });
+    sys.begin(boss, 'sweep', MOVES.sage.sweep(sys, boss));
+    for (let t = 0; t < 7; t += 1 / 30) {
+      player.y = 1;
+      player.grounded = false;
+      step(sys, boss);
+    }
+    expect(hits).toEqual([]);
+    boss.phase = 2;
+    sys.begin(boss, 'golden', MOVES.sage.golden(sys, boss));
+    let gold = 0;
+    for (let t = 0; t < 7; t += 1 / 30) {
+      step(sys, boss, 0.2);
+      if (boss.guard > 0) gold += 1 / 30;
+    }
+    expect(gold).toBeGreaterThan(2);
+    expect(gold).toBeLessThan(3.6);
+    expect(hurt({ hp: 100, guard: 0.15, kind: 'boss' } as BrainState, 100)).toBe(false);
   });
 
   it('big bubbles can be shot down', () => {

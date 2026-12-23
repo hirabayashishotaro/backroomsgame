@@ -116,7 +116,7 @@ export class RelicCast<F extends object> extends BossSystem {
     const def = bossDef(boss);
     group.add(mesh);
     const [x, z] = [sx * far, sz * far];
-    this.echo = { id: boss, def: { ...def, margin: 1.5, agile: false }, mesh, x, y: 0, z, yaw, t: 0, phase: 1, script: null, wait: 0, rest: 0, recent: [], move: null, poseName: 'rest', pose: {}, poseRate: 9, walk: 0, speed: 0, glide: null, track: true, side: 1, sideT: 9, still: 0, far: 0, px: 0, pz: 0, alpha: 0.05, ghost: 1, flash: 0, dying: -1, boost: 0, wits: 0, dodge: 0, dodgePose: 'duck', hopT: 9, dir: [0, 0], ox: x, oz: z, saucer: null, riding: false, tempo: ECHO.tempo };
+    this.echo = { id: boss, def: { ...def, margin: 1.5, agile: false }, mesh, x, y: 0, z, yaw, t: 0, phase: 1, script: null, wait: 0, rest: 0, recent: [], move: null, poseName: 'rest', pose: {}, poseRate: 9, walk: 0, speed: 0, glide: null, track: true, side: 1, sideT: 9, still: 0, far: 0, px: 0, pz: 0, alpha: 0.05, ghost: 1, flash: 0, dying: -1, boost: 0, wits: 0, dodge: 0, dodgePose: 'duck', hopT: 9, guard: 0, dir: [0, 0], ox: x, oz: z, saucer: null, riding: false, tempo: ECHO.tempo };
     // (Its colours let the light through, so it never hides what you fight.)
     this.look();
     if (target) this.prime = this.marks.get(target) ?? null;
@@ -263,7 +263,7 @@ export class RelicCast<F extends object> extends BossSystem {
     this.render(b, dt);
     b.ghost = ghost;
     this.updateHazards(dt);
-    const left = this.zones.length + this.waves.length + this.shots.length + this.beams.length + this.spots.length + this.fades.length;
+    const left = this.zones.length + this.waves.length + this.shots.length + this.beams.length + this.spots.length + this.fades.length + this.rings.length + this.doubles.length;
     return b.script !== null || this.ending < 0.4 || (left > 0 && this.life < 20);
   }
 

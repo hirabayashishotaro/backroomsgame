@@ -175,6 +175,8 @@ interface Bomb {
   snd?: ChimeraSound;
 }
 
+/** Share of the damage that gets through a boss's body of gold. */
+const GUARD = 0.15;
 const BOMB_GRAVITY = 14;
 
 /** Which sounds are a warning cue, an attack, an impact (random entities swap them for their own). */
@@ -478,6 +480,7 @@ export class EntitySystem {
     e.body.yaw = b.yaw;
     e.body.kx = e.body.kz = 0; // blasts do not move it
     e.brain.alpha = b.alpha;
+    e.brain.guard = b.guard > 0 ? GUARD : 1;
     if (!e.seen && b.alpha > 0.6) {
       e.seen = true;
       this.host.onSeen('boss', e.name, undefined, b.id);
@@ -826,6 +829,8 @@ export class EntitySystem {
   }
 
   damage(e: Entity, def: WeaponDef, dmg: number, head: boolean, at: [number, number, number]): void {
+    // (Off a body of gold it glances.)
+    if (e.boss && e.boss.guard > 0) this.spark(at[0], at[1], at[2], 0xffe08a, 5);
     const total = dmg * (head ? def.headMultiplier : 1);
     const dead = hurt(e.brain, total);
     e.flash = 1;

@@ -8,6 +8,7 @@ import { hash01 } from '../core/rng';
 import { bossDef, isRandomBoss, type BossId, type NamedBoss } from './bossDefs';
 import { bossGenome } from './bossGenome';
 import { buildGunner, GUNNER_POSES, poseGunner } from './bossGunner';
+import { buildSage, poseSage, SAGE_POSES } from './bossSage';
 import { buildRandomBoss, poseRandomBoss, RANDOM_POSES } from './bossRandomModel';
 import { lathe, mix, noise, Sculpt, sphere, V } from './bossSculpt';
 
@@ -549,7 +550,7 @@ function surfer(): THREE.Group {
 }
 
 export function buildBossMesh(id: BossId): THREE.Group {
-  const g = isRandomBoss(id) ? buildRandomBoss(bossGenome(id)) : { saint, drifter, clown, piper, surfer, gunner: buildGunner }[id]();
+  const g = isRandomBoss(id) ? buildRandomBoss(bossGenome(id)) : { saint, drifter, clown, piper, surfer, gunner: buildGunner, sage: buildSage }[id]();
   g.name = 'boss:' + id;
   g.scale.setScalar(bossDef(id).scale);
   const j: Record<string, THREE.Object3D> = {};
@@ -568,6 +569,7 @@ export type Pose = Record<string, number>;
 /** Named poses of each boss; the system eases from one to the next. */
 export const POSES: Record<NamedBoss, Record<string, Pose>> = {
   gunner: GUNNER_POSES,
+  sage: SAGE_POSES,
   saint: {
     rest: { 'armR.z': 0.75, 'armR.x': 0.25 },
     raise: { 'armR.z': 2.3, 'armR.x': 0.3, 'head.x': 0.18 },
@@ -638,6 +640,7 @@ export const posesOf = (id: BossId): Record<string, Pose> => (isRandomBoss(id) ?
 export function applyPose(g: THREE.Group, id: BossId, p: Pose, t: number, walk: number, speed: number, boosted = false, dir: [number, number] = [0, 1]): void {
   const j = g.userData.joints as Record<string, THREE.Object3D>;
   if (id === 'gunner') return poseGunner(j, p, t, walk, speed, dir);
+  if (id === 'sage') return poseSage(j, p, t, walk, speed, boosted, dir);
   if (isRandomBoss(id)) return poseRandomBoss(j, bossGenome(id), p, t, walk, speed, boosted);
   const v = (n: string) => p[n] ?? 0;
   const set = (n: string, x = 0, y = 0, z = 0) => j[n]?.rotation.set(x + v(n + '.x'), y + v(n + '.y'), z + v(n + '.z'));

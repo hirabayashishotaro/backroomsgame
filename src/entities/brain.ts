@@ -29,6 +29,8 @@ export interface BrainState {
   /** Hound: seconds since it last heard the player. */
   heard: number;
   hp: number;
+  /** Share of the damage that gets through (a boss's body of gold); undefined = all. */
+  guard?: number;
   /** 1 = fully visible, 0 = gone. */
   alpha: number;
   /** Ranged attackers: seconds until the next shot/spell, rounds left, strafe side and its timer. */
@@ -407,7 +409,7 @@ function set(b: BrainState, m: Mode): void {
 
 /** Apply damage. Returns true if it died. Hits make hounds and smilers stagger. */
 export function hurt(b: BrainState, dmg: number): boolean {
-  b.hp -= dmg;
+  b.hp -= dmg * (b.guard ?? 1);
   if (b.hp <= 0) {
     b.mode = 'flee';
     return true;

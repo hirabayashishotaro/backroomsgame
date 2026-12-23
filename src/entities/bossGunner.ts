@@ -225,7 +225,7 @@ export function buildSaucer(): THREE.Group {
 
 const DOWN = V(0, -1, 0);
 /** Two bones from `a` toward `t`, bending toward `pole`. Returns where they end. */
-function reach(upper: THREE.Object3D, lower: THREE.Object3D, a: THREE.Vector3, t: THREE.Vector3, l1: number, l2: number, pole: THREE.Vector3): THREE.Vector3 {
+export function reach(upper: THREE.Object3D, lower: THREE.Object3D, a: THREE.Vector3, t: THREE.Vector3, l1: number, l2: number, pole: THREE.Vector3): THREE.Vector3 {
   const d = t.clone().sub(a);
   const len = Math.max(0.05, Math.min(l1 + l2 - 0.002, d.length()));
   if (d.lengthSq() < 1e-8) d.copy(DOWN);

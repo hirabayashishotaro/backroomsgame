@@ -265,7 +265,13 @@ export function buildSage(): THREE.Group {
   const head = h.joint('head', [0, 0.57, -0.015]);
   const eyes = new Sculpt(1);
   for (const s of [-1, 1]) eyes.add(sphere(1, 12, 8), 0xffd040, [s * 0.042, 0.135, -0.1165], [0, s * -0.2, s * 0.12], [0.0165, 0.0105, 0.006]).add(sphere(1, 8, 6), 0xc02a08, [s * 0.041, 0.135, -0.1215], [0, 0, 0], [0.006, 0.0085, 0.003]);
-  head.add(eyes.joint('eyes'));
+  const lit = eyes.joint('eyes');
+  for (const s of [-1, 1]) for (const [q, o] of [[0.026, 0.4], [0.05, 0.16]]) {
+    const halo = new THREE.Mesh(sphere(q, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff5a10, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending }));
+    halo.position.set(s * 0.042, 0.135, -0.12);
+    lit.add(halo);
+  }
+  head.add(lit);
   body.add(head);
   // The two plumes: a chain each, barred brown and gold, thinning to a whip.
   for (const [n, s] of [['L', -1], ['R', 1]] as const) {
@@ -327,7 +333,50 @@ export function buildSage(): THREE.Group {
     inner.add(th.joint('th' + n), sh.joint('sh' + n), bt.joint('bt' + n));
   }
   inner.add(staff());
+  shade(root);
+  // Darkness rises off him like smoke.
+  const mist = new THREE.Group();
+  mist.name = 'mist';
+  for (let i = 0; i < MIST; i++) mist.add(new THREE.Mesh(wisp(i), new THREE.MeshBasicMaterial({ color: i % 5 ? 0x050308 : 0x3a0a06, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide })));
+  inner.add(mist);
   return root;
+}
+
+const MIST = 26;
+/** A scrap of smoke: dark in the middle, nothing at its ragged edge (it stands facing the way he does: toward you). */
+function wisp(seed: number): THREE.BufferGeometry {
+  const [n, rings] = [18, 4];
+  const pos: number[] = [];
+  const col: number[] = [];
+  const at = (i: number, k: number) => {
+    const a = (i / n) * Math.PI * 2;
+    const u = k / rings;
+    const q = 0.24 * u * (0.75 + 0.5 * hash01(89, seed, i % n));
+    pos.push(Math.cos(a) * q, Math.sin(a) * q * 1.7, 0);
+    col.push(1, 1, 1, 0.6 * (1 - u) * (1 - u));
+  };
+  for (let i = 0; i < n; i++) for (let k = 0; k < rings; k++) for (const [a, b] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) at(i + a, k + b);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  return g;
+}
+/** He is the shadow of a king: every colour sinks toward black, cold in the dark parts, only the brightest metal still catches the light. */
+function shade(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    if (o.name === 'eyes') return;
+    const m = o as THREE.Mesh;
+    const c = m.isMesh && o.parent?.name !== 'eyes' ? m.geometry.getAttribute('color') : undefined;
+    if (!c) return;
+    // (The staff keeps more of its gold.)
+    const k = ['shaft', 'tip', 'butt'].includes(o.parent?.name ?? '') ? 0.6 : 0.2;
+    for (let i = 0; i < c.count; i++) {
+      const [x, y, z] = [c.getX(i), c.getY(i), c.getZ(i)];
+      const l = x * 0.35 + y * 0.5 + z * 0.15;
+      const q = k * (0.75 + 0.3 * l);
+      c.setXYZ(i, (x * 0.9 + l * 0.1) * q + 0.0035, (y * 0.9 + l * 0.1) * q + 0.003, (z * 0.9 + l * 0.1) * q + 0.006);
+    }
+  });
 }
 
 /** How long the staff becomes when a pose lets it grow: its tip `metres` from his hands. */
@@ -338,7 +387,7 @@ export function stretch(mesh: THREE.Group, metres: number): void {
 
 const UP = V(0, 1, 0);
 const WHITE = new THREE.Color(1, 1, 1);
-const GILT = new THREE.Color(2.1, 1.55, 0.5);
+const GILT = new THREE.Color(11, 7.6, 2.2);
 
 /** `dir`: which way he moves in his own frame (right, forward), m/s. */
 export function poseSage(j: Record<string, THREE.Object3D>, p: Pose, t: number, walk: number, speed: number, boosted: boolean, dir: [number, number]): void {
@@ -369,7 +418,14 @@ export function poseSage(j: Record<string, THREE.Object3D>, p: Pose, t: number, 
     }
   for (let i = 0; i < TAIL; i++) j['tl' + i].rotation.set((i < 1 ? 0.7 : i < 4 ? -0.12 : -0.42) + Math.sin(t * 1.9 - i * 0.6) * 0.07, (i ? 0 : -0.35) + Math.sin(t * 1.3 - i * 0.5) * 0.13 - sideways * 0.1, 0);
   j.sash.rotation.set(-0.12 - run * 0.7 * Math.max(0.2, fwd) - air * 0.9 + Math.sin(t * 2.2) * 0.05, 0, Math.sin(t * 1.5) * 0.05 - run * 0.4 * mx);
-  j.eyes.scale.setScalar(1);
+  // Smoke: each puff climbs, swells and thins out, trailing behind when he moves.
+  j.mist.children.forEach((c, i) => {
+    const k = (t * (0.32 + 0.12 * hash01(83, i)) + hash01(84, i)) % 1;
+    const a = hash01(85, i) * Math.PI * 2 + t * 0.25;
+    const w = 0.2 + 0.2 * hash01(86, i);
+    c.position.set(Math.cos(a) * w - sideways * k * 0.9, 0.12 + (1.5 * hash01(87, i) + k * 0.7) * (1 + drop * 0.4), Math.sin(a) * w + 0.08 + lag * k * 1.1);
+    c.scale.setScalar(Math.max(0.001, Math.sin(k * Math.PI) * (0.9 + 0.9 * hash01(88, i))));
+  });
 
   // The staff: held at `at`, pointing along `d`.
   const at = V(v('sx'), 1.12 + v('sy') + drop, -0.36 + v('sz'));
@@ -433,7 +489,7 @@ export function poseSage(j: Record<string, THREE.Object3D>, p: Pose, t: number, 
     j.rig.userData.gold = gold;
     j.rig.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
-      if (m?.vertexColors) m.userData.col = WHITE.clone().lerp(GILT, gold);
+      if (m?.vertexColors && o.parent !== j.mist) m.userData.col = WHITE.clone().lerp(GILT, gold);
     });
   }
 }

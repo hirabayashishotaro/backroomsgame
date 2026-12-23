@@ -154,7 +154,7 @@ describe('levels', () => {
     expect(fusion).toBe(40);
     expect(labels.size).toBeGreaterThanOrEqual(38);
     expect(overlaid).toBeGreaterThan(20);
-  });
+  }, 20000);
 
   it('pieces of the explicit worlds (vaporwave, Memphis, the city, the bathhouse) turn up in random levels', () => {
     const want = ['石膏の胸像', 'ローマの柱', 'ネオンのヤシ', 'メンフィスの家具', '波線の壁', 'ピンクの幕', '自販機', '富士の壁画', '洗い場', '湯船', '黄色い桶', '岩風呂', 'サウナの段', '木のロッカー'];

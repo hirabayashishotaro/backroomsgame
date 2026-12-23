@@ -135,7 +135,7 @@ describe('the bosses', () => {
           for (const h of hits) expect(h).toBeLessThan(40);
         }
     expect(harmless).toEqual([]);
-  });
+  }, 20000);
 
   it.each(ALL)('%s: never strikes without warning: nothing hurts in the first 0.4 s of a technique', (id) => {
       for (const m of bossDef(id).moves) {

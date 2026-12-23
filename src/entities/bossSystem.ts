@@ -733,6 +733,8 @@ export class BossSystem {
     const g = b.mesh.clone(true);
     if (sm) b.mesh.add(sm);
     b.mesh.userData = u;
+    // (Smoke leaves no image.)
+    g.getObjectByName('mist')?.removeFromParent();
     g.traverse((o) => {
       const q = o as THREE.Mesh;
       if (!q.isMesh) return;
@@ -844,7 +846,7 @@ export class BossSystem {
       q.material = old.clone();
       const k = old.userData.base === undefined ? old.opacity : (old.userData.base as number);
       // (Its fading is worked out from this.)
-      (q.material as THREE.MeshBasicMaterial).userData = { base: k * 0.62 * (b.tempo ? 0.7 : 1) };
+      (q.material as THREE.MeshBasicMaterial).userData = { base: k * 0.78 * (b.tempo ? 0.7 : 1) };
       if (old.vertexColors) (q.material as THREE.MeshBasicMaterial).color.set(color).multiplyScalar(1.7);
     });
     mesh.userData = { joints };

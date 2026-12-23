@@ -9,6 +9,8 @@ const TAU = Math.PI * 2;
 const GOLD = 0xffc040;
 const HOT = 0xff4a1a;
 const PALE = 0xffe8a0;
+const EMBER = 0xe0401a;
+const SMOKE = 0x08060c;
 const m = (color: number, o: THREE.MeshBasicMaterialParameters = {}) => new THREE.MeshBasicMaterial({ color, transparent: true, ...o });
 const fwd = (yaw: number, d: number): [number, number] => [-Math.sin(yaw) * d, -Math.cos(yaw) * d];
 
@@ -50,9 +52,9 @@ function crescent(r: number, from: number, to: number, color: number): THREE.Mes
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
 }
-function swish(s: S, o: { x: number; y: number; z: number; yaw: number }, r: number, side: number, y: number, color = GOLD, life = 0.4): void {
+function swish(s: S, o: { x: number; y: number; z: number; yaw: number }, r: number, side: number, y: number, color = EMBER, life = 0.4): void {
   const g = new THREE.Group();
-  for (const [q, c] of [[1, color], [0.94, 0xffffff]] as const) {
+  for (const [q, c] of [[1, color], [0.93, 0xffb060]] as const) {
     const a = crescent(r * q, side * -1.7, side * 1.5, c);
     a.rotation.z = side * 0.1;
     g.add(a);
@@ -70,11 +72,11 @@ function chop(s: S, b: Boss, r: number, color = GOLD): void {
   s.fade(g, b.x, b.y + 1.2, b.z, 0.4);
 }
 /** A cloud that comes apart. */
-function puff(s: S, x: number, y: number, z: number, size = 1, color = 0xfff0c8): void {
+function puff(s: S, x: number, y: number, z: number, size = 1, color = SMOKE): void {
   const g = new THREE.Group();
   for (let i = 0; i < 9; i++) {
     const a = i * 2.4;
-    g.add(new THREE.Mesh(new THREE.SphereGeometry((0.5 + 0.4 * Math.random()) * size, 12, 9).translate(Math.cos(a) * 0.9 * size * Math.random() * 1.4, (i / 9) * 2.6 * size, Math.sin(a) * 0.9 * size * Math.random() * 1.4), m(i % 3 ? color : GOLD, { opacity: 0.42, depthWrite: false })));
+    g.add(new THREE.Mesh(new THREE.SphereGeometry((0.5 + 0.4 * Math.random()) * size, 12, 9).translate(Math.cos(a) * 0.9 * size * Math.random() * 1.4, (i / 9) * 2.6 * size, Math.sin(a) * 0.9 * size * Math.random() * 1.4), m(i % 3 ? color : 0x3a0c06, { opacity: 0.5, depthWrite: false })));
   }
   s.fade(g, x, y + 0.2, z, 0.7);
 }
@@ -378,7 +380,7 @@ export const sage: Record<string, MoveFn> = {
       b.track = false;
       const left = k % 2 === 0;
       s.pose(b, left ? 'windR' : 'windL', 30);
-      puff(s, x, 0, z, 0.8, GOLD);
+      puff(s, x, 0, z, 0.8);
       b.ghost = 1;
       s.zone({ shape: 'fan', x, z, yaw: b.yaw, r: 6.4, w: 2.5, warn: 0.6, dmg: 23, knock: 9, up: 3, color: GOLD, snd: null });
       s.note(b, 'bell', 196 + k * 24, 0.5);
@@ -404,7 +406,7 @@ export const sage: Record<string, MoveFn> = {
       const a = a0 + ((i + 1) / (n + 1)) * TAU;
       const [x, z] = s.inside(p.x + Math.cos(a) * 9, p.z + Math.sin(a) * 9, 1.5);
       puff(s, x, 0, z);
-      const d = s.double(b, x, z, 9, GOLD);
+      const d = s.double(b, x, z, 9, 0x8a7ab0);
       d.want = 'guard';
       return d;
     });

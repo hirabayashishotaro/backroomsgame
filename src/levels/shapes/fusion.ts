@@ -92,7 +92,9 @@ const GROUND_SETS: Array<[string, string, string]> = [
   ['parquet', 'book-wall', ''], // the great library
   ['moss-ground', 'concrete-old', ''], // the overgrown town: its gardens,
   ['asphalt-old', 'concrete-old', ''], // streets
-  ['old-paving', 'facade-cream', ''], // and square
+  ['old-paving', 'facade-cream', ''], // square
+  ['lab-floor', 'lab-wall', ''], // laboratory
+  ['old-boards', 'my-wall', ''], // and the rooms people live in
 ];
 
 const LIQUIDS: Array<{ mat: string; lava: boolean }> = [

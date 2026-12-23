@@ -51,6 +51,7 @@ const THEMES: Theme[] = [
   { wall: 'gen:ice:a8d4ec', floor: 'gen:ice:5a94c0', ceiling: 'gen:ice:d4ecf8', light: 0xe0f6ff, tint: [0.86, 0.98, 1.1], fog: 0x4a7a94 }, // ice corridors
   { wall: 'bookspines', floor: 'gen:parquet:7a4e2c', ceiling: 'gen:coffer:5a3c24', light: 0xffc880, tint: [1.08, 0.88, 0.66], fog: 0x1a0f08 }, // library corridors
   { wall: 'plaster-old', floor: 'old-boards', ceiling: 'concrete-old', light: 0xffe8c0, tint: [1.05, 1, 0.86], fog: 0x6a6448 }, // the overgrown town: old corridors
+  { wall: 'lab-wall', floor: 'lab-floor', ceiling: 'lab-wall', light: 0xf4fff4, tint: [0.96, 1, 0.96], fog: 0x5a6660 }, // its laboratory
   { wall: 'store-tile', floor: 'store-floor', ceiling: 'plaster-old', light: 0xfff0d0, tint: [1.04, 1, 0.88], fog: 0x8a8060 }, // its department store
 ];
 

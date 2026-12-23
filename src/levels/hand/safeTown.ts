@@ -13,7 +13,12 @@ import { hash01, hashInts } from '../../core/rng';
 import type { Box, ChunkData, Poly, Prop, Zone } from '../../world/chunkData';
 import type { LevelDefinition, LightSampler } from '../levelDefinition';
 import { box, emptyOut, sampler, type Out } from '../shapes/kit';
-import { block, face, flatFrame, flatQuad, prism, wallQuad, type Frame } from '../shapes/arenaKit';
+import { block, face, flatFrame, prism, wallQuad, type Frame } from '../shapes/arenaKit';
+import { bench, brokenFrame, ivy, leafyTree, oldBuilding, oldCar, opening, room, roundFountain, rubble, sideFrame, sign, tuft, tuftRing, type Side } from './townKit';
+import { buildStore } from './townStore';
+import { buildYard } from './townYard';
+import { clutterTown } from './townStreet';
+import { crowdOf, FOLK, type Folk } from './townFolk';
 import { SKY_PRESETS } from '../../systems/skyPresets';
 import { SAFE_LEVEL } from '../../systems/escape';
 import { BOSS_IDS, bossOf, type BossId } from '../../entities/bossDefs';
@@ -23,7 +28,7 @@ const S = 32;
 /** Middle of the square, and how far from it the boss doors stand. */
 export const SQUARE = { x: 0, z: -44, ring: 10.5, half: 24 };
 /** The outer edge of everything one can walk on. */
-export const TOWN = { x0: -56, x1: 52, z0: -68, z1: 64 };
+export const TOWN = { x0: -56, x1: 52, z0: -126, z1: 64 };
 /** The hot springs: ellipses of water (the way in is on the west side). */
 export const SPRINGS = [
   { x: 39, z: -51, rx: 6, rz: 4.6, water: 'hot-spring' },
@@ -60,258 +65,6 @@ export function bossDoorArena(worldSeed: number, boss: BossId): string {
     if (bossOf(id) === boss) return id;
   }
   return randomArenaId(k);
-}
-
-// --- Plants ------------------------------------------------------------------
-
-/** Two crossed upright cards (grass, ferns, flowers). */
-export function tuft(P: Poly[], x: number, y: number, z: number, w: number, h: number, mat: string, turn: number, shade = 1): void {
-  for (const t of [turn, turn + Math.PI / 2]) {
-    const [cx, cz] = [(Math.cos(t) * w) / 2, (Math.sin(t) * w) / 2];
-    P.push({ mat, p: [x - cx, y, z - cz, x + cx, y, z + cz, x + cx, y + h, z + cz, x - cx, y + h, z - cz], uv: [0, 0.01, 1, 0.01, 1, 0.99, 0, 0.99], shade });
-  }
-}
-
-/** A broad tree: a trunk with two limbs, a crown of leaf cards. `o.solids` gets the trunk. */
-export function leafyTree(o: Out, x: number, z: number, h: number, r: number, mat: string, seed: number, y = 0): void {
-  const rnd = (k: number) => hash01(seed, 7100 + k);
-  const lean = (rnd(1) - 0.5) * 0.8;
-  const top = h * 0.55;
-  prism(o.polys, x, z, 0.16 + h * 0.025, 0.12 + h * 0.012, y, y + top, 7, 'bark', { cap: false, dx: lean, dz: lean * 0.6 });
-  for (const s of [-1, 1]) prism(o.polys, x + lean * 0.7, z + lean * 0.4, 0.13, 0.05, y + top * 0.72, y + h * 0.82, 5, 'bark', { cap: false, dx: s * r * 0.45, dz: (rnd(2) - 0.5) * r });
-  box(o.solids, x - 0.25, y, z - 0.25, x + 0.25, y + 2.2, z + 0.25, 'hidden');
-  const n = Math.round(16 + r * 6);
-  for (let i = 0; i < n; i++) {
-    const a = rnd(10 + i * 5) * Math.PI * 2;
-    const q = Math.sqrt(rnd(11 + i * 5)) * r * 0.78;
-    const v = rnd(12 + i * 5) * 2 - 1;
-    const px = x + lean + Math.cos(a) * q;
-    const pz = z + lean * 0.6 + Math.sin(a) * q;
-    const py = y + h * 0.74 + v * h * 0.24 * Math.sqrt(1 - (q / r) ** 2);
-    const s = r * (0.42 + rnd(13 + i * 5) * 0.28);
-    const t = rnd(14 + i * 5) * Math.PI;
-    // Half of the cards stand, half lie at a slant: the crown is dense from below too.
-    const tilt = i % 2 ? 0.25 : 1.15;
-    const ux = Math.cos(t) * s;
-    const uz = Math.sin(t) * s;
-    const vx = -Math.sin(t) * Math.sin(tilt) * s;
-    const vy = Math.cos(tilt) * s;
-    const vz = Math.cos(t) * Math.sin(tilt) * s;
-    o.polys.push({ mat, p: [px - ux - vx, py - vy, pz - uz - vz, px + ux - vx, py - vy, pz + uz - vz, px + ux + vx, py + vy, pz + uz + vz, px - ux + vx, py + vy, pz - uz + vz], uv: [0, 0, 1, 0, 1, 1, 0, 1], shade: 0.78 + 0.3 * (v * 0.5 + 0.5) + rnd(15 + i * 5) * 0.12 });
-  }
-}
-
-/** Ivy over a wall seen in frame F: hanging from `y1` and climbing from `y0`. `d` < 0 is in front of the wall. */
-export function ivy(P: Poly[], F: Frame, u0: number, u1: number, y0: number, y1: number, seed: number, amount = 0.7, ground = true): void {
-  let k = 0;
-  const strip = (u: number, w: number, a: number, b: number, up: boolean) => {
-    const [l, r] = [Math.max(u0, u - w / 2), Math.min(u1, u + w / 2)];
-    if (r - l < 0.4 || b - a < 0.8) return;
-    const d = -0.05 - hash01(seed, 7203, k) * 0.2;
-    const [va, vb] = up ? [0.995, 0.005] : [0.005, 0.995];
-    face(P, F, [[l, a, d], [r, a, d], [r, b, d], [l, b, d]], [[l / 3.2, va], [r / 3.2, va], [r / 3.2, vb], [l / 3.2, vb]], 'ivy', 0.82 + hash01(seed, 7204, k) * 0.3);
-  };
-  for (let u = u0; u < u1; u += 1.5, k++) {
-    if (hash01(seed, 7200, k) < amount) {
-      const h = Math.min(y1 - y0, 1.8 + hash01(seed, 7201, k) ** 1.6 * 11);
-      strip(u + 0.8, 2.2 + hash01(seed, 7202, k) * 1.8, y1 - h, y1 + 0.15, false);
-    }
-    if (ground && hash01(seed, 7205, k) < amount) strip(u + 0.6, 2.4 + hash01(seed, 7206, k) * 1.8, y0, y0 + Math.min(y1 - y0, 1.4 + hash01(seed, 7207, k) ** 1.8 * 9), true);
-  }
-}
-
-// --- Buildings ----------------------------------------------------------------
-
-type Side = 'n' | 's' | 'e' | 'w';
-
-/** The frame of one side of a block, u = 0 in its middle; returns the half width too. */
-function sideFrame(x0: number, z0: number, x1: number, z1: number, side: Side): [Frame, number] {
-  const [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
-  if (side === 's') return [flatFrame(cx, 0, z1, 0), (x1 - x0) / 2];
-  if (side === 'n') return [flatFrame(cx, 0, z0, Math.PI), (x1 - x0) / 2];
-  if (side === 'e') return [flatFrame(x1, 0, cz, Math.PI / 2), (z1 - z0) / 2];
-  return [flatFrame(x0, 0, cz, -Math.PI / 2), (z1 - z0) / 2];
-}
-
-/** A weathered block: the walls, a parapet, balconies on some sides, ivy. */
-export function oldBuilding(o: Out, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, mat: string, seed: number, opt: { sides: Side[]; balconies?: Side[]; ivy?: number } = { sides: ['s'] }): void {
-  box(o.solids, x0, y0, z0, x1, y1, z1, mat);
-  box(o.solids, x0 - 0.15, y1, z0 - 0.15, x1 + 0.15, y1 + 0.7, z1 + 0.15, 'concrete-old');
-  // Tanks and sheds on the roof.
-  if (x1 - x0 > 5) box(o.decor, x0 + 1.5, y1 + 0.7, z0 + 1.5, x0 + 4, y1 + 2.6, z0 + 3.8, 'concrete-old');
-  opt.sides.forEach((side, i) => {
-    const [F, w] = sideFrame(x0, z0, x1, z1, side);
-    if (opt.balconies?.includes(side)) {
-      for (let y = Math.max(3.2, Math.ceil((y0 + 0.5) / 3.2) * 3.2), f = 0; y < y1 - 2; y += 3.2, f++) {
-        for (let u = -w + 0.4, b = 0; u + 3 < w; u += 3.4, b++) {
-          const q = hash01(seed, 7300 + i, f, b);
-          if (q < 0.12) continue; // fell off long ago
-          block(o.polys, F, u, y - 0.16, -1.05, u + 3, y, 0, 'concrete-old', { sides: true, under: true });
-          if (q < 0.55) wallQuad(o.polys, F, u, y, u + 3, y + 0.95, -1.03, 'railing');
-          else block(o.polys, F, u, y, -1.05, u + 3, y + 0.95, -0.93, 'concrete-old', { sides: true });
-          if (q > 0.3 && q < 0.7) face(o.polys, F, [[u, y - 1.6 - q, -1.08], [u + 3, y - 1.6 - q, -1.08], [u + 3, y + 1.05, -1.08], [u, y + 1.05, -1.08]], [[u / 3.2, 0.005], [(u + 3) / 3.2, 0.005], [(u + 3) / 3.2, 0.995], [u / 3.2, 0.995]], 'ivy', 1.02);
-          if (q > 0.8) block(o.polys, F, u + 0.3, y, -0.5, u + 1.1, y + 0.6, -0.15, 'arena-trim', { sides: true, shade: 0.75 }); // an air conditioner
-        }
-      }
-    }
-    if (opt.ivy !== 0) ivy(o.polys, F, -w, w, y0, y1 + 0.6, seed * 7 + i, opt.ivy ?? 0.7, y0 < 1);
-  });
-}
-
-/** A signboard: a picture on a thin box, on brackets. */
-function sign(o: Out, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, mat: string): void {
-  box(o.decor, x0, y0, z0, x1, y1, z1, mat);
-  box(o.decor, x0 - 0.02, y1, z0 - 0.02, x1 + 0.02, y1 + 0.06, z1 + 0.02, 'black-iron');
-  box(o.decor, x0 - 0.02, y0 - 0.06, z0 - 0.02, x1 + 0.02, y0, z1 + 0.02, 'black-iron');
-}
-
-/** An abandoned car (or van, bus): its nose toward `rot`, grown over. */
-export function oldCar(o: Out, x: number, z: number, rot: number, kind: 'car' | 'van' | 'bus', paint: string, seed: number, y = 0): void {
-  const F = flatFrame(x, y, z, rot);
-  const P = o.polys;
-  const [L, W, H, waist] = kind === 'car' ? [4.1, 1.7, 1.42, 0.82] : kind === 'van' ? [4.4, 1.8, 1.95, 1.05] : [9.2, 2.4, 2.95, 1.25];
-  // u = across, d = from the nose backwards.
-  const [hw, h0] = [W / 2, 0.24];
-  const body = (y0: number, y1: number, d0: number, d1: number, w: number, mat: string) => block(P, F, -w, y0, d0, w, y1, d1, mat, { sides: true, back: true });
-  body(h0, waist, -L / 2, L / 2, hw, paint);
-  // Cabin: slanting glass at both ends, windows along the sides, a roof.
-  const [c0, c1] = kind === 'car' ? [-L * 0.2, L * 0.36] : kind === 'van' ? [-L * 0.38, L * 0.47] : [-L * 0.48, L * 0.49];
-  const s = kind === 'car' ? 0.5 : kind === 'van' ? 0.3 : 0.1;
-  const r = hw - 0.12;
-  const g = 'car-glass';
-  face(P, F, [[-hw, waist, c0], [hw, waist, c0], [r, H, c0 + s], [-r, H, c0 + s]], [[0, 0], [1, 0], [1, 1], [0, 1]], g, 1.05);
-  face(P, F, [[hw, waist, c1], [-hw, waist, c1], [-r, H, c1 - s * 0.7], [r, H, c1 - s * 0.7]], [[0, 0], [1, 0], [1, 1], [0, 1]], g);
-  for (const e of [-1, 1]) {
-    const q: Array<[number, number, number]> = [[e * hw, waist, c0], [e * hw, waist, c1], [e * r, H, c1 - s * 0.7], [e * r, H, c0 + s]];
-    face(P, F, e > 0 ? q : [...q].reverse(), [[0, 0], [1, 0], [1, 1], [0, 1]], g, 0.95);
-    // Pillars between the windows.
-    const n = kind === 'bus' ? 6 : 2;
-    for (let i = 0; i <= n; i++) {
-      const d = c0 + s * 0.5 + ((c1 - c0 - s) * i) / n;
-      block(P, F, e * hw - 0.05, waist, d - 0.05, e * hw + 0.05 - e * 0.04, H, d + 0.05, paint, { sides: true });
-    }
-    for (const d of [-L * 0.31, L * 0.31]) {
-      // Flat tyres.
-      const [wx, , wz] = F(e * (hw - 0.1), 0, d);
-      const a = rot;
-      const [ux, uz] = [-Math.sin(a), -Math.cos(a)];
-      const [nx, nz] = [Math.cos(a) * e, -Math.sin(a) * e];
-      const R = kind === 'bus' ? 0.46 : 0.31;
-      for (let i = 0; i < 12; i++) {
-        const [a0, a1] = [(i / 12) * Math.PI * 2, ((i + 1) / 12) * Math.PI * 2];
-        const at = (t: number): [number, number, number] => [wx + nx * 0.13 + ux * Math.cos(t) * R, y + R * 0.92 + Math.sin(t) * R * 0.92, wz + nz * 0.13 + uz * Math.cos(t) * R];
-        const c: [number, number, number] = [wx + nx * 0.14, y + R * 0.92, wz + nz * 0.14];
-        const tri = e > 0 ? [c, at(a1), at(a0)] : [c, at(a0), at(a1)];
-        P.push({ mat: 'black-iron', p: tri.flat(), uv: [0, 0, 1, 0, 1, 1] });
-        // (Both windings: whichever faces outward is seen.)
-        P.push({ mat: 'black-iron', p: [tri[0], tri[2], tri[1]].flat(), uv: [0, 0, 1, 0, 1, 1] });
-      }
-    }
-  }
-  flatQuad(P, F, -r, r, c0 + s, c1 - s * 0.7, H, paint, 1.05);
-  for (const e of [-1, 1]) wallQuad(P, F, e * hw * 0.68 - 0.14, 0.5, e * hw * 0.68 + 0.14, 0.68, -L / 2 - 0.02, 'canvas', 0.7);
-  // Moss and creepers on the roof and the bonnet, hanging down the sides.
-  for (let i = 0; i < (kind === 'bus' ? 9 : 4); i++) {
-    const d = -L * 0.45 + hash01(seed, 7401, i) * L * 0.85;
-    const onRoof = d > c0 + s && d < c1 - s;
-    const [px, , pz] = F((hash01(seed, 7402, i) - 0.5) * W * 0.7, 0, d);
-    tuft(P, px, y + (onRoof ? H : d < c0 ? waist : waist + 0.1) - 0.03, pz, 0.9, 0.45, hash01(seed, 7403, i) < 0.4 ? 'wildflowers' : 'fern', i);
-    const e = i % 2 ? 1 : -1;
-    const top = onRoof ? H + 0.03 : waist + 0.03;
-    const q: Array<[number, number, number]> = [[e * (hw + 0.05), 0.15, d - 0.7], [e * (hw + 0.05), 0.15, d + 0.9], [e * (onRoof ? r + 0.03 : hw + 0.03), top, d + 0.9], [e * (onRoof ? r + 0.03 : hw + 0.03), top, d - 0.7]];
-    face(P, F, q, [[i * 0.3, 0.02], [i * 0.3 + 0.5, 0.02], [i * 0.3 + 0.5, 0.98], [i * 0.3, 0.98]], 'ivy', 1);
-  }
-  // Collision: a row of boxes along its length.
-  const n = Math.max(2, Math.round(L / 1.1));
-  for (let i = 0; i < n; i++) {
-    const [px, , pz] = F(0, 0, -L / 2 + ((i + 0.5) / n) * L);
-    const diag = Math.abs(Math.sin(rot * 2)) * 0.12;
-    const [ex, ez] = [Math.abs(Math.cos(rot)) * hw + (Math.abs(Math.sin(rot)) * L) / n / 2 - diag, Math.abs(Math.sin(rot)) * hw + (Math.abs(Math.cos(rot)) * L) / n / 2 - diag];
-    box(o.solids, px - ex, y, pz - ez, px + ex, y + H - (kind === 'car' && (i === 0 || i === n - 1) ? 0.55 : 0), pz + ez, 'hidden');
-  }
-}
-
-/** A bare concrete frame: columns and broken floors. */
-export function brokenFrame(o: Out, x0: number, z0: number, x1: number, z1: number, floors: number, seed: number, rise = 3.4): void {
-  const nx = Math.max(1, Math.round((x1 - x0) / 5));
-  const nz = Math.max(1, Math.round((z1 - z0) / 5));
-  const at = (i: number, k: number): [number, number] => [x0 + ((x1 - x0) * i) / nx, z0 + ((z1 - z0) * k) / nz];
-  for (let i = 0; i <= nx; i++)
-    for (let k = 0; k <= nz; k++) {
-      const [x, z] = at(i, k);
-      const h = Math.max(1, floors - Math.floor(hash01(seed, 7501, i, k) * floors * 0.8)) * rise - hash01(seed, 7502, i, k) * 1.5;
-      box(o.solids, x - 0.3, 0, z - 0.3, x + 0.3, h, z + 0.3, 'concrete-old');
-      if (hash01(seed, 7503, i, k) < 0.6) for (const [dx, dz] of [[-0.15, 0.1], [0.12, -0.1]]) box(o.decor, x + dx - 0.02, h, z + dz - 0.02, x + dx + 0.02, h + 0.9, z + dz + 0.02, 'rust');
-    }
-  for (let f = 1; f <= floors; f++)
-    for (let i = 0; i < nx; i++)
-      for (let k = 0; k < nz; k++) {
-        if (hash01(seed, 7504, i, k, f) < 0.22 + f * 0.09) continue;
-        const [a, c] = at(i, k);
-        const [b, d] = at(i + 1, k + 1);
-        const y = f * rise;
-        box(o.solids, a - 0.3, y - 0.35, c - 0.3, b + 0.3, y, d + 0.3, 'concrete-old');
-        for (const side of ['w', 's', 'n'] as const) {
-          const [F, w] = sideFrame(a - 0.3, c - 0.3, b + 0.3, d + 0.3, side);
-          if (hash01(seed, 7505, i * 8 + k, f, side.charCodeAt(0)) < 0.6) ivy(o.polys, F, -w, w, Math.max(0.3, y - 2.6), y + 0.1, seed + f * 31 + i * 7 + k, 0.6, false);
-        }
-        if (hash01(seed, 7506, i, k, f) < 0.6) tuft(o.polys, (a + b) / 2, y, (c + d) / 2, 2.4, 1.5, 'pampas', f);
-      }
-}
-
-/** Broken slabs in a heap (each a tilted block). */
-export function rubble(o: Out, x: number, z: number, r: number, n: number, seed: number, y = 0): void {
-  for (let i = 0; i < n; i++) {
-    const a = hash01(seed, 7601, i) * Math.PI * 2;
-    const q = Math.sqrt(hash01(seed, 7602, i)) * r;
-    const s = 0.35 + hash01(seed, 7603, i) * 0.8;
-    const t = 0.12 + hash01(seed, 7604, i) * 0.2;
-    const px = x + Math.cos(a) * q;
-    const pz = z + Math.sin(a) * q;
-    const turn = hash01(seed, 7605, i) * 3;
-    const lift = 0.1 + (1 - q / r) * 0.5 + hash01(seed, 7606, i) * 0.2;
-    const [c, n0] = [Math.cos(turn), Math.sin(turn)];
-    const slope = (hash01(seed, 7607, i) - 0.5) * 0.9;
-    const pt = (u: number, v: number, h: number): [number, number, number] => [px + u * c - v * n0, y + Math.max(0, lift + u * slope + h), pz + u * n0 + v * c];
-    const w = s * 0.7;
-    const top = [pt(-s, w, t), pt(s, w, t), pt(s, -w, t), pt(-s, -w, t)];
-    const bot = [pt(-s, w, 0), pt(s, w, 0), pt(s, -w, 0), pt(-s, -w, 0)];
-    const uv = [0, 0, 2 * s, 0, 2 * s, 2 * w, 0, 2 * w];
-    o.polys.push({ mat: 'concrete-old', p: top.flat(), uv });
-    for (let e = 0; e < 4; e++) {
-      const f = (e + 1) % 4;
-      o.polys.push({ mat: 'concrete-old', p: [...bot[e], ...bot[f], ...top[f], ...top[e]], uv: [0, 0, 1.4 * s, 0, 1.4 * s, t, 0, t], shade: 0.85 });
-    }
-  }
-  box(o.solids, x - r * 0.55, y, z - r * 0.55, x + r * 0.55, y + 0.4, z + r * 0.55, 'hidden');
-}
-
-/** A round stone basin with water and a spout; returns nothing (collision included). */
-export function roundFountain(o: Out, x: number, z: number, r: number, y = 0): void {
-  const P = o.polys;
-  const n = 24;
-  prism(P, x, z, r + 0.35, r + 0.28, y, y + 0.55, n, 'fountain-stone', { cap: false });
-  for (let i = 0; i < n; i++) {
-    const [a, b] = [(i / n) * Math.PI * 2, ((i + 1) / n) * Math.PI * 2];
-    const at = (t: number, q: number, h: number): [number, number, number] => [x + Math.cos(t) * q, y + h, z + Math.sin(t) * q];
-    const w = 1.8;
-    P.push({ mat: 'fountain-stone', p: [...at(b, r + 0.28, 0.55), ...at(a, r + 0.28, 0.55), ...at(a, r - 0.15, 0.55), ...at(b, r - 0.15, 0.55)].slice(), uv: [w, 0, 0, 0, 0, 0.4, w, 0.4], shade: 1.08 });
-    P.push({ mat: 'fountain-stone', p: [...at(a, r - 0.15, 0), ...at(b, r - 0.15, 0), ...at(b, r - 0.15, 0.55), ...at(a, r - 0.15, 0.55)], uv: [0, 0, w, 0, w, 0.5, 0, 0.5], shade: 0.7 });
-    P.push({ mat: 'fountain-water', p: [x, y + 0.42, z, ...at(b, r - 0.15, 0.42), ...at(a, r - 0.15, 0.42)], uv: [0, 0, 1, 0, 1, 1] });
-  }
-  // Two bowls on a stem, water spilling over their edges.
-  prism(P, x, z, 0.5, 0.32, y, y + 1.5, 10, 'fountain-stone', { cap: false });
-  prism(P, x, z, 0.45, 1.5, y + 1.35, y + 1.75, 16, 'fountain-stone', { cap: false });
-  prism(P, x, z, 1.42, 1.4, y + 1.7, y + 1.72, 16, 'fountain-water');
-  prism(P, x, z, 0.28, 0.2, y + 1.7, y + 2.6, 8, 'fountain-stone', { cap: false });
-  prism(P, x, z, 0.25, 0.8, y + 2.5, y + 2.78, 14, 'fountain-stone', { cap: false });
-  prism(P, x, z, 0.74, 0.72, y + 2.74, y + 2.76, 14, 'fountain-water');
-  prism(P, x, z, 1.52, 1.9, y + 1.72, y + 0.42, 16, 'falling-water', { cap: false });
-  prism(P, x, z, 0.82, 1.05, y + 2.74, y + 1.74, 14, 'falling-water', { cap: false });
-  prism(P, x, z, 0.05, 0.16, y + 2.7, y + 3.4, 8, 'falling-water', { cap: false });
-  const q = (r + 0.3) * 0.92;
-  for (const [a, b] of [[1, 0.38], [0.71, 0.71], [0.38, 1]]) box(o.solids, x - q * a, y, z - q * b, x + q * a, y + 0.55, z + q * b, 'hidden');
-  box(o.solids, x - 0.5, y, z - 0.5, x + 0.5, y + 2.6, z + 0.5, 'hidden');
 }
 
 // --- The town --------------------------------------------------------------------
@@ -427,7 +180,6 @@ function build(): Out {
 
   // --- Around the square ---
   oldBuilding(o, -38, -30, -24, -20, 0, 16, 'facade-cream', 41, { sides: ['e'], balconies: ['e'] });
-  oldBuilding(o, -24, -76, 24, -68, 0, 22.4, 'facade-grey', 42, { sides: ['s'], balconies: ['s'], ivy: 0.75 });
   oldBuilding(o, 24, -28, 38, -14, 0, 19.2, 'facade-grey', 43, { sides: ['w', 'n'], balconies: ['w'] });
   // Walls between the square and its neighbours, with a wide opening in each.
   for (const s of [-1, 1])
@@ -443,7 +195,11 @@ function build(): Out {
   box(decor, -24.15, 4.2, -49.4, -23.85, 5.3, -38.6, 'sg-range');
 
   roundFountain(o, SQUARE.x, SQUARE.z, 3.8);
-  buildBossRing(o);
+  // Where the bosses' doors will rise: seven worn slabs in the paving.
+  for (const id of BOSS_IDS) {
+    const [x, z] = doorPlace(id);
+    prism(P, x, z, 1.5, 1.45, 0, 0.05, 12, 'fountain-stone', { shade: 0.86 });
+  }
   zone('piece', -15, -59, 15, -29, 'fountain');
   for (const [x, z, k] of [[-18, -26, 0], [18, -26, 1], [-18.5, -62, 1], [18.5, -62, 0], [-20, -55, 0], [20, -54, 1]] as const) {
     prism(P, x, z, 1.7, 1.6, 0, 0.5, 12, 'fountain-stone', { cap: false });
@@ -456,6 +212,8 @@ function build(): Out {
 
   buildSpring(o);
   buildRange(o);
+  buildYard(o);
+  clutterTown(o, APT);
 
   // --- Things along the street ---
   oldCar(o, 3.4, 43.5, Math.PI + 0.12, 'car', 'car-red', 1);
@@ -531,23 +289,14 @@ function build(): Out {
   for (const [x0, z0, x1, z1, h, side] of [
     [-74, -64, -60, -44, 28, 'e'], [-72, -40, -60, -22, 19, 'e'], [56, -66, 70, -46, 24, 'w'], [56, -42, 72, -24, 32, 'w'],
     [-52, -14, -40, 8, 26, 'e'], [28, -8, 42, 12, 32, 'w'], [28, 18, 40, 36, 24, 'w'], [-40, 34, -25, 52, 28, 'e'],
-    [-46, -88, -28, -66, 30, 's'], [28, -90, 46, -66, 27, 's'], [-8, 74, 12, 88, 26, 'n'],
+    [-8, 74, 12, 88, 26, 'n'], [-30, -176, -6, -156, 44, 's'], [16, -180, 44, -160, 52, 's'], [-74, -110, -62, -90, 36, 'e'],
   ] as Array<[number, number, number, number, number, Side]>)
     oldBuilding(o, x0, z0, x1, z1, 0, h, h % 2 ? 'facade-cream' : 'facade-grey', 500 + x0, { sides: [side, side === 's' ? 'e' : 's'], ivy: 0.6 });
-  leaningTower(P, -14, -118, 78);
+  leaningTower(P, -14, -168, 104);
   // Nobody walks (or is thrown) out of town.
   const T = TOWN;
   for (const [a, b, c, d] of [[T.x0 - 1, T.z0 - 1, T.x0, T.z1 + 2], [T.x1, T.z0 - 1, T.x1 + 1, T.z1 + 2], [T.x0, T.z0 - 1, T.x1, T.z0], [T.x0, T.z1, T.x1, T.z1 + 1]]) box(solids, a, 0, b, c, 40, d, 'invisible');
   return o;
-}
-
-function tuftRing(P: Poly[], x: number, y: number, z: number, k: number): void {
-  for (let i = 0; i < 4; i++) tuft(P, x + Math.cos(i * 1.6 + k) * 0.35, y, z + Math.sin(i * 1.6 + k) * 0.35, 0.8, 0.55, i % 2 ? 'fern' : 'grass-tuft', i);
-}
-
-function bench(o: Out, x: number, z: number): void {
-  box(o.solids, x - 0.9, 0.4, z - 0.24, x + 0.9, 0.47, z + 0.24, 'old-boards');
-  for (const s of [-0.7, 0.7]) box(o.solids, x + s - 0.06, 0, z - 0.2, x + s + 0.06, 0.4, z + 0.2, 'concrete-old');
 }
 
 /** A tower that leans far over, behind the roofs. */
@@ -562,135 +311,6 @@ function leaningTower(P: Poly[], x: number, z: number, h: number): void {
   P.push({ mat: 'concrete-old', p: [x - w + lean, h, z + w, x + w + lean, h, z + w, x + w + lean, h, z - w, x - w + lean, h, z - w], uv: [0, 0, 14, 0, 14, 14, 0, 14] });
   const F: Frame = (u, y, d) => [x + u + (lean * y) / h, y, z + w - d];
   ivy(P, F, -w, w, 6, h, 777, 0.8, false);
-}
-
-/** Back and side walls, floor and ceiling of a ground-floor room (its street side is left open). */
-function room(o: Out, x0: number, z0: number, x1: number, z1: number, h: number, wall: string, floor: string): void {
-  const west = x0 < 0;
-  box(o.decor, x0, 0, z0, x1, 0.03, z1, floor);
-  box(o.solids, x0 - 0.4, h, z0 - 0.4, x1, h + 0.2, z1 + 0.4, wall);
-  box(o.solids, west ? x0 - 0.4 : x1, 0, z0 - 0.4, west ? x0 : x1 + 0.4, h, z1 + 0.4, wall);
-  box(o.solids, x0, 0, z0 - 0.4, x1, h, z0, wall);
-  box(o.solids, x0, 0, z1, x1, h, z1 + 0.4, wall);
-}
-
-/** A street wall at x with openings (z ranges); lintels above 3 m. */
-function opening(o: Out, side: 'e' | 'w', x: number, z0: number, z1: number, y0: number, y1: number, gaps: Array<[number, number]>, mat: string, head = 3): void {
-  const t = side === 'e' ? -0.3 : 0.3;
-  let z = z0;
-  for (const [a, b] of [...gaps, [z1, z1] as [number, number]]) {
-    if (a > z) box(o.solids, x, y0, z, x + t, y1, a, mat);
-    if (b > a) box(o.solids, x, head, a, x + t, y1, b, mat);
-    z = b;
-  }
-}
-
-/** The ruin of the department store, your room at its front corner. */
-function buildStore(o: Out): void {
-  const { solids, decor, polys: P, lights } = o;
-  const [X0, X1, Z0, Z1] = [-37, -9, -20, 26.6];
-  const H = 4.4;
-  // Ground floor walls.
-  box(solids, X0 - 0.4, 0, Z0, X0, H, Z1, 'concrete-old');
-  box(solids, X0, 0, Z0, X1, H, Z0 + 0.4, 'concrete-old');
-  box(solids, X0, 0, Z1 - 0.4, X1, H, Z1 + 1.4, 'concrete-old');
-  opening(o, 'e', X1, Z0, Z1, 0, H, [[-4, 8], [19.1, 20.5]], 'store-tile', 3.4);
-  box(solids, X1 - 0.3, 2.3, 19.1, X1, 3.4, 20.5, 'store-tile');
-  // Shop windows, blind with ivy.
-  for (const [a, b] of [[-18.5, -12], [-11, -5], [9, 14.8]]) {
-    box(decor, X1, 0.6, a, X1 + 0.03, 2.9, b, 'car-glass');
-    for (let z = a; z <= b + 0.01; z += (b - a) / 3) box(decor, X1, 0.5, z - 0.05, X1 + 0.07, 3, z + 0.05, 'bronze');
-  }
-  // Upper floors around a hall open to the sky.
-  const [hx0, hx1, hz0, hz1] = [-30, -18, -9, 7];
-  const T = 19.2;
-  const up = (x0: number, z0: number, x1: number, z1: number, h: number) => box(solids, x0, H, z0, x1, h, z1, 'store-tile');
-  up(hx1, Z0, X1, Z1 + 1.4, T);
-  up(X0 - 0.4, Z0, hx0, Z1 + 1.4, T - 3);
-  up(hx0, Z0, hx1, hz0, T - 5);
-  up(hx0, hz1, hx1, Z1 + 1.4, T);
-  box(solids, hx1 - 0.15, T, Z0 - 0.15, X1 + 0.15, T + 0.7, Z1 + 1.55, 'concrete-old');
-  const [E, w] = sideFrame(X0, Z0, X1, Z1 + 1.4, 'e');
-  // The front: rows of tall windows, cornices, the name, ivy pouring down.
-  for (let f = 0; f < 4; f++) {
-    const y = H + 0.9 + f * 3.6;
-    for (let u = -w + 1.2; u + 2.4 < w; u += 3.35) {
-      if (hash01(88, f, Math.round(u * 10)) < 0.1) continue;
-      wallQuad(P, E, u, y, u + 2.3, y + 2.2, -0.03, 'car-glass', 0.8);
-      block(P, E, u - 0.12, y - 0.16, -0.16, u + 2.42, y, 0, 'concrete-old', { sides: true });
-      wallQuad(P, E, u + 1.1, y, u + 1.2, y + 2.2, -0.05, 'bronze');
-    }
-    block(P, E, -w, y - 0.75, -0.3, w, y - 0.5, 0, 'concrete-old', { under: true });
-  }
-  ivy(P, E, -w, w, H, T + 0.6, 120, 0.85, false);
-  ivy(P, E, -w, w, H + 6, T + 0.6, 121, 0.7, false);
-  ivy(P, E, 5, 13.5, 0, 6, 122, 0.8);
-  box(decor, X1, H - 0.9, -3.6, X1 + 0.16, H + 0.7, 7.6, 'sg-store');
-  sign(o, X1, 8, -13, X1 + 1.5, 17, -12.75, 'sg-store-v');
-  const [N, wn] = sideFrame(X0, Z0, X1, Z1, 'n');
-  ivy(P, N, -wn, wn, 0, T, 123, 0.85);
-  // The hall.
-  box(decor, X0, 0, Z0, X1, 0.03, 15.6, 'store-floor');
-  box(decor, hx0 + 0.6, 0.02, hz0 + 0.6, hx1 - 0.6, 0.06, hz1 - 0.6, 'moss-ground');
-  for (const x of [-31, -24, -17, -12]) for (const z of [-14, 11]) box(solids, x - 0.35, 0, z - 0.35, x + 0.35, H, z + 0.35, 'store-tile');
-  for (const [x, z] of [[-31, -2], [-17, -6.5], [-17, 9]]) box(solids, x - 0.35, 0, z - 0.35, x + 0.35, H, z + 0.35, 'store-tile');
-  // Ivy down the inner walls of the hall.
-  for (const [a, b, c, d, s] of [[hx0, hz0 - 1, hx1, hz0, 's'], [hx0, hz1, hx1, hz1 + 1, 'n'], [hx0 - 1, hz0, hx0, hz1, 'e'], [hx1, hz0, hx1 + 1, hz1, 'w']] as Array<[number, number, number, number, Side]>) {
-    const [F, q] = sideFrame(a, b, c, d, s);
-    ivy(P, F, -q, q, H - 1.6, 14, 130 + a, 0.8, false);
-  }
-  leafyTree(o, -24, -1.5, 13, 4.6, 'leaf-card', 71);
-  for (let k = 0; k < 40; k++) tuft(P, hx0 + 0.8 + hash01(9, k) * 10.4, 0.05, hz0 + 0.8 + hash01(10, k) * 14.4, 1, 0.75, ['fern', 'wildflowers', 'grass-tuft', 'fern'][k % 4], k);
-  // Counters, a stopped escalator, a heap where the ceiling fell.
-  for (const [x, z, a, b] of [[-14, -10.5, 1.8, 0.45], [-14, 12.6, 2.2, 0.45], [-33.6, 4, 0.45, 2.4], [-33.6, -9, 0.45, 2.4], [-24, -17, 3, 0.45]]) {
-    box(solids, x - a, 0, z - b, x + a, 0.95, z + b, 'wood-dark');
-    box(decor, x - a - 0.05, 0.95, z - b - 0.05, x + a + 0.05, 1, z + b + 0.05, 'glass');
-  }
-  for (let i = 0; i < 12; i++) box(solids, -23 + i * 0.36, 0, 12.2, -22.64 + i * 0.36, Math.min(H, 0.32 * (i + 1)), 14, i % 2 ? 'metal' : 'black-iron');
-  rubble(o, -29, 10, 1.6, 9, 77);
-  for (const [x, z] of [[-13, 2], [-13, -15], [-33, -14], [-33, 12], [-24, 13]]) lights.push({ x, y: 3.6, z, I: 1.5 });
-  o.zones.push({ kind: 'piece', name: 'store', x0: -36, z0: -19, x1: -9.6, z1: 15 });
-
-  // --- Your room ---
-  const [rx0, rz0, rz1] = [-18.6, 16, 26.2];
-  box(solids, rx0 - 0.4, 0, rz0 - 0.4, rx0, H, rz1, 'my-wall');
-  box(solids, rx0, 0, rz0 - 0.4, X1 - 0.3, H, rz0, 'my-wall');
-  box(solids, X0, 0, 15.6, rx0 - 0.4, H, Z1, 'concrete-old'); // (nothing behind it)
-  box(solids, rx0, 3.2, rz0, X1 - 0.3, H, rz1, 'my-wall');
-  box(decor, rx0, 0, rz0, X1, 0.04, rz1, 'my-floor');
-  for (const [a, b, c, d] of [[rx0, rz1 - 0.02, X1 - 0.3, rz1], [X1 - 0.34, 20.5, X1 - 0.3, rz1], [X1 - 0.34, rz0, X1 - 0.3, 19.1]]) box(decor, a, 0, b, c, 3.2, d, 'my-wall');
-  box(decor, rx0, 0.04, rz0, rx0 + 0.03, 0.18, rz1, 'wood-dark');
-  sign(o, X1 + 0.02, 2.35, 18.9, X1 + 0.1, 2.85, 20.7, 'sg-myroom');
-  // Bed by the back wall.
-  box(solids, rx0 + 0.1, 0, 23.2, rx0 + 2.3, 0.42, 24.7, 'wood-dark');
-  box(solids, rx0 + 0.15, 0.42, 23.25, rx0 + 2.25, 0.62, 24.65, 'canvas');
-  box(decor, rx0 + 0.8, 0.6, 23.2, rx0 + 2.3, 0.68, 24.7, 'my-quilt');
-  box(decor, rx0 + 0.2, 0.62, 23.6, rx0 + 0.65, 0.76, 24.3, 'canvas');
-  box(solids, rx0, 0, 23.1, rx0 + 0.1, 1.1, 24.8, 'wood-dark');
-  o.props.push({ uid: 'bed', kind: 'spot', x: rx0 + 1.3, y: -0.35, z: 23.6, rotY: Math.PI });
-  // The weapon vault: a steel cabinet with a rack beside it.
-  box(solids, -15.4, 0, rz0, -12.4, 2.3, rz0 + 0.7, 'vault-steel');
-  box(decor, -13.93, 0.1, rz0 + 0.7, -13.87, 2.2, rz0 + 0.72, 'black-iron');
-  box(decor, -14.2, 1, rz0 + 0.7, -14.05, 1.3, rz0 + 0.76, 'bronze');
-  box(decor, -13.75, 1, rz0 + 0.7, -13.6, 1.3, rz0 + 0.76, 'bronze');
-  box(decor, -15.4, 2.02, rz0 + 0.7, -12.4, 2.12, rz0 + 0.72, 'hazard');
-  o.props.push({ uid: 'vault', kind: 'spot', x: -13.9, y: 0, z: rz0 + 0.72, rotY: 0 });
-  // A desk with a lamp, a shelf of books, a rug, a round window seat with plants.
-  box(solids, -11.4, 0.72, 24.9, -9.7, 0.78, 26, 'old-boards');
-  for (const x of [-11.3, -9.8]) box(solids, x - 0.05, 0, 25, x + 0.05, 0.72, 25.9, 'old-boards');
-  box(decor, -10, 0.78, 25.5, -9.8, 1.15, 25.7, 'lantern');
-  box(decor, -11, 0.78, 25.3, -10.5, 0.82, 25.7, 'pages');
-  box(solids, rx0 + 0.02, 0, 17, rx0 + 0.45, 2, 20.6, 'shelf');
-  box(decor, rx0 + 0.45, 0.3, 17.1, rx0 + 0.47, 1.8, 20.5, 'book-wall');
-  box(decor, -16.2, 0.04, 19, -12.2, 0.06, 22, 'red-carpet');
-  box(solids, -15, 0.4, 20, -13.6, 0.46, 21, 'old-boards');
-  for (const [x, z] of [[-10, 17], [-9.9, 22.4], [-17.9, 22]]) {
-    prism(P, x, z, 0.16, 0.22, 0.04, 0.4, 8, 'brick');
-    tuft(P, x, 0.38, z, 0.9, 1, 'fern', x);
-  }
-  lights.push({ x: -14, y: 2.7, z: 21, I: 3 }, { x: -10.4, y: 1.6, z: 25, I: 1.2 });
-  box(decor, -14.25, 2.75, 20.75, -13.75, 3.05, 21.25, 'lantern');
-  o.zones.push({ kind: 'piece', name: 'myroom', x0: rx0, z0: rz0, x1: X1 - 0.3, z1: rz1 });
 }
 
 /** The apartment block: open galleries facing the street, one door per level, stairs at the south end. */
@@ -788,14 +408,18 @@ function buildApartment(o: Out): void {
   o.zones.push({ kind: 'piece', name: 'apartment', x0: g0 - 2, z0, x1: x, z1: roofZ });
 }
 
-/** The seven doors around the fountain, each in a stone frame; the south side is the way in. */
-function buildBossRing(o: Out): void {
+/** Where a boss's door stands: x, z, the way it faces. */
+export function doorPlace(id: BossId): [number, number, number] {
+  const a = (((BOSS_IDS as BossId[]).indexOf(id) + 1) * Math.PI) / 4; // from the south, going round
+  return [SQUARE.x + Math.sin(a) * SQUARE.ring, SQUARE.z + Math.cos(a) * SQUARE.ring, a + Math.PI];
+}
+
+/** The doors around the fountain, each in a stone frame; the south side is the way in. */
+function buildBossRing(o: Out, ids: BossId[]): void {
   const P = o.polys;
-  BOSS_IDS.forEach((id, k) => {
-    const a = ((k + 1) * Math.PI) / 4; // from the south, going round
-    const x = SQUARE.x + Math.sin(a) * SQUARE.ring;
-    const z = SQUARE.z + Math.cos(a) * SQUARE.ring;
-    const rot = a + Math.PI; // facing the fountain
+  ids.forEach((id) => {
+    const k = (BOSS_IDS as BossId[]).indexOf(id);
+    const [x, z, rot] = doorPlace(id);
     const F = flatFrame(x, 0, z, rot);
     for (const s of [-1, 1]) block(P, F, s * 1.05 - 0.3, 0, -0.25, s * 1.05 + 0.3, 3, 0.45, 'fountain-stone', { sides: true, back: true });
     block(P, F, -1.55, 3, -0.35, 1.55, 3.6, 0.55, 'fountain-stone', { sides: true, back: true, under: true });
@@ -810,7 +434,6 @@ function buildBossRing(o: Out): void {
     }
     const [dx, , dz] = F(0, 0, 0.05);
     o.props.push({ uid: 'boss:' + id, kind: 'boss-door', x: dx, y: 0.02, z: dz, rotY: rot });
-    o.lights.push({ x: x + Math.sin(rot) * 1.6, y: 2.4, z: z + Math.cos(rot) * 1.6, I: 0.7 });
   });
 }
 
@@ -923,21 +546,46 @@ function buildRange(o: Out): void {
 // --- Cutting it into chunks -----------------------------------------------------
 
 let layout: Out | null = null;
+let crowd: Folk[] = [];
 type Cells = Map<string, { solids: Box[]; decor: Box[]; polys: Poly[]; props: Prop[]; zones: Zone[] }>;
 let cells: Cells | null = null;
+let doorCells: Cells = new Map();
+let doorKey = '';
 
-/** The whole town in world coordinates. */
+/** The whole town in world coordinates (without the bosses' doors). */
 export function townLayout(): Out {
   if (!layout) {
-    layout = build();
+    crowd = crowdOf(() => (layout = build()));
     occluders.length = 0;
-    for (const b of layout.solids) if (b.maxY > 3 && b.mat !== 'invisible' && b.mat !== 'hidden' && (b.maxX - b.minX) * (b.maxZ - b.minZ) > 6) occluders.push([b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ]);
+    for (const b of layout!.solids) if (b.maxY > 3 && b.mat !== 'invisible' && b.mat !== 'hidden' && (b.maxX - b.minX) * (b.maxZ - b.minZ) > 6) occluders.push([b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ]);
   }
-  return layout;
+  return layout!;
+}
+
+/** Everyone in town. */
+export function townPeople(): Folk[] {
+  townLayout();
+  return [...FOLK, ...crowd];
+}
+
+/** The doors of the bosses challenged so far, and only those (user design). */
+function doorsOf(ids: string[]): Cells {
+  const list = (BOSS_IDS as BossId[]).filter((id) => ids.includes(id));
+  if (list.join() !== doorKey) {
+    doorKey = list.join();
+    const o = emptyOut();
+    buildBossRing(o, list);
+    doorCells = cut(o);
+  }
+  return doorCells;
 }
 
 function cellsOf(): Cells {
-  if (cells) return cells;
+  return (cells ??= cut(townLayout()));
+}
+
+/** Cut a layout in world coordinates into chunks. */
+function cut(L: Out): Cells {
   const m: Cells = new Map();
   const cell = (cx: number, cz: number) => {
     const k = cx + ',' + cz;
@@ -945,7 +593,6 @@ function cellsOf(): Cells {
     if (!c) m.set(k, (c = { solids: [], decor: [], polys: [], props: [], zones: [] }));
     return c;
   };
-  const L = townLayout();
   const spread = (x0: number, z0: number, x1: number, z1: number, f: (cx: number, cz: number, a: number, b: number, c: number, d: number) => void) => {
     for (let cx = Math.floor(x0 / S); cx * S < x1; cx++)
       for (let cz = Math.floor(z0 / S); cz * S < z1; cz++) {
@@ -974,7 +621,7 @@ function cellsOf(): Cells {
     const [cx, cz] = [Math.floor(p.x / S), Math.floor(p.z / S)];
     cell(cx, cz).props.push({ ...p, x: p.x - cx * S, z: p.z - cz * S });
   }
-  return (cells = m);
+  return m;
 }
 
 const SUN = (() => {
@@ -1012,8 +659,11 @@ function townLight(cx: number, cz: number): LightSampler {
   return (x, y, z, nx, ny, nz) => {
     const sun = Math.max(0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]);
     const sky = 0.47 + 0.16 * Math.max(0, ny) - (ny < -0.5 ? 0.16 : 0);
-    const lit = shaded(x + nx * 0.1, y + 0.05, z + nz * 0.1, occ) ? 0 : 0.18 + sun * 0.66;
-    return Math.min(1.4, sky + lit + lamps(x, y, z, nx, ny, nz) * 0.75);
+    const dark = shaded(x + nx * 0.1, y + 0.05, z + nz * 0.1, occ);
+    const lit = dark ? 0 : 0.18 + sun * 0.66;
+    // Under a roof the lamps do the work: pools of light, never washed out.
+    const l = lamps(x, y, z, nx, ny, nz);
+    return dark ? Math.min(1.02, sky * 0.82 + l * 0.42) : Math.min(1.4, sky + lit + l * 0.75);
   };
 }
 
@@ -1037,26 +687,34 @@ export const levelSafeTown: LevelDefinition = {
   },
   generator: (ctx, cx, cz): ChunkData => {
     const c = cellsOf().get(cx + ',' + cz);
+    const d = doorsOf(ctx.doors ?? []).get(cx + ',' + cz);
     const data: ChunkData = {
       levelId: ctx.level.id, cx, cz, size: S,
-      solids: c ? c.solids.map((b) => ({ ...b })) : [],
+      solids: [...(c?.solids ?? []), ...(d?.solids ?? [])].map((b) => ({ ...b })),
       decor: c?.decor ?? [],
-      polys: c?.polys.length ? c.polys : undefined,
+      polys: c?.polys.length || d ? [...(c?.polys ?? []), ...(d?.polys ?? [])] : undefined,
       lights: [], floors: [], ceilings: [], items: [],
-      props: c ? c.props.map((p) => ({ ...p })) : [],
+      props: [...(c?.props ?? []), ...(d?.props ?? [])].map((p) => ({ ...p })),
       zones: c?.zones ?? [],
     };
     // The ground reaches past the edge, so nothing ends in mid-air.
-    if (cx >= -4 && cx <= 3 && cz >= -5 && cz <= 3) data.floors.push({ x0: 0, z0: 0, x1: S, z1: S, y: 0 });
+    if (cx >= -4 && cx <= 3 && cz >= -6 && cz <= 3) data.floors.push({ x0: 0, z0: 0, x1: S, z1: S, y: 0 });
     return data;
   },
   lightSampler: (_ctx, cx, cz) => townLight(cx, cz),
   setPieces: [
     { id: 'gate', name: '町の門', desc: '蔦に覆われた門。ここから外の階層へ出ていける。' },
     { id: 'apartment', name: '青葉ハイツ', desc: '一度訪れた階層につながる扉が並ぶマンション。' },
-    { id: 'store', name: '百貨店の跡', desc: '天井が抜け、吹き抜けに大きな木が育った百貨店。' },
-    { id: 'myroom', name: '自分の部屋', desc: '百貨店の一番手前。武器庫と寝床がある。' },
-    { id: 'fountain', name: '円い泉の広場', desc: '泉を囲んで、赤と金の扉が七つ立っている。' },
+    { id: 'store', name: '百貨店の跡', desc: '吹き抜けに大きな木が育った百貨店。調査隊員たちが天幕を張って暮らしている。' },
+    { id: 'myroom', name: '自分の部屋', desc: '百貨店の一番手前の小さな部屋。武器庫と寝床がある。' },
+    { id: 'hq', name: '調査本部', desc: '持ち帰られた記録が集まる、散らかった部屋。' },
+    { id: 'living', name: '二階の居住区', desc: '窓際の寝床、共同の食卓、並んだ寝台。' },
+    { id: 'lab', name: '研究所', desc: 'エンティティの検体と、アーモンドウォーターを調べている。' },
+    { id: 'hospital', name: '野戦病院', desc: '外で傷ついた隊員が運び込まれる天幕。' },
+    { id: 'camp', name: '野営地', desc: '焚き火を囲んで天幕が並ぶ。' },
+    { id: 'market', name: '市場の通り', desc: '持ち寄った品を並べる屋台。' },
+    { id: 'greenhouse', name: '温室', desc: '古い窓枠で組んだ温室。野菜を育てている。' },
+    { id: 'fountain', name: '円い泉の広場', desc: '泉を囲んで、一度挑んだ強敵の扉が立ち上がる。' },
     { id: 'spring', name: '露天の温泉', desc: '湯に浸かると、傷が癒えていく。' },
     { id: 'range', name: '射撃場', desc: '的のBOTが並ぶ練習場。' },
     { id: 'canteen', name: '食堂', desc: '調査隊員たちが集まる食堂。' },

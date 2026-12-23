@@ -275,23 +275,180 @@ export function buildAptDoor(p: Prop, light: number, number: string, label: stri
   return g;
 }
 
-/** Above a named boss's door: its name. */
-export function bossNamePlate(name: string): THREE.Object3D {
-  const m = part(geo('boss-plate', () => new THREE.PlaneGeometry(1.7, 0.36)), mat(0xffffff, 1.05, canvasTex('bossplate:' + name, 512, 108, (c) => {
+/** What stands for each named boss, drawn in gold in a box of 100 units around (0, 0). */
+const EMBLEMS: Record<string, (c: CanvasRenderingContext2D) => void> = {
+  // Seven stars about a long sword.
+  saint(c) {
+    c.fillRect(-3, -14, 6, 56);
+    c.fillRect(-13, -18, 26, 6);
+    c.beginPath();
+    c.arc(0, -26, 8, 0, 7);
+    c.fill();
+    for (let i = 0; i < 7; i++) {
+      const a = -Math.PI / 2 + ((i - 3) * Math.PI) / 4.2;
+      const [x, y] = [Math.cos(a) * 38, 6 + Math.sin(a) * 40];
+      c.beginPath();
+      for (let k = 0; k < 10; k++) c.lineTo(x + Math.cos(k * 0.628 - 1.57) * (k % 2 ? 3 : 7.5), y + Math.sin(k * 0.628 - 1.57) * (k % 2 ? 3 : 7.5));
+      c.fill();
+    }
+  },
+  // The bones of a great fish.
+  drifter(c) {
+    c.beginPath();
+    c.moveTo(-42, 0);
+    c.quadraticCurveTo(-34, -20, -14, -16);
+    c.lineTo(-14, 14);
+    c.quadraticCurveTo(-30, 14, -42, 0);
+    c.fill();
+    c.beginPath();
+    c.moveTo(-14, 0);
+    c.quadraticCurveTo(14, -8, 34, 0);
+    for (let i = 0; i < 5; i++) {
+      const x = -7 + i * 9;
+      c.moveTo(x, -20 + i * 2.6);
+      c.quadraticCurveTo(x + 7, 0, x, 19 - i * 2.6);
+    }
+    c.moveTo(45, -20);
+    c.lineTo(33, 0);
+    c.lineTo(45, 20);
+    c.stroke();
     c.fillStyle = '#2a0c10';
-    c.fillRect(0, 0, 512, 108);
-    c.strokeStyle = '#d8a83a';
-    c.lineWidth = 6;
-    c.strokeRect(4, 4, 504, 100);
-    c.fillStyle = '#ffe2a0';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    let size = 56;
-    do c.font = `bold ${size--}px serif`;
-    while (c.measureText(name).width > 470 && size > 16);
-    c.fillText(name, 256, 56);
-  })), 0, 3.3, 0.44);
-  return m;
+    c.beginPath();
+    c.arc(-27, -3, 4.5, 0, 7);
+    c.fill();
+  },
+  // A cracked mask with crescent eyes.
+  clown(c) {
+    c.beginPath();
+    c.ellipse(0, 4, 31, 38, 0, 0, 7);
+    c.fill();
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.arc(s * 32, -28, 11, 0, 7);
+      c.fill();
+    }
+    c.strokeStyle = c.fillStyle = '#2a0c10';
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.arc(s * 13, 0, 8, Math.PI, 0);
+      c.stroke();
+    }
+    c.beginPath();
+    c.arc(0, 10, 5, 0, 7);
+    c.fill();
+    c.beginPath();
+    c.arc(0, 12, 18, 0.35, Math.PI - 0.35);
+    c.stroke();
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.moveTo(8, -34);
+    c.lineTo(2, -22);
+    c.lineTo(10, -14);
+    c.stroke();
+  },
+  // Horns over a long flute.
+  piper(c) {
+    c.beginPath();
+    c.moveTo(-15, -16);
+    c.lineTo(15, -16);
+    c.lineTo(9, 18);
+    c.lineTo(0, 27);
+    c.lineTo(-9, 18);
+    c.fill();
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(s * 11, -16);
+      c.bezierCurveTo(s * 20, -40, s * 42, -34, s * 34, -6);
+      c.stroke();
+    }
+    c.save();
+    c.translate(4, 32);
+    c.rotate(-0.2);
+    c.fillRect(-42, -4, 84, 8);
+    c.fillStyle = '#2a0c10';
+    for (let i = 0; i < 6; i++) c.fillRect(-14 + i * 9, -1.5, 3.5, 3.5);
+    for (const s of [-1, 1]) c.fillRect(s * 6 - 3, -42, 6, 3);
+    c.restore();
+  },
+  // A board on a wave, a coin above.
+  surfer(c) {
+    c.beginPath();
+    c.arc(12, -26, 15, 0, 7);
+    c.stroke();
+    c.fillRect(9, -34, 6, 16);
+    c.save();
+    c.translate(-4, 6);
+    c.rotate(-0.3);
+    c.beginPath();
+    c.ellipse(0, 0, 37, 6, 0, 0, 7);
+    c.fill();
+    c.restore();
+    c.beginPath();
+    c.moveTo(-44, 32);
+    c.bezierCurveTo(-28, 12, -14, 40, 4, 28);
+    c.bezierCurveTo(18, 14, 26, 8, 40, 12);
+    c.bezierCurveTo(28, 16, 30, 30, 44, 34);
+    c.stroke();
+  },
+  // A saucer in the cross hairs.
+  gunner(c) {
+    c.beginPath();
+    c.arc(0, 0, 36, 0, 7);
+    c.stroke();
+    for (let i = 0; i < 4; i++) {
+      c.save();
+      c.rotate((i * Math.PI) / 2);
+      c.fillRect(-2.5, -46, 5, 18);
+      c.restore();
+    }
+    c.beginPath();
+    c.ellipse(0, 5, 27, 8, 0, 0, 7);
+    c.fill();
+    c.beginPath();
+    c.arc(0, 1, 13, Math.PI, 0);
+    c.fill();
+  },
+  // A circlet with two long feathers, a staff, a cloud.
+  sage(c) {
+    c.beginPath();
+    c.ellipse(0, -2, 22, 9, 0, 0, 7);
+    c.stroke();
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(s * 9, -10);
+      c.bezierCurveTo(s * 14, -44, s * 40, -48, s * 44, -22);
+      c.stroke();
+    }
+    c.fillRect(-44, 12, 88, 6);
+    c.fillRect(-46, 9, 12, 12);
+    c.fillRect(34, 9, 12, 12);
+    c.beginPath();
+    for (const [x, y, r] of [[-18, 34, 9], [-4, 30, 12], [12, 32, 10], [24, 36, 7]]) c.moveTo(x + r, y), c.arc(x, y, r, 0, 7);
+    c.fill();
+  },
+};
+
+/** Over a named boss's door: a medallion with its sign, no words. */
+export function bossEmblem(id: string): THREE.Object3D {
+  const g = new THREE.Group();
+  const tex = canvasTex('emblem:' + id, 256, 256, (c) => {
+    c.fillStyle = '#2a0c10';
+    c.fillRect(0, 0, 256, 256);
+    c.strokeStyle = c.fillStyle = '#ffd060';
+    c.lineWidth = 9;
+    c.beginPath();
+    c.arc(128, 128, 116, 0, 7);
+    c.stroke();
+    c.translate(128, 128);
+    c.scale(1.75, 1.75);
+    c.lineWidth = 5.5;
+    c.lineCap = c.lineJoin = 'round';
+    EMBLEMS[id]?.(c);
+  });
+  g.add(part(geo('emblem', () => new THREE.CircleGeometry(0.68, 32)), mat(0xffffff, 1.1, tex), 0, 0, 0.052));
+  g.add(part(geo('emblem-rim', () => new THREE.CylinderGeometry(0.76, 0.76, 0.09, 32).rotateX(Math.PI / 2)), mat(0xd8a83a, 1), 0, 0, 0));
+  g.position.set(0, 3.42, 0.47);
+  return g;
 }
 
 /** The door to a boss arena: crimson and gold, lit by itself, a glow around it - it can be told from far away. */

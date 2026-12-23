@@ -30,6 +30,8 @@ export interface Poly {
   uv: number[];
   /** Brightness multiplier (recesses, soffits). Default 1. */
   shade?: number;
+  /** Colour multiplier (linear r, g, b): many colours from one material. */
+  tint?: [number, number, number];
 }
 
 export interface LightPanel {
@@ -102,6 +104,8 @@ export interface Zone {
   kind: ZoneKind;
   /** Set piece id for kind 'piece'. */
   name?: string;
+  /** Only counts at or above this height (a zone on an upper floor). */
+  y0?: number;
   x0: number;
   z0: number;
   x1: number;

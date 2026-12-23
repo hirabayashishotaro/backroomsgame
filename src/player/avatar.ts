@@ -284,18 +284,19 @@ const plain = (top: number, legs: number, shoes = 0x1a1a1a, hands = SKIN): Outfi
  * colours, hair and gear by seed. `ace`: the woman at the gate - a dark coat
  * with orange bands, a red scarf, long hair tied back, a rifle on her back.
  */
-export function buildFolk(seed: number, ace = false): THREE.Group {
+export type FolkRole = 'plain' | 'medic' | 'lab' | 'patient' | 'cook';
+export function buildFolk(seed: number, ace = false, role: FolkRole = 'plain'): THREE.Group {
   const r = new Rng(seed ^ 0x70e4);
   const tone = ace ? 0xe8c2a0 : r.pick([0xe8c4a0, 0xd8b090, 0xc89a78, 0xf0d0b0, 0x9a6a4a]);
-  const top = ace ? 0x232a36 : r.pick([0xc87a2c, 0xc87a2c, 0x5c6a44, 0x3f5468, 0x8a7a58, 0x9a4a38]);
+  const top = role === 'lab' || role === 'medic' ? 0xe8ebe6 : role === 'cook' ? 0xe6dcc4 : role === 'patient' ? r.pick([0x9ab4b8, 0xb8c0a8]) : ace ? 0x232a36 : r.pick([0xc87a2c, 0xc87a2c, 0x5c6a44, 0x3f5468, 0x8a7a58, 0x9a4a38]);
   const o = plain(top, ace ? 0x2c2e34 : r.pick([0x3a3a34, 0x4a4436, 0x2e3a48, top]), ace ? 0x3a2418 : 0x2a2018, ace ? 0x2a2a2a : tone);
   const g = buildBody('none', o);
   const head = g.getObjectByName('head') as THREE.Mesh;
   head.material = mat(tone);
   const hair = mat(ace ? 0x2a1a16 : r.pick([0x1a1410, 0x2a1e16, 0x4a3020, 0x8a8278, 0x141414, 0x7a4a2a]));
   const long = ace || r.chance(0.45);
-  const helmet = !ace && r.chance(0.35);
-  const cap = !ace && !helmet && r.chance(0.3);
+  const helmet = !ace && role === 'plain' && r.chance(0.35);
+  const cap = !ace && role === 'plain' && !helmet && r.chance(0.3);
   add(head, new THREE.BoxGeometry(0.262, 0.085, 0.272), hair, 0, 0.14, 0.005, 'hair');
   add(head, new THREE.BoxGeometry(0.262, long ? 0.3 : 0.2, 0.035), hair, 0, long ? -0.01 : 0.04, 0.125);
   for (const s of [-1, 1]) add(head, new THREE.BoxGeometry(0.022, long ? 0.26 : 0.12, long ? 0.24 : 0.2), hair, s * 0.126, long ? 0 : 0.07, 0.02);
@@ -316,6 +317,25 @@ export function buildFolk(seed: number, ace = false): THREE.Group {
     const c = mat(r.pick([0x3a4a34, 0x2a3a5a, 0x7a3a2a]));
     add(head, new THREE.BoxGeometry(0.275, 0.08, 0.285), c, 0, 0.165, 0);
     add(head, new THREE.BoxGeometry(0.2, 0.018, 0.12), c, 0, 0.13, -0.19);
+  }
+  if (role === 'medic') {
+    for (const x of [-0.3, 0.3]) add(g, new THREE.BoxGeometry(0.13, 0.08, 0.15), mat(0xc83a34), x, 1.36, 0);
+    add(g, new THREE.BoxGeometry(0.05, 0.15, 0.01), mat(0xc83a34), 0, 1.36, -0.142);
+    add(g, new THREE.BoxGeometry(0.15, 0.05, 0.01), mat(0xc83a34), 0, 1.36, -0.142);
+    add(head, new THREE.BoxGeometry(0.18, 0.09, 0.02), mat(0xdce8ec), 0, -0.07, -0.13);
+  } else if (role === 'lab') {
+    add(g, new THREE.BoxGeometry(0.48, 0.4, 0.28), mat(0xe8ebe6), 0, 0.76, 0.008);
+    add(g, new THREE.BoxGeometry(0.02, 0.9, 0.01), mat(0x9aa29c), 0, 1.02, -0.14);
+    for (const x of [-0.055, 0.055]) add(head, new THREE.BoxGeometry(0.075, 0.055, 0.012), mat(0x6a9aa8), x, 0.02, -0.132);
+    add(g, new THREE.BoxGeometry(0.09, 0.05, 0.01), mat(0x3a7ab0), 0.13, 1.36, -0.14);
+  } else if (role === 'patient') {
+    add(head, new THREE.BoxGeometry(0.272, 0.07, 0.282), mat(0xf2eee2), 0, 0.09, 0.004);
+    if (r.chance(0.5)) add(g, new THREE.BoxGeometry(0.14, 0.3, 0.16), mat(0xf2eee2), 0.3, 1.1, 0);
+  } else if (role === 'cook') add(head, new THREE.BoxGeometry(0.27, 0.13, 0.28), mat(0xf4f0e4), 0, 0.2, 0);
+  if (role !== 'plain') {
+    const s0 = r.range(0.9, 1.04);
+    g.scale.setScalar(s0);
+    return g;
   }
   const band = mat(ace ? 0xe07a24 : 0xe4e8d8);
   add(g, new THREE.BoxGeometry(0.47, 0.035, 0.27), band, 0, 1.33, 0);
@@ -342,6 +362,61 @@ export function buildFolk(seed: number, ace = false): THREE.Group {
   const s = ace ? 0.97 : r.range(0.9, 1.05);
   g.scale.setScalar(s);
   return g;
+}
+
+let compactMat: THREE.MeshBasicMaterial | null = null;
+/**
+ * Draw a body with as few calls as possible: every limb becomes one mesh with
+ * its colours in the vertices (`still`: the whole body one mesh, for people
+ * who never move). `light` dims it to the room it is in.
+ */
+export function compactAvatar(g: THREE.Group, still = false, light = 1): void {
+  compactMat ??= new THREE.MeshBasicMaterial({ vertexColors: true });
+  g.updateMatrixWorld(true);
+  const merge = (parts: THREE.Object3D[], into: THREE.Object3D): THREE.Mesh => {
+    const inv = new THREE.Matrix4().copy(into.matrixWorld).invert();
+    const pos: number[] = [];
+    const col: number[] = [];
+    const v = new THREE.Vector3();
+    const old: THREE.Mesh[] = [];
+    for (const p of parts)
+      p.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        old.push(m);
+        const c = (m.material as THREE.MeshBasicMaterial).color;
+        const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
+        const k = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld);
+        const a = geo.getAttribute('position');
+        for (let i = 0; i < a.count; i++) {
+          v.fromBufferAttribute(a, i).applyMatrix4(k);
+          pos.push(v.x, v.y, v.z);
+          col.push(c.r * light, c.g * light, c.b * light);
+        }
+        if (geo !== m.geometry) geo.dispose();
+      });
+    for (const m of old) m.geometry.dispose(), (m.material as THREE.Material).dispose();
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    return new THREE.Mesh(out, compactMat!);
+  };
+  const LIMBS = ['legL', 'legR', 'armL', 'armR', 'head'];
+  const kids = [...g.children];
+  const rest = still ? kids : kids.filter((c) => !LIMBS.includes(c.name));
+  const body = merge(rest, g);
+  body.name = 'torso';
+  const limbs = still
+    ? []
+    : kids.filter((c) => LIMBS.includes(c.name)).map((c) => {
+        const pivot = new THREE.Group();
+        pivot.name = c.name;
+        pivot.position.copy(c.position);
+        pivot.add(merge([c], c));
+        return pivot;
+      });
+  g.clear();
+  g.add(body, ...limbs);
 }
 
 /** Entity cosplays: a plain body in the entity's colours, its head (or hat) on top. */

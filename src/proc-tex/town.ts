@@ -594,16 +594,232 @@ function storeFloor(): HTMLCanvasElement {
   return c;
 }
 
+/** Pictures instead of words (user wish: hardly any writing on signs). Drawn in a box of 100 units around (0, 0). */
+const ICONS: Record<string, (g: Ctx) => void> = {
+  leaf(g) {
+    for (const a of [-0.75, 0, 0.75]) {
+      g.save();
+      g.rotate(a);
+      g.beginPath();
+      g.moveTo(0, 34);
+      g.bezierCurveTo(-26, 4, -16, -30, 0, -46);
+      g.bezierCurveTo(16, -30, 26, 4, 0, 34);
+      g.fill();
+      g.restore();
+    }
+    g.fillRect(-3, 26, 6, 22);
+  },
+  bowl(g) {
+    g.beginPath();
+    g.arc(0, 2, 38, 0, Math.PI);
+    g.fill();
+    g.fillRect(-18, 38, 36, 7);
+    for (const x of [-16, 0, 16]) {
+      g.beginPath();
+      g.moveTo(x, -8);
+      g.bezierCurveTo(x - 12, -20, x + 12, -30, x, -42);
+      g.stroke();
+    }
+  },
+  guns(g) {
+    // A rifle, side on.
+    g.fillRect(-48, -14, 58, 8);
+    g.fillRect(-46, -20, 6, 8);
+    g.fillRect(-14, -18, 36, 18);
+    g.beginPath();
+    g.moveTo(20, -16);
+    g.lineTo(48, -8);
+    g.lineTo(48, 14);
+    g.lineTo(20, 0);
+    g.fill();
+    g.fillRect(-8, 0, 13, 24);
+    g.beginPath();
+    g.moveTo(11, 0);
+    g.lineTo(21, 0);
+    g.lineTo(26, 18);
+    g.lineTo(16, 18);
+    g.fill();
+  },
+  clock(g) {
+    g.beginPath();
+    g.arc(0, 0, 38, 0, 7);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(0, -24);
+    g.lineTo(0, 0);
+    g.lineTo(18, 10);
+    g.stroke();
+  },
+  glasses(g) {
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.arc(s * 22, 0, 17, 0, 7);
+      g.stroke();
+    }
+    g.fillRect(-6, -4, 12, 6);
+  },
+  note(g) {
+    g.beginPath();
+    g.ellipse(-18, 30, 14, 10, -0.4, 0, 7);
+    g.ellipse(24, 22, 14, 10, -0.4, 0, 7);
+    g.fill();
+    g.fillRect(-9, -34, 6, 64);
+    g.fillRect(33, -42, 6, 64);
+    g.fillRect(-9, -42, 48, 14);
+  },
+  book(g) {
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(0, -20);
+      g.quadraticCurveTo(s * 20, -36, s * 42, -24);
+      g.lineTo(s * 42, 26);
+      g.quadraticCurveTo(s * 20, 14, 0, 30);
+      g.stroke();
+    }
+  },
+  key(g) {
+    g.beginPath();
+    g.arc(-22, 0, 17, 0, 7);
+    g.stroke();
+    g.fillRect(-6, -4, 50, 8);
+    g.fillRect(24, 0, 7, 18);
+    g.fillRect(36, 0, 7, 14);
+  },
+  door(g) {
+    g.strokeRect(-22, -42, 44, 84);
+    g.beginPath();
+    g.arc(12, 4, 4, 0, 7);
+    g.fill();
+  },
+  spring(g) {
+    g.beginPath();
+    g.ellipse(0, 22, 42, 19, 0, -0.5, Math.PI + 0.5);
+    g.stroke();
+    for (const x of [-18, 0, 18]) {
+      g.beginPath();
+      g.moveTo(x, 20);
+      g.bezierCurveTo(x - 15, 2, x + 15, -14, x, x ? -30 : -44);
+      g.stroke();
+    }
+  },
+  target(g) {
+    for (const r of [40, 25]) {
+      g.beginPath();
+      g.arc(0, 0, r, 0, 7);
+      g.stroke();
+    }
+    g.beginPath();
+    g.arc(0, 0, 10, 0, 7);
+    g.fill();
+  },
+  exit(g) {
+    g.strokeRect(2, -40, 40, 80);
+    g.beginPath();
+    g.moveTo(-46, -8);
+    g.lineTo(-14, -8);
+    g.lineTo(-14, -24);
+    g.lineTo(14, 0);
+    g.lineTo(-14, 24);
+    g.lineTo(-14, 8);
+    g.lineTo(-46, 8);
+    g.fill();
+  },
+  bed(g) {
+    g.fillRect(-44, -26, 7, 58);
+    g.fillRect(-44, 8, 88, 12);
+    g.fillRect(37, 0, 7, 32);
+    g.beginPath();
+    g.arc(-24, -5, 10, 0, 7);
+    g.fill();
+    g.fillRect(-10, -8, 46, 14);
+  },
+  play(g) {
+    g.beginPath();
+    g.moveTo(-24, -36);
+    g.lineTo(38, 0);
+    g.lineTo(-24, 36);
+    g.fill();
+  },
+  cross(g) {
+    g.fillRect(-13, -42, 26, 84);
+    g.fillRect(-42, -13, 84, 26);
+  },
+  flask(g) {
+    g.beginPath();
+    g.moveTo(-10, -42);
+    g.lineTo(-10, -12);
+    g.lineTo(-36, 36);
+    g.lineTo(36, 36);
+    g.lineTo(10, -12);
+    g.lineTo(10, -42);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(-24, 12);
+    g.lineTo(24, 12);
+    g.lineTo(34, 34);
+    g.lineTo(-34, 34);
+    g.fill();
+    g.fillRect(-17, -46, 34, 7);
+  },
+  tent(g) {
+    g.beginPath();
+    g.moveTo(-46, 34);
+    g.lineTo(0, -38);
+    g.lineTo(46, 34);
+    g.lineTo(14, 34);
+    g.lineTo(0, 2);
+    g.lineTo(-14, 34);
+    g.fill();
+  },
+  fountain(g) {
+    g.beginPath();
+    g.ellipse(0, 28, 42, 12, 0, 0, 7);
+    g.stroke();
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(0, 26);
+      g.bezierCurveTo(0, -50, s * 30, -50, s * 30, 18);
+      g.stroke();
+    }
+  },
+};
+
+function icon(g: Ctx, name: string, x: number, y: number, size: number, color: string): void {
+  g.save();
+  g.translate(x, y);
+  g.scale(size / 100, size / 100);
+  g.fillStyle = g.strokeStyle = color;
+  g.lineWidth = 7;
+  g.lineCap = g.lineJoin = 'round';
+  ICONS[name](g);
+  g.restore();
+}
+
 interface SignOpt {
   w: number;
   h: number;
   bg: string;
   fg: string;
-  text: string;
-  sub?: string;
-  size: number;
-  vertical?: boolean;
+  /** Pictures along the board (down it, when it is tall). */
+  icons?: string[];
+  /** A few Latin letters at most. */
+  text?: string;
+  size?: number;
   border?: string;
+}
+
+/** Flakes of paint gone, rust from the edges. */
+function weather(g: Ctx, rng: Rng, w: number, h: number): void {
+  for (let i = 0; i < 60; i++) {
+    const edge = rng.chance(0.7);
+    const x = edge && rng.chance(0.5) ? rng.pick([0, w]) + rng.range(-14, 14) : rng.float() * w;
+    const y = edge ? rng.pick([0, h]) + rng.range(-10, 10) : rng.float() * h;
+    g.fillStyle = `rgba(${rng.pick(['122,72,38', '96,58,34', '150,140,116'])},${rng.range(0.25, 0.8)})`;
+    g.beginPath();
+    g.ellipse(x, y, rng.range(2, 12), rng.range(2, 8), rng.float() * 3, 0, 7);
+    g.fill();
+  }
+  grain(g, rng, w, h, 18);
 }
 
 /** A painted signboard, faded and rusty at the rims. */
@@ -621,49 +837,33 @@ function signTex(o: SignOpt, seed: number): HTMLCanvasElement {
   g.fillStyle = o.fg;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = `bold ${o.size}px "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif`;
-  if (o.vertical) {
-    const ch = [...o.text];
-    const step = (o.h * 0.92) / ch.length;
-    ch.forEach((t, i) => g.fillText(t, o.w / 2, o.h * 0.04 + step * (i + 0.5)));
-  } else {
-    g.fillText(o.text, o.w / 2, o.sub ? o.h * 0.42 : o.h * 0.53);
-    if (o.sub) {
-      g.font = `${o.size * 0.34}px sans-serif`;
-      g.fillText(o.sub, o.w / 2, o.h * 0.8);
-    }
-  }
-  // Weather: flakes of paint gone, rust from the edges.
-  for (let i = 0; i < 60; i++) {
-    const edge = rng.chance(0.7);
-    const x = edge && rng.chance(0.5) ? rng.pick([0, o.w]) + rng.range(-14, 14) : rng.float() * o.w;
-    const y = edge ? rng.pick([0, o.h]) + rng.range(-10, 10) : rng.float() * o.h;
-    g.fillStyle = `rgba(${rng.pick(['122,72,38', '96,58,34', '150,140,116'])},${rng.range(0.25, 0.8)})`;
-    g.beginPath();
-    g.ellipse(x, y, rng.range(2, 12), rng.range(2, 8), rng.float() * 3, 0, 7);
-    g.fill();
-  }
-  grain(g, rng, o.w, o.h, 18);
+  g.font = `bold ${o.size ?? 60}px "Arial Narrow", Arial, sans-serif`;
+  const icons = o.icons ?? [];
+  if (o.h > o.w) icons.forEach((n, i) => icon(g, n, o.w / 2, (o.h * (i + 0.5)) / icons.length, o.w * 0.74, o.fg));
+  else if (o.text) {
+    g.fillText(o.text, o.w / 2, o.h * 0.54);
+    const tw = g.measureText(o.text).width / 2 + o.h * 0.62;
+    icons.forEach((n, i) => icon(g, n, o.w / 2 + (i % 2 ? 1 : -1) * tw, o.h / 2, o.h * 0.74, o.fg));
+  } else icons.forEach((n, i) => icon(g, n, (o.w * (i + 0.5)) / icons.length, o.h / 2, o.h * 0.76, o.fg));
+  weather(g, rng, o.w, o.h);
   return c;
 }
 
 function roadSign(): HTMLCanvasElement {
   const [c, g] = make(512, 260);
-  const rng = new Rng(40150);
   g.fillStyle = '#2a5a8c';
   g.fillRect(0, 0, 512, 260);
-  g.strokeStyle = '#e8ecea';
+  g.strokeStyle = g.fillStyle = '#e8ecea';
   g.lineWidth = 6;
   g.strokeRect(10, 10, 492, 240);
-  g.fillStyle = g.strokeStyle;
   g.lineWidth = 16;
   g.beginPath();
-  g.moveTo(256, 236);
-  g.lineTo(256, 84);
-  g.moveTo(140, 158);
-  g.lineTo(372, 158);
+  g.moveTo(256, 240);
+  g.lineTo(256, 104);
+  g.moveTo(166, 176);
+  g.lineTo(346, 176);
   g.stroke();
-  for (const [x, y, a] of [[256, 62, 0], [118, 158, -Math.PI / 2], [394, 158, Math.PI / 2]]) {
+  for (const [x, y, a] of [[256, 88, 0], [146, 176, -Math.PI / 2], [366, 176, Math.PI / 2]]) {
     g.save();
     g.translate(x, y);
     g.rotate(a);
@@ -674,18 +874,307 @@ function roadSign(): HTMLCanvasElement {
     g.fill();
     g.restore();
   }
-  g.font = 'bold 34px sans-serif';
-  g.textAlign = 'center';
-  g.fillText('円い泉', 370, 66);
-  g.fillText('射撃場', 86, 112);
-  g.fillText('温泉', 436, 112);
-  for (let i = 0; i < 34; i++) {
-    g.fillStyle = `rgba(120,74,42,${rng.range(0.3, 0.7)})`;
+  icon(g, 'fountain', 206, 58, 74, '#e8ecea');
+  icon(g, 'flask', 310, 58, 70, '#e8ecea');
+  icon(g, 'target', 76, 176, 84, '#e8ecea');
+  icon(g, 'spring', 436, 176, 88, '#e8ecea');
+  weather(g, new Rng(40150), 512, 260);
+  return c;
+}
+
+/** Wavy pretend handwriting. */
+function scribble(g: Ctx, rng: Rng, x: number, y: number, w: number, lines: number, step = 9): void {
+  for (let i = 0; i < lines; i++) {
     g.beginPath();
-    g.ellipse(rng.float() * 512, rng.pick([0, 260]) + rng.range(-14, 14), rng.range(4, 20), rng.range(3, 12), 0, 0, 7);
+    const l = w * rng.range(0.5, 1);
+    for (let t = 0; t <= l; t += 3) g.lineTo(x + t, y + i * step + Math.sin(t * 1.3 + i) * rng.range(0.5, 2.4));
+    g.stroke();
+  }
+}
+
+/** Cork, photographs of things in corridors, notes, red string from pin to pin. */
+function corkBoard(): HTMLCanvasElement {
+  const [c, g] = make(512, 460);
+  const rng = new Rng(40170);
+  g.fillStyle = '#a87c4c';
+  g.fillRect(0, 0, 512, 460);
+  grain(g, rng, 512, 460, 46);
+  const pins: Array<[number, number]> = [];
+  for (let i = 0; i < 24; i++) {
+    const [x, y] = [30 + (i % 6) * 84 + rng.range(-14, 14), 46 + Math.floor(i / 6) * 108 + rng.range(-18, 18)];
+    g.save();
+    g.translate(x, y);
+    g.rotate(rng.range(-0.22, 0.22));
+    const photo = i % 3 !== 1;
+    g.fillStyle = photo ? '#efeadc' : rng.pick(['#f2e27a', '#f0ece0', '#c8e0ec', '#f0b8a0']);
+    g.fillRect(-34, -32, 68, photo ? 78 : 60);
+    if (photo) {
+      g.fillStyle = rng.pick(['#4a4428', '#1c2024', '#3a4a50', '#5a5230']);
+      g.fillRect(-28, -26, 56, 52);
+      // A corridor running away, a shape in it.
+      g.strokeStyle = 'rgba(230,220,170,0.5)';
+      g.lineWidth = 1.5;
+      for (const [a, b] of [[-28, -26], [28, -26], [28, 26], [-28, 26]]) {
+        g.beginPath();
+        g.moveTo(a, b);
+        g.lineTo(a * 0.2, b * 0.2);
+        g.stroke();
+      }
+      g.fillStyle = 'rgba(6,6,8,0.92)';
+      const k = rng.range(0.6, 1.3);
+      g.beginPath();
+      g.ellipse(rng.range(-8, 8), 8, 6 * k, 14 * k, 0, 0, 7);
+      g.fill();
+    } else {
+      g.strokeStyle = '#4a4a50';
+      g.lineWidth = 1.6;
+      scribble(g, rng, -28, -20, 54, 5, 9);
+    }
+    g.restore();
+    pins.push([x, y - 26]);
+  }
+  g.strokeStyle = '#c02a22';
+  g.lineWidth = 2.4;
+  g.beginPath();
+  for (let i = 0; i < 13; i++) g.lineTo(...pins[(i * 7) % 24]);
+  g.stroke();
+  for (const [x, y] of pins) {
+    g.fillStyle = '#c8281e';
+    g.beginPath();
+    g.arc(x, y, 5, 0, 7);
     g.fill();
   }
-  grain(g, rng, 512, 260, 16);
+  return c;
+}
+
+/** A plan of rooms that do not add up, marked in red. */
+function floorPlan(): HTMLCanvasElement {
+  const [c, g] = make(512, 320);
+  const rng = new Rng(40171);
+  g.fillStyle = '#d9cda4';
+  g.fillRect(0, 0, 512, 320);
+  g.strokeStyle = 'rgba(60,90,130,0.25)';
+  g.lineWidth = 1;
+  for (let i = 0; i < 512; i += 16) g.strokeRect(i, -1, 16, 330), g.strokeRect(-1, i, 520, 16);
+  g.strokeStyle = '#2c3c5a';
+  g.lineWidth = 3;
+  const room = (x: number, y: number, w: number, h: number, d: number) => {
+    if (d === 0 || w < 44 || h < 44) {
+      g.strokeRect(x, y, w, h);
+      g.fillStyle = '#d9cda4';
+      if (rng.chance(0.8)) g.fillRect(x + w * 0.35, y - 3, 14, 6);
+      if (rng.chance(0.6)) g.fillRect(x - 3, y + h * 0.4, 6, 14);
+      return;
+    }
+    const k = rng.range(0.32, 0.68);
+    if (w > h) room(x, y, w * k, h, d - 1), room(x + w * k, y, w * (1 - k), h, d - 1);
+    else room(x, y, w, h * k, d - 1), room(x, y + h * k, w, h * (1 - k), d - 1);
+  };
+  room(24, 20, 464, 280, 6);
+  g.strokeStyle = g.fillStyle = '#c0322a';
+  g.lineWidth = 3.4;
+  g.beginPath();
+  g.moveTo(40, 280);
+  for (let i = 0; i < 9; i++) g.lineTo(60 + i * 48, rng.range(40, 280));
+  g.stroke();
+  for (let i = 0; i < 6; i++) {
+    const [x, y] = [rng.range(50, 460), rng.range(40, 280)];
+    g.beginPath();
+    g.moveTo(x - 9, y - 9);
+    g.lineTo(x + 9, y + 9);
+    g.moveTo(x + 9, y - 9);
+    g.lineTo(x - 9, y + 9);
+    g.stroke();
+  }
+  g.beginPath();
+  g.arc(370, 110, 34, 0, 7);
+  g.stroke();
+  blotch(g, 512, rng, 4, '110,70,30', 0.35, 20, 60);
+  return c;
+}
+
+function whiteBoard(): HTMLCanvasElement {
+  const [c, g] = make(512, 400);
+  const rng = new Rng(40172);
+  g.fillStyle = '#eef0ec';
+  g.fillRect(0, 0, 512, 400);
+  blotch(g, 512, rng, 14, '90,110,140', 0.16, 30, 110);
+  const pen = ['#22407a', '#b02a24', '#1e2024', '#2a6a3a'];
+  for (let i = 0; i < 6; i++) {
+    g.strokeStyle = pen[i % 4];
+    g.lineWidth = 2.4;
+    scribble(g, rng, 24 + (i % 3) * 165, 34 + Math.floor(i / 3) * 210, 140, 6, 13);
+  }
+  // Boxes and arrows, a curve on axes, something with too many legs.
+  g.strokeStyle = pen[1];
+  g.lineWidth = 4;
+  g.strokeRect(40, 140, 90, 50);
+  g.strokeRect(200, 130, 90, 50);
+  g.beginPath();
+  g.moveTo(132, 165);
+  g.lineTo(196, 155);
+  g.lineTo(182, 146);
+  g.moveTo(196, 155);
+  g.lineTo(184, 168);
+  g.stroke();
+  g.strokeStyle = pen[2];
+  g.beginPath();
+  g.moveTo(350, 110);
+  g.lineTo(350, 210);
+  g.lineTo(480, 210);
+  g.stroke();
+  g.strokeStyle = pen[0];
+  g.beginPath();
+  for (let x = 0; x < 120; x += 4) g.lineTo(355 + x, 205 - 88 * Math.exp(-((x - 50) ** 2) / 700));
+  g.stroke();
+  g.strokeStyle = pen[2];
+  g.beginPath();
+  g.arc(240, 330, 20, 0, 7);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * 6.28;
+    g.moveTo(240 + Math.cos(a) * 20, 330 + Math.sin(a) * 20);
+    g.lineTo(240 + Math.cos(a + 0.2) * 46, 330 + Math.sin(a + 0.2) * 34);
+  }
+  g.stroke();
+  g.strokeStyle = pen[1];
+  g.beginPath();
+  g.ellipse(240, 330, 72, 54, 0, 0, 7);
+  g.stroke();
+  return c;
+}
+
+/** A chart of something that ought not to have a chart. */
+function anatomy(): HTMLCanvasElement {
+  const [c, g] = make(320, 440);
+  const rng = new Rng(40173);
+  g.fillStyle = '#e6dcc0';
+  g.fillRect(0, 0, 320, 440);
+  g.strokeStyle = g.fillStyle = '#2a2622';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.ellipse(160, 84, 34, 44, 0, 0, 7);
+  g.fill();
+  g.beginPath();
+  g.moveTo(160, 120);
+  g.quadraticCurveTo(110, 190, 138, 290);
+  g.lineTo(184, 290);
+  g.quadraticCurveTo(210, 190, 160, 120);
+  g.fill();
+  g.lineWidth = 9;
+  for (const s of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(160 + s * 16, 160);
+    g.quadraticCurveTo(160 + s * 84, 210, 160 + s * 70, 330);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(160 + s * 12, 280);
+    g.lineTo(160 + s * 24, 410);
+    g.stroke();
+  }
+  g.fillStyle = '#e6dcc0';
+  for (const s of [-1, 1]) {
+    g.beginPath();
+    g.arc(160 + s * 14, 76, 6, 0, 7);
+    g.fill();
+  }
+  for (let i = -3; i <= 3; i++) g.fillRect(158 + i * 7, 102 - Math.abs(i) * 2, 5, 7);
+  g.strokeStyle = '#a03a2a';
+  g.lineWidth = 1.8;
+  for (const [x, y, u] of [[180, 74, 1], [128, 200, -1], [196, 230, 1], [92, 300, -1], [184, 380, 1]] as const) {
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(160 + u * 100, y - 16);
+    g.stroke();
+    scribble(g, rng, u > 0 ? 262 : 14, y - 26, 44, 3, 7);
+  }
+  blotch(g, 440, rng, 5, '120,80,30', 0.25, 20, 60);
+  return c;
+}
+
+/** The bottle, taken apart in drawings and curves. */
+function waterChart(): HTMLCanvasElement {
+  const [c, g] = make(320, 400);
+  const rng = new Rng(40174);
+  g.fillStyle = '#eeeade';
+  g.fillRect(0, 0, 320, 400);
+  g.fillStyle = '#d8e6ea';
+  g.strokeStyle = '#3a4a5a';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.roundRect(34, 90, 74, 200, 14);
+  g.fill();
+  g.stroke();
+  g.fillStyle = '#e0c060';
+  g.fillRect(36, 150, 70, 70);
+  g.fillStyle = '#3a6ab0';
+  g.fillRect(56, 62, 30, 28);
+  g.lineWidth = 1.8;
+  for (let i = 0; i < 5; i++) {
+    g.beginPath();
+    g.moveTo(110, 110 + i * 40);
+    g.lineTo(150, 100 + i * 42);
+    g.stroke();
+    scribble(g, rng, 154, 94 + i * 42, 140, 2, 10);
+  }
+  g.strokeStyle = '#b0482a';
+  g.lineWidth = 3;
+  g.beginPath();
+  for (let x = 0; x < 260; x += 4) g.lineTo(30 + x, 370 - 46 * Math.abs(Math.sin(x * 0.05)) * Math.exp(-x / 160));
+  g.stroke();
+  return c;
+}
+
+/** What is on the monitors. */
+function screen(kind: number): HTMLCanvasElement {
+  const [c, g] = make(256, 192);
+  const rng = new Rng(40180 + kind);
+  g.fillStyle = ['#06140c', '#08101c', '#0c0e12', '#140a0a'][kind];
+  g.fillRect(0, 0, 256, 192);
+  if (kind === 0) {
+    g.strokeStyle = '#4ce08a';
+    g.lineWidth = 2;
+    for (let i = 0; i < 26; i++) g.strokeRect(Math.floor(rng.float() * 14) * 17 + 6, Math.floor(rng.float() * 10) * 17 + 8, rng.pick([17, 34, 51]), rng.pick([17, 34]));
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle = i ? '#f0c040' : '#ff4a3a';
+      g.beginPath();
+      g.arc(rng.range(20, 236), rng.range(20, 172), 5, 0, 7);
+      g.fill();
+    }
+  } else if (kind === 1) {
+    for (let k = 0; k < 4; k++) {
+      g.strokeStyle = ['#5ac8ff', '#6cff9a', '#ffc24a', '#ff6a6a'][k];
+      g.lineWidth = 2;
+      g.beginPath();
+      for (let x = 0; x < 256; x += 2) g.lineTo(x, 28 + k * 44 + Math.sin(x * (0.05 + k * 0.06)) * 9 * (0.4 + rng.float() * 0.7) - (x % 64 < 6 ? 14 : 0));
+      g.stroke();
+    }
+  } else if (kind === 2) {
+    for (let y = 10; y < 186; y += 9)
+      for (let x = 8, n = rng.int(3, 9); n-- > 0; ) {
+        const w = rng.range(8, 34);
+        g.fillStyle = rng.pick(['#9adfae', '#9adfae', '#d8dcc8', '#e8b05a']);
+        g.fillRect(x, y, w, 4);
+        x += w + 6;
+      }
+  } else {
+    // Something looking back at the camera.
+    blotch(g, 256, rng, 12, '150,140,110', 0.3, 20, 70);
+    g.fillStyle = '#050505';
+    g.beginPath();
+    g.ellipse(140, 120, 34, 74, 0, 0, 7);
+    g.fill();
+    g.fillStyle = '#f4f0d8';
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.arc(140 + s * 12, 74, 5, 0, 7);
+      g.fill();
+    }
+    g.strokeStyle = '#ff5040';
+    g.lineWidth = 3;
+    g.strokeRect(92, 34, 98, 150);
+  }
+  g.fillStyle = 'rgba(0,0,0,0.22)';
+  for (let y = 0; y < 192; y += 3) g.fillRect(0, y, 256, 1);
   return c;
 }
 
@@ -727,22 +1216,34 @@ export const TOWN_TEXTURES: Record<string, () => HTMLCanvasElement> = {
   'worn-paint': wornPaint,
   bamboo,
   corrugated,
-  'sg-arch': S({ w: 1024, h: 128, bg: '#e6dcbc', fg: '#3c5a34', text: '木 漏 れ 日 町 通 り', size: 84, border: '#5a7a4a' }, 40151),
-  'sg-clock': S({ w: 128, h: 512, bg: '#3a4a5c', fg: '#ece4cc', text: '時計と眼鏡', size: 92, vertical: true, border: '#b8a878' }, 40152),
-  'sg-records': S({ w: 128, h: 768, bg: '#8c3c34', fg: '#f2e6c8', text: '貸本と楽器', size: 100, vertical: true, border: '#e0c890' }, 40153),
-  'sg-canteen': S({ w: 1024, h: 100, bg: '#7a2f28', fg: '#f4e8cc', text: '食堂 ひだまり', size: 70 }, 40154),
-  'sg-armour': S({ w: 1024, h: 108, bg: '#4a5548', fg: '#efe6c8', text: '武器係 修理と貸出', size: 72 }, 40155),
-  'sg-store': S({ w: 1024, h: 148, bg: '#3f5a48', fg: '#f0e4bc', text: '緑 風 百 貨 店', size: 104, border: '#c8b070' }, 40156),
-  'sg-store-v': S({ w: 128, h: 768, bg: '#d8ccaa', fg: '#7a3a30', text: '緑風百貨店', size: 104, vertical: true }, 40157),
-  'sg-apt': S({ w: 128, h: 512, bg: '#dcd2b4', fg: '#3a5a44', text: '青葉ハイツ', size: 88, vertical: true }, 40158),
-  'sg-apt-plate': S({ w: 256, h: 220, bg: '#46564a', fg: '#ece4cc', text: '青葉ハイツ', sub: '1F–5F', size: 44, border: '#c8bc90' }, 40159),
-  'sg-spring': S({ w: 1024, h: 104, bg: '#6a4a30', fg: '#f4e6c4', text: '♨ 露天の湯', size: 76 }, 40160),
-  'sg-range': S({ w: 1024, h: 104, bg: '#3c4a3c', fg: '#ecdfb8', text: '射 撃 場', size: 78 }, 40161),
-  'sg-out': S({ w: 512, h: 128, bg: '#2f6a4a', fg: '#f4f2e4', text: '外の階層へ', size: 78, border: '#f4f2e4' }, 40162),
-  'sg-myroom': S({ w: 512, h: 144, bg: '#8a6a44', fg: '#f8eed0', text: 'あなたの部屋', size: 72, border: '#5c4428' }, 40163),
-  'sg-start': S({ w: 256, h: 200, bg: '#2a3430', fg: '#8cf0a0', text: '開始', sub: '30秒', size: 84 }, 40164),
+  'sg-arch': S({ w: 1024, h: 128, bg: '#e6dcbc', fg: '#3c5a34', icons: ['leaf', 'leaf'], text: 'SAFE ZONE', size: 88, border: '#5a7a4a' }, 40151),
+  'sg-clock': S({ w: 128, h: 512, bg: '#3a4a5c', fg: '#ece4cc', icons: ['clock', 'glasses', 'clock'], border: '#b8a878' }, 40152),
+  'sg-records': S({ w: 128, h: 768, bg: '#8c3c34', fg: '#f2e6c8', icons: ['note', 'book', 'note', 'book'], border: '#e0c890' }, 40153),
+  'sg-canteen': S({ w: 1024, h: 100, bg: '#7a2f28', fg: '#f4e8cc', icons: ['bowl', 'bowl', 'bowl'] }, 40154),
+  'sg-armour': S({ w: 1024, h: 108, bg: '#4a5548', fg: '#efe6c8', icons: ['guns', 'guns', 'guns'] }, 40155),
+  'sg-store': S({ w: 1024, h: 148, bg: '#3f5a48', fg: '#f0e4bc', icons: ['leaf', 'tent', 'bed', 'leaf'], border: '#c8b070' }, 40156),
+  'sg-store-v': S({ w: 128, h: 480, bg: '#d8ccaa', fg: '#4a6a44', icons: ['leaf', 'leaf', 'leaf'] }, 40157),
+  'sg-apt': S({ w: 128, h: 512, bg: '#dcd2b4', fg: '#3a5a44', icons: ['key', 'door', 'door'] }, 40158),
+  'sg-apt-plate': S({ w: 256, h: 220, bg: '#46564a', fg: '#ece4cc', icons: ['key'], border: '#c8bc90' }, 40159),
+  'sg-spring': S({ w: 1024, h: 104, bg: '#6a4a30', fg: '#f4e6c4', icons: ['spring', 'spring', 'spring'] }, 40160),
+  'sg-range': S({ w: 1024, h: 104, bg: '#3c4a3c', fg: '#ecdfb8', icons: ['target', 'target', 'target'] }, 40161),
+  'sg-out': S({ w: 512, h: 128, bg: '#2f6a4a', fg: '#f4f2e4', icons: ['exit'], text: 'EXIT', size: 84, border: '#f4f2e4' }, 40162),
+  'sg-myroom': S({ w: 512, h: 144, bg: '#8a6a44', fg: '#f8eed0', icons: ['key', 'bed'], border: '#5c4428' }, 40163),
+  'sg-start': S({ w: 256, h: 200, bg: '#2a3430', fg: '#8cf0a0', icons: ['play'] }, 40164),
   'sg-8m': S({ w: 256, h: 128, bg: '#e4dcc0', fg: '#3a3a34', text: '8 m', size: 88 }, 40165),
   'sg-15m': S({ w: 256, h: 128, bg: '#e4dcc0', fg: '#3a3a34', text: '15 m', size: 88 }, 40166),
   'sg-22m': S({ w: 256, h: 128, bg: '#e4dcc0', fg: '#3a3a34', text: '22 m', size: 88 }, 40167),
+  'sg-yard': S({ w: 512, h: 140, bg: '#4a5a4a', fg: '#efe6c8', icons: ['flask', 'cross', 'tent'], border: '#c8bc90' }, 40168),
+  'sg-lab': S({ w: 512, h: 186, bg: '#dfe6e0', fg: '#2f5a5a', icons: ['flask'], text: 'LAB', size: 120, border: '#2f5a5a' }, 40169),
+  'sg-cross': S({ w: 512, h: 224, bg: '#f2efe4', fg: '#c03a34', icons: ['cross', 'bed'], border: '#c03a34' }, 40175),
+  'sg-board': corkBoard,
+  'sg-plan': floorPlan,
+  'sg-wboard': whiteBoard,
+  'sg-anatomy': anatomy,
+  'sg-water': waterChart,
+  'sg-scr-map': () => screen(0),
+  'sg-scr-wave': () => screen(1),
+  'sg-scr-data': () => screen(2),
+  'sg-scr-eye': () => screen(3),
   'sg-road': roadSign,
 };

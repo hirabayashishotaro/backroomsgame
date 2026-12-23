@@ -16,6 +16,8 @@ export interface ProfileData {
   vault: ItemId[];
   /** Best round on the shooting range. */
   rangeBest: number;
+  /** Named bosses ever fought (their doors stand at the fountain of the safe town). */
+  bosses: string[];
 }
 
 export const VAULT_SIZE = 32;
@@ -23,7 +25,7 @@ export const VAULT_SIZE = 32;
 const KEY = 'profile';
 
 export class Profile {
-  data: ProfileData = { skin: 'suit', won: [], clears: 0, vault: [], rangeBest: 0 };
+  data: ProfileData = { skin: 'suit', won: [], clears: 0, vault: [], rangeBest: 0, bosses: [] };
 
   constructor(private store: KeyValueStore | null = null) {}
 
@@ -41,9 +43,10 @@ export class Profile {
         clears: Number.isFinite(d?.clears) ? d.clears : 0,
         vault: Array.isArray(d?.vault) ? d.vault.filter((x: unknown) => isItemId(x) && isWeapon(x)).slice(0, VAULT_SIZE) : [],
         rangeBest: Number.isFinite(d?.rangeBest) ? d.rangeBest : 0,
+        bosses: Array.isArray(d?.bosses) ? d.bosses.filter((x: unknown) => typeof x === 'string') : [],
       };
     } catch {
-      this.data = { skin: 'suit', won: [], clears: 0, vault: [], rangeBest: 0 };
+      this.data = { skin: 'suit', won: [], clears: 0, vault: [], rangeBest: 0, bosses: [] };
     }
   }
 
@@ -70,6 +73,13 @@ export class Profile {
     this.data.vault.splice(k, 1);
     this.save();
     return true;
+  }
+
+  /** Fought this boss: remembered for good. */
+  challenged(id: string): void {
+    if (this.data.bosses.includes(id)) return;
+    this.data.bosses.push(id);
+    this.save();
   }
 
   setSkin(skin: Skin): void {

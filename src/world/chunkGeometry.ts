@@ -98,11 +98,12 @@ class GeoBuilder {
     ny /= l;
     nz /= l;
     const sh = p.shade ?? 1;
+    const [tr, tg, tb] = p.tint ?? [1, 1, 1];
     const base = this.pos.length / 3;
     for (let i = 0; i < n; i++) {
       const x = v[i * 3], y = v[i * 3 + 1], z = v[i * 3 + 2];
       const L = this.light(x + this.ox + nx * 0.05, y + ny * 0.05, z + this.oz + nz * 0.05, nx, ny, nz) * sh;
-      this.vertex(x, y, z, nx, ny, nz, p.uv[i * 2] / m, p.uv[i * 2 + 1] / m, L * this.tint[0], L * this.tint[1], L * this.tint[2]);
+      this.vertex(x, y, z, nx, ny, nz, p.uv[i * 2] / m, p.uv[i * 2 + 1] / m, L * this.tint[0] * tr, L * this.tint[1] * tg, L * this.tint[2] * tb);
     }
     for (let i = 1; i < n - 1; i++) this.idx.push(base, base + i, base + i + 1);
   }

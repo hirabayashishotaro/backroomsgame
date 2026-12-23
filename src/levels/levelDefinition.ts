@@ -39,6 +39,8 @@ export interface GenContext {
    * Chunk borders never depend on it, so neighbours always match.
    */
   epoch?: number;
+  /** The safe town: the bosses challenged so far, whose doors stand at the fountain. */
+  doors?: string[];
 }
 
 export type ChunkGenerator = (ctx: GenContext, cx: number, cz: number, cy?: number) => ChunkData;

@@ -6,9 +6,10 @@
  */
 import * as THREE from 'three';
 import { hash01 } from '../core/rng';
-import { ACE, FOLK, type Folk } from '../levels/hand/townFolk';
-import { SPRINGS } from '../levels/hand/safeTown';
-import { buildFolk, holdInHand, poseAvatar } from '../player/avatar';
+import { ACE, type Folk } from '../levels/hand/townFolk';
+import { levelSafeTown, SPRINGS, townPeople } from '../levels/hand/safeTown';
+import type { GenContext } from '../levels/levelDefinition';
+import { buildFolk, compactAvatar, holdInHand, poseAvatar, type FolkRole } from '../player/avatar';
 import { buildWeaponModel } from '../weapons/weaponModels';
 import type { Prop } from './chunkData';
 
@@ -59,6 +60,11 @@ function birdMesh(color: number, size: number): { root: THREE.Group; wingL: THRE
   return { root, wingL, wingR };
 }
 
+/** Work clothes by what they do. */
+const ROLES: Record<string, FolkRole> = { nurse: 'medic', doctor: 'medic', medic: 'medic', water: 'lab', entity: 'lab', keeper: 'lab', tankwatch: 'lab', labdesk: 'lab', patient: 'patient', soup: 'cook', cook: 'cook' };
+/** How much lower than standing each pose sits. */
+const DROP: Partial<Record<NonNullable<Folk['pose']>, number>> = { sit: 0.38, floor: 0.78, kneel: 0.42 };
+
 export class TownLife {
   readonly root = new THREE.Group();
   readonly people: Person[] = [];
@@ -69,8 +75,13 @@ export class TownLife {
   waving = true;
 
   constructor() {
-    FOLK.forEach((def, i) => {
-      const body = buildFolk(i * 37 + 5, def.id === ACE);
+    const ctx = { level: levelSafeTown } as GenContext;
+    townPeople().forEach((def, i) => {
+      const body = buildFolk(i * 37 + 5, def.id === ACE, ROLES[def.who]);
+      // As bright as the place they are in (whoever walks about: full daylight).
+      const [cx, cz] = [Math.floor(def.x / 32), Math.floor(def.z / 32)];
+      const light = def.route || def.circle ? 1 : Math.max(0.55, Math.min(1.05, levelSafeTown.lightSampler!(ctx, cx, cz)(def.x, def.y + 1.2, def.z, 0, 0.5, 0.8)));
+      compactAvatar(body, def.pose === 'lie', light);
       const yaw = Math.atan2(-(def.look[0] - def.x), -(def.look[1] - def.z));
       if (def.pose === 'aim') holdInHand(body, buildWeaponModel(i % 2 ? 'shotgun' : 'magnum'), 1.4);
       const p: Person = { def, body, yaw, phase: i, leg: 1, a: i * 2.1, prop: { uid: 'npc:' + def.id, kind: 'npc', x: def.x, y: def.y, z: def.z, rotY: yaw + Math.PI, key: '' } };
@@ -136,6 +147,7 @@ export class TownLife {
     const dx = player.x - prop.x;
     const dz = player.z - prop.z;
     const d = Math.hypot(dx, dz);
+    const crowd = /^c\d/.test(def.id);
     const near = d < 2.6 && Math.abs(player.y - prop.y) < 1.5;
     let want = p.yaw;
     let speed = 0;
@@ -159,19 +171,32 @@ export class TownLife {
           want = p.yaw = Math.atan2(-ex, -ez);
         }
       }
-    } else if (near && def.pose !== 'sit' && def.pose !== 'aim' && def.pose !== 'lean') want = Math.atan2(-dx, -dz); // turns to you
+    } else if (near && (!def.pose || def.pose === 'stand')) want = Math.atan2(-dx, -dz); // turns to you
     const b = p.body;
-    b.visible = d < 62; // (far down the street, in the haze: not drawn)
+    // (Far down the street, in the haze, or indoors on another floor: not drawn.)
+    b.visible = d < (def.pose === 'lie' || Math.abs(player.y - def.y) > 3 ? 24 : crowd ? 42 : 62);
     if (!b.visible) return;
+    if (def.pose === 'lie') {
+      // On the back, the head towards where they `look`; breathing slowly.
+      const a = p.yaw + Math.PI;
+      b.rotation.set(Math.PI / 2, a, 0, 'YXZ');
+      b.position.set(prop.x - Math.sin(a) * 0.88, prop.y + 0.14 + Math.sin(this.time * 1.1 + def.x) * 0.008, prop.z - Math.cos(a) * 0.88);
+      return;
+    }
     let turn = want - b.rotation.y;
     turn = Math.atan2(Math.sin(turn), Math.cos(turn));
     b.rotation.y += turn * Math.min(1, dt * 6 + (this.time < 0.1 ? 1 : 0));
     p.phase += dt * (speed ? speed * 4.4 : 1);
     poseAvatar(b, p.phase, speed * 1.6, 0, def.pose === 'aim' ? 1.4 : null, false);
     const breathe = Math.sin(this.time * 1.6 + p.def.x) * 0.006;
-    b.position.set(prop.x, prop.y + (def.pose === 'sit' ? -0.38 : 0) + breathe, prop.z);
+    b.position.set(prop.x, prop.y + -(DROP[def.pose!] ?? 0) + breathe, prop.z);
     const limb = (n: string) => b.children.find((c) => c.name === n);
-    if (def.pose === 'sit') {
+    if (def.pose === 'kneel') {
+      limb('legL')!.rotation.x = 1.5;
+      limb('legR')!.rotation.x = -1.35;
+      limb('armL')!.rotation.x = 0.9 + Math.sin(this.time * 1.9 + def.x) * 0.15;
+      limb('armR')!.rotation.x = 1.0 + Math.cos(this.time * 2.3 + def.z) * 0.15;
+    } else if (def.pose === 'sit' || def.pose === 'floor') {
       limb('legL')!.rotation.x = limb('legR')!.rotation.x = 1.45;
       limb('armL')!.rotation.x = 0.8 + Math.sin(this.time * 0.7 + p.def.z) * 0.12;
       limb('armR')!.rotation.x = 0.9 + Math.max(0, Math.sin(this.time * 0.5 + p.def.x)) * 0.5;
@@ -189,13 +214,14 @@ export class TownLife {
       }
     }
     const head = limb('head');
-    if (head) head.rotation.y = def.pose === 'sit' && near ? Math.max(-1, Math.min(1, Math.atan2(Math.sin(Math.atan2(-dx, -dz) - b.rotation.y), Math.cos(Math.atan2(-dx, -dz) - b.rotation.y)))) : Math.sin(this.time * 0.4 + p.def.z) * 0.2;
+    if (head) head.rotation.y = (def.pose === 'sit' || def.pose === 'floor') && near ? Math.max(-1, Math.min(1, Math.atan2(Math.sin(Math.atan2(-dx, -dz) - b.rotation.y), Math.cos(Math.atan2(-dx, -dz) - b.rotation.y)))) : Math.sin(this.time * 0.4 + p.def.z) * 0.2;
   }
 
   /** People do not let you walk through them: how far to step aside. */
   push(x: number, y: number, z: number): [number, number] {
     let [px, pz] = [0, 0];
-    for (const { prop } of this.people) {
+    for (const { prop, def } of this.people) {
+      if (def.pose === 'lie') continue; // (their bed is in the way already)
       if (Math.abs(prop.y - y) > 1.5) continue;
       const dx = x - prop.x;
       const dz = z - prop.z;
@@ -264,7 +290,7 @@ export class TownLife {
       const m = o as THREE.Mesh;
       if (!m.isMesh || m.userData.sharedGeo) return;
       m.geometry.dispose();
-      (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose());
+      (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); // (a shared one is simply compiled again)
     });
     for (const q of this.steam) q.s.material.dispose();
   }

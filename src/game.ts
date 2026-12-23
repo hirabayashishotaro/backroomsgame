@@ -15,7 +15,7 @@ import { groundHeight, rayBox, toWorldBox, type FloorRect, type WBox } from './w
 import { chunkKey, type ChunkData, type Prop, type PropKind, type ZoneKind } from './world/chunkData';
 import { WorldDeltas } from './world/deltas';
 import { sampleTerrain, type TerrainGrid } from './world/terrain';
-import { bossNamePlate, buildAptDoor, buildItemMesh, buildBossDoor, buildPropMesh, buildReturnAnchor, disposeObject } from './world/objectMeshes';
+import { bossEmblem, buildAptDoor, buildItemMesh, buildBossDoor, buildPropMesh, buildReturnAnchor, disposeObject } from './world/objectMeshes';
 import { CROUCH_EYE, EYE_HEIGHT, PlayerController } from './player/controller';
 import { Inventory } from './player/inventory';
 import { Stats, type DeathCause } from './player/stats';
@@ -27,14 +27,14 @@ import { waterTime } from './systems/water';
 import { ENDING_LEVEL, EscapeProgress, LECTURE_LEVEL, SAFE_LEVEL, isEndingLevel, type EscapeStage } from './systems/escape';
 import { LECTURE_T, LectureEnding, type Slide } from './world/lectureEnding';
 import { ModelViewer } from './ui/modelViewer';
-import { bossDef, bossKey, bossOf, type BossId } from './entities/bossDefs';
+import { BOSS_IDS, bossDef, bossKey, bossOf, type BossId } from './entities/bossDefs';
 import type { Boss } from './entities/bossSystem';
 import { creatureMesh } from './entities/creature';
 import { disposeEntityMesh } from './entities/models';
 import { Crowd } from './world/crowd';
 import { TownLife } from './world/townLife';
 import { ACE } from './levels/hand/townFolk';
-import { APT, APT_LEVELS, bossDoorArena, BOTS, SPRINGS } from './levels/hand/safeTown';
+import { APT, APT_LEVELS, bossDoorArena, BOTS, SPRINGS, townPeople } from './levels/hand/safeTown';
 import { VaultScreen } from './ui/vaultScreen';
 import { missingMat } from './entities/models';
 import { Journal } from './systems/journal';
@@ -100,6 +100,8 @@ interface WorldZone {
   z0: number;
   x1: number;
   z1: number;
+  /** Only at or above this height (upper floors). */
+  y0?: number;
 }
 
 interface ChunkHandle {
@@ -1102,6 +1104,7 @@ export class Game {
     this.round = null;
     this.hud?.setObjective('');
     if (id === SAFE_LEVEL) {
+      this.ctx.doors = this.bossesFought();
       this.townLife = new TownLife();
       this.townLife.waving = !this.town.bell;
       this.scene.add(this.townLife.root);
@@ -1149,7 +1152,7 @@ export class Game {
       async: this.pool
         ? {
             maxInFlight: this.pool.size * 2,
-            request: (cx, cz, cy) => this.pool!.request({ levelId: this.level.id, worldSeed: this.worldSeed, epoch: this.ctx.epoch ?? 0, cx, cz, cy }),
+            request: (cx, cz, cy) => this.pool!.request({ levelId: this.level.id, worldSeed: this.worldSeed, epoch: this.ctx.epoch ?? 0, doors: this.ctx.doors, cx, cz, cy }),
             build: (r) => {
               const res = r as ChunkResult;
               return { data: res.data, handle: this.buildChunk(res.data, res.arrays) };
@@ -1260,7 +1263,7 @@ export class Game {
       oz,
       items,
       props,
-      zones: data.zones.map((z) => ({ kind: z.kind, name: z.name, x0: z.x0 + ox, z0: z.z0 + oz, x1: z.x1 + ox, z1: z.z1 + oz })),
+      zones: data.zones.map((z) => ({ kind: z.kind, name: z.name, y0: z.y0, x0: z.x0 + ox, z0: z.z0 + oz, x1: z.x1 + ox, z1: z.z1 + oz })),
       sampler,
       key,
     };
@@ -1405,9 +1408,13 @@ export class Game {
   private roomZoneAt(x: number, z: number): WorldZone | null {
     const c = this.chunkAt(x, z);
     if (!c) return null;
+    let hit: WorldZone | null = null;
     for (const zn of c.zones)
-      if (zn.kind !== 'thin-floor' && zn.kind !== 'gate' && x >= zn.x0 && x <= zn.x1 && z >= zn.z0 && z <= zn.z1) return zn;
-    return null;
+      if (zn.kind !== 'thin-floor' && zn.kind !== 'gate' && x >= zn.x0 && x <= zn.x1 && z >= zn.z0 && z <= zn.z1) {
+        if (zn.y0 === undefined) hit ??= zn;
+        else if (this.player.y >= zn.y0) return zn; // upstairs, over whatever lies below
+      }
+    return hit;
   }
 
   private eyeDir(): [number, number, number] {
@@ -1914,12 +1921,23 @@ export class Game {
   private townDoorMesh(p: Prop, light: number): THREE.Group {
     if (p.kind === 'boss-door') {
       const g = buildBossDoor(p);
-      g.add(bossNamePlate(bossDef(p.uid.slice(5) as BossId).name));
+      g.add(bossEmblem(p.uid.slice(5)));
       return g;
     }
     const id = p.uid.slice(4);
     const L = this.aptOpen(id) ? resolveLevel(id) : null;
-    return buildAptDoor(p, light, this.aptNumber(id), L ? L.subtitle ?? L.name : null);
+    return buildAptDoor(p, light, this.aptNumber(id), L ? L.title : null);
+  }
+
+  /** The named bosses fought at least once, in any run (older records: whoever is in the bestiary). */
+  private bossesFought(): BossId[] {
+    return (BOSS_IDS as BossId[]).filter((id) => this.profile.data.bosses.includes(id) || this.bestiary.entries.some((e) => e.key === bossKey(id)));
+  }
+
+  /** Whose lines someone of the town speaks. */
+  private folkWho(p: WorldProp): string {
+    const id = p.uid.slice(4);
+    return townPeople().find((f) => f.id === id)?.who ?? id;
   }
 
   private aptOpen(id: string): boolean {
@@ -1949,7 +1967,7 @@ export class Game {
   }
 
   private townPrompt(p: WorldProp): string | null {
-    if (p.kind === 'npc') return t('prompt.talkTo', { name: t(`folk.${p.uid.slice(4)}.name`) });
+    if (p.kind === 'npc') return t('prompt.talkTo', { name: t(`folk.${this.folkWho(p)}.name`) });
     if (p.kind === 'spot') return t('prompt.' + p.uid);
     if (p.kind === 'boss-door') return t('prompt.bossDoor', { name: bossDef(p.uid.slice(5) as BossId).name });
     if (p.kind === 'apt-door') {
@@ -1965,7 +1983,7 @@ export class Game {
 
   /** Talk to someone of the town: some have something to give, everyone something to say. */
   private talkTown(p: WorldProp): void {
-    const id = p.uid.slice(4);
+    const id = this.folkWho(p);
     const town = this.town;
     const say = (text: string, s = 6) => this.hud.message(t(`folk.${id}.name`) + '「' + text + '」', s);
     this.audio.click();
@@ -2296,6 +2314,7 @@ export class Game {
       this.bossT -= dt;
       if (this.bossT > 0) return;
       this.bossT = 2.5;
+      if (!this.bossTest) this.profile.challenged(bossOf(this.level.id));
       this.ents.spawnBoss(this.bossTest ? this.testBoss : bossOf(this.level.id), 0, 0, this.bossTest ? this.lab.options.bossHealth : 1);
       this.audio.entityVoice('roar', 0, 12);
       return;
@@ -2646,7 +2665,7 @@ export class Game {
 
     // special: staying in a zone (manila room).
     const zone = this.roomZoneAt(this.player.x, this.player.z);
-    const zk = zone ? `${zone.kind}:${zone.x0},${zone.z0}` : '';
+    const zk = zone ? (this.level.id === SAFE_LEVEL ? `${zone.name}` : `${zone.kind}:${zone.x0},${zone.z0}`) : '';
     if (zk !== this.zoneKey) {
       this.zoneKey = zk;
       this.zoneTime = 0;

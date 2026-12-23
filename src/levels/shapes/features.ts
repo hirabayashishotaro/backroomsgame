@@ -10,7 +10,8 @@ import type { Box } from '../../world/chunkData';
 import { box, emptyOut, type Light, type Out } from './kit';
 import { bust, column, neonPalm, sculpture } from '../hand/aesthetic';
 import { archBay, block, bookBay, flatFrame, piece, pipeMouth, wallQuad, type PieceId } from './arenaKit';
-import { brokenFrame, leafyTree, oldBuilding, oldCar, roundFountain, rubble, tuft } from '../hand/safeTown';
+import { brokenFrame, leafyTree, oldBuilding, oldCar, roundFountain, rubble, tuft } from '../hand/townKit';
+import { belongings, campfire, computerDesk, labBench, medTrolley, papers, pile, planter, sickbed, SPECIMENS, specimenTank, stall, tent } from '../hand/townProps';
 import { bathTub, lockers, muralWall, rockPool, saunaStove, saunaTiers, washRow } from '../hand/sento';
 
 export type FeatureId =
@@ -62,7 +63,13 @@ export type FeatureId =
   | 'rubbleheap'
   | 'bigtree'
   | 'fountain'
-  | 'wildgrass';
+  | 'wildgrass'
+  | 'fieldtent'
+  | 'specimen'
+  | 'fieldlab'
+  | 'sickbeds'
+  | 'marketstall'
+  | 'plantbeds';
 
 export const ALL_FEATURES: FeatureId[] = [
   'books',
@@ -113,6 +120,12 @@ export const ALL_FEATURES: FeatureId[] = [
   'bigtree',
   'fountain',
   'wildgrass',
+  'fieldtent',
+  'specimen',
+  'fieldlab',
+  'sickbeds',
+  'marketstall',
+  'plantbeds',
 ];
 
 /** Height needed at scale 1 (m), footprint half-size, and words for names. */
@@ -165,6 +178,12 @@ export const FEATURE_INFO: Record<FeatureId, { h: number; r: number; name: strin
   bigtree: { h: 8, r: 3, name: '大きな木', adj: '大木の茂る' },
   fountain: { h: 3.4, r: 3.4, name: '円い泉', adj: '泉の湧く' },
   wildgrass: { h: 1.4, r: 2.4, name: 'すすきと野の花', adj: '草の生い茂る' },
+  fieldtent: { h: 2.2, r: 2.6, name: '野営の跡', adj: '天幕の残る' },
+  specimen: { h: 3.2, r: 1.1, name: '検体の水槽', adj: '水槽の光る' },
+  fieldlab: { h: 2.4, r: 2.4, name: '置き去りの研究机', adj: '研究の跡が残る' },
+  sickbeds: { h: 2.2, r: 2.6, name: '空の寝台', adj: '寝台の並ぶ' },
+  marketstall: { h: 2.9, r: 2, name: '無人の屋台', adj: '屋台の残る' },
+  plantbeds: { h: 1.4, r: 2.4, name: '畑の箱', adj: '野菜の育つ' },
 };
 
 /**
@@ -568,7 +587,13 @@ export function drawFeature(o: Out, p: Placement, lights: Light[]): void {
     case 'rubbleheap':
     case 'bigtree':
     case 'fountain':
-    case 'wildgrass': {
+    case 'wildgrass':
+    case 'fieldtent':
+    case 'specimen':
+    case 'fieldlab':
+    case 'sickbeds':
+    case 'marketstall':
+    case 'plantbeds': {
       const seed = Math.floor(k * 1e6);
       const t = emptyOut();
       const h = top(FEATURE_INFO[p.f].h * Math.min(s, 1.6));
@@ -579,6 +604,22 @@ export function drawFeature(o: Out, p: Placement, lights: Light[]): void {
       else if (p.f === 'rubbleheap') rubble(t, x, z, 1.7, 9, seed);
       else if (p.f === 'bigtree') leafyTree(t, x, z, h, Math.min(3.4, h * 0.4), k < 0.35 ? 'leaf-card-gold' : 'leaf-card', seed);
       else if (p.f === 'fountain') roundFountain(t, x, z, 2.8);
+      else if (p.f === 'fieldtent') {
+        const r = k * 6.28;
+        tent(t, x, 0, z, r, [0xd0a03c, 0x4a6a8a, 0x5f6b42, 0xb5652e, 0x8a3a30][seed % 5]);
+        campfire(t, x + Math.sin(r) * 2, 0, z + Math.cos(r) * 2);
+        belongings(t, x + Math.cos(r) * 1.8, 0, z - Math.sin(r) * 1.8, 0.5, 0.5, 5);
+      } else if (p.f === 'specimen') specimenTank(t, x, 0, z, k * 6.28, SPECIMENS[seed % SPECIMENS.length]);
+      else if (p.f === 'fieldlab') {
+        labBench(t, x, 0, z, 0, 2.6);
+        computerDesk(t, x, 0, z + 1.6, Math.PI, 1.2);
+        papers(t, x, 0, z + 0.7, 2, 1.4, 14);
+        pile(t, x - 1.7, 0, z + 1.4, 4, seed);
+      } else if (p.f === 'sickbeds') {
+        for (let i = -1; i <= 1; i++) sickbed(t, x + i * 1.7, 0, z, 0);
+        medTrolley(t, x + 0.9, 0, z + 1.6, k * 6);
+      } else if (p.f === 'marketstall') stall(t, x, 0, z, p.rot ? Math.PI / 2 : 0, 0xb0483a, 0xe8dcc0, undefined, k < 0.5 ? 'food' : 'goods');
+      else if (p.f === 'plantbeds') for (let i = -1; i <= 1; i++) planter(t, x, 0, z + i * 1.4, 0, 3.6, 0.8, (seed + i + 3) % 3);
       else for (let i = 0; i < 14; i++) tuft(t.polys, x + Math.cos(i * 2.4) * i * 0.16, 0, z + Math.sin(i * 2.4) * i * 0.16, 1.2, 0.7 + ((i * 7) % 5) * 0.14, ['pampas', 'wildflowers', 'fern'][i % 3], i);
       for (const b of t.solids) (b.overlay = true), (b.minY += y), (b.maxY += y), o.solids.push(b);
       for (const b of t.decor) (b.minY += y), (b.maxY += y), o.decor.push(b);

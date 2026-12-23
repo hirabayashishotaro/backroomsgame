@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APT_LEVELS, bossDoorArena, BOTS, levelSafeTown, SPRINGS, SQUARE, townLayout } from '../src/levels/hand/safeTown';
-import { FOLK } from '../src/levels/hand/townFolk';
+import { APT_LEVELS, bossDoorArena, BOTS, levelSafeTown, SPRINGS, SQUARE, townLayout, townPeople } from '../src/levels/hand/safeTown';
 import { HAND_LEVEL_IDS, makeGenContext, resolveLevel } from '../src/levels/registry';
 import { BOSS_IDS, bossOf } from '../src/entities/bossDefs';
 import { EscapeProgress, SAFE_LEVEL } from '../src/systems/escape';
@@ -12,6 +11,9 @@ import ja from '../src/ui/ja.json';
 const CELL = 0.2;
 const boxes = townLayout().solids;
 const grid = new Map<string, typeof boxes>();
+const ctx0 = { ...makeGenContext(5, levelSafeTown), doors: [...BOSS_IDS] as string[] };
+const bossChunks = [-1, 0].flatMap((cx) => [-3, -2, -1].map((cz) => ({ cx, cz, d: levelSafeTown.generator(ctx0, cx, cz) })));
+const bossDoors = bossChunks.flatMap(({ cx, cz, d }) => d.props.filter((p) => p.kind === 'boss-door').map((p) => ({ ...p, x: p.x + cx * 32, z: p.z + cz * 32 })));
 for (const b of boxes)
   for (let i = Math.floor((b.minX - 0.3) / 2); i <= Math.floor((b.maxX + 0.3) / 2); i++)
     for (let k = Math.floor((b.minZ - 0.3) / 2); k <= Math.floor((b.maxZ + 0.3) / 2); k++) {
@@ -57,7 +59,7 @@ describe('safe town', () => {
     expect(levelSafeTown.exits).toHaveLength(1);
     for (const k of seen.keys()) {
       const [x, z] = k.split(',').map((v) => Number(v) * CELL);
-      if (x < -56.1 || x > 52.1 || z < -68.1 || z > 64.1) throw new Error('out of town at ' + k);
+      if (x < -56.1 || x > 52.1 || z < -126.1 || z > 64.1) throw new Error('out of town at ' + k);
     }
   });
   it('has an apartment door for every hand-made level', () => {
@@ -66,15 +68,15 @@ describe('safe town', () => {
   });
   it('lets the player walk to every door, everyone, the springs and the range', () => {
     const bad: string[] = [];
-    for (const p of townLayout().props) if (!reach(p.x + Math.sin(p.rotY) * 0.9, p.z + Math.cos(p.rotY) * 0.9, p.kind === 'spot' ? 0 : p.y, 0.6)) bad.push(p.uid);
-    for (const f of FOLK) if (!f.route && !f.circle && !reach(f.x, f.z, f.y, 2.5)) bad.push(f.id);
+    for (const p of [...townLayout().props, ...bossDoors]) if (!reach(p.x + Math.sin(p.rotY) * 0.9, p.z + Math.cos(p.rotY) * 0.9, p.kind === 'spot' ? 0 : p.y, 0.6)) bad.push(p.uid);
+    for (const f of townPeople()) if (!f.route && !f.circle && !reach(f.x, f.z, f.pose === 'lie' && f.y % 4.65 > 1.2 ? f.y - 1.5 : f.y, 2.5)) bad.push(`${f.id}:${f.who} ${f.x.toFixed(1)},${f.y.toFixed(1)},${f.z.toFixed(1)}`);
     for (const s of SPRINGS) if (!reach(s.x, s.z, 0, 1)) bad.push('spring ' + s.x);
     if (!reach(-30, -45, 0, 1)) bad.push('range');
     expect(bad).toEqual([]);
   });
   it('keeps walkers out of walls', () => {
     const bad: string[] = [];
-    for (const f of FOLK) {
+    for (const f of townPeople()) {
       const pts: Array<[number, number]> = [];
       if (f.circle) for (let a = 0; a < 6.28; a += 0.03) pts.push([f.circle.x + Math.sin(a) * f.circle.r, f.circle.z + Math.cos(a) * f.circle.r]);
       if (f.route) f.route.forEach((p, i) => {
@@ -89,22 +91,43 @@ describe('safe town', () => {
     for (const b of BOTS) for (const s of [-1, 0, 1]) expect(stand(b.x, b.z + s * b.slide, 0), `${b.x},${b.z}`).not.toBeNull();
   });
   it('has the right boss behind every door at the fountain, all around it', () => {
-    const doors = townLayout().props.filter((p) => p.kind === 'boss-door');
-    expect(doors.map((d) => d.uid.slice(5))).toEqual(BOSS_IDS);
+    const doors = bossDoors;
+    expect(doors.map((d) => d.uid.slice(5)).sort()).toEqual([...BOSS_IDS].sort());
     for (const d of doors) expect(Math.hypot(d.x - SQUARE.x, d.z - SQUARE.z)).toBeCloseTo(SQUARE.ring, 0);
     for (const seed of [1, 99, 123456]) for (const b of BOSS_IDS) expect(bossOf(bossDoorArena(seed, b))).toBe(b);
+  });
+  it('shows only the doors of bosses already challenged', () => {
+    const count = (doors: string[]) => [-1, 0].flatMap((cx) => [-3, -2, -1].flatMap((cz) => levelSafeTown.generator({ ...ctx0, doors }, cx, cz).props.filter((p) => p.kind === 'boss-door').map((p) => p.uid)));
+    expect(count([])).toEqual([]);
+    expect(count([BOSS_IDS[2]])).toEqual(['boss:' + BOSS_IDS[2]]);
+    const m = new Map<string, string>();
+    const kv = { get: (k: string) => m.get(k) ?? null, set: (k: string, v: string) => void m.set(k, v) } as unknown as KeyValueStore;
+    new Profile(kv).challenged(BOSS_IDS[2]);
+    const b = new Profile(kv);
+    b.load();
+    expect(b.data.bosses).toEqual([BOSS_IDS[2]]);
+  });
+  it('is crowded: people asleep, hurt, at work, on both floors', () => {
+    const all = townPeople();
+    const n = (who: string) => all.filter((f) => f.who === who).length;
+    expect(all.length).toBeGreaterThan(120);
+    expect(n('sleep')).toBeGreaterThan(20);
+    expect(n('patient')).toBeGreaterThan(8);
+    expect(n('water')).toBeGreaterThan(3);
+    expect(n('entity')).toBeGreaterThan(3);
+    expect(all.filter((f) => f.y > 4.6 && f.y < 7 && f.x < -9).length).toBeGreaterThan(25);
   });
   it('generates the same chunks every time, everything inside its chunk', () => {
     const ctx = makeGenContext(5, levelSafeTown);
     const a = levelSafeTown.generator(ctx, 0, 0);
     expect(levelSafeTown.generator(ctx, 0, 0)).toEqual(a);
     let doors = 0;
-    for (let cx = -4; cx < 4; cx++) for (let cz = -5; cz < 4; cz++) doors += levelSafeTown.generator(ctx, cx, cz).props.filter((p) => p.x >= 0 && p.x <= 32 && p.z >= 0 && p.z <= 32).length;
+    for (let cx = -4; cx < 4; cx++) for (let cz = -6; cz < 4; cz++) doors += levelSafeTown.generator(ctx, cx, cz).props.filter((p) => p.x >= 0 && p.x <= 32 && p.z >= 0 && p.z <= 32).length;
     expect(doors).toBe(townLayout().props.length);
   });
   it('gives everyone a name and something to say', () => {
     const t = ja as Record<string, string>;
-    for (const f of FOLK) for (const k of [`folk.${f.id}`, `folk.${f.id}.name`]) expect(t[k], k).toBeTruthy();
+    for (const f of townPeople()) for (const k of [`folk.${f.who}`, `folk.${f.who}.name`]) expect(t[k], k).toBeTruthy();
   });
   it('does not count toward the escape', () => {
     const e = new EscapeProgress();

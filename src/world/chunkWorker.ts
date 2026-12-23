@@ -12,6 +12,7 @@ export interface ChunkRequest {
   levelId: string;
   worldSeed: number;
   epoch: number;
+  doors?: string[];
   cx: number;
   cz: number;
   cy: number;
@@ -20,7 +21,7 @@ export interface ChunkRequest {
 const contexts = new Map<string, GenContext>();
 
 self.onmessage = (e: MessageEvent<ChunkRequest>) => {
-  const { id, levelId, worldSeed, epoch, cx, cz, cy } = e.data;
+  const { id, levelId, worldSeed, epoch, doors, cx, cz, cy } = e.data;
   const key = levelId + ':' + worldSeed;
   let ctx = contexts.get(key);
   if (!ctx) {
@@ -29,6 +30,7 @@ self.onmessage = (e: MessageEvent<ChunkRequest>) => {
     if (contexts.size > 16) contexts.delete(contexts.keys().next().value!);
   }
   ctx.epoch = epoch;
+  ctx.doors = doors;
   const level = ctx.level;
   const data = level.generator(ctx, cx, cz, cy);
   const arrays = buildChunkArrays(data, level.palette, level.ceilingHeight, level.lightSampler(ctx, cx, cz, cy), level.meshDetail);

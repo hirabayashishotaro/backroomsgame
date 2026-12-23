@@ -222,6 +222,9 @@ export class Game {
   /** Escape-mode progress (conditions, the Bug, the way home). */
   private escape = new EscapeProgress();
   private bugT = 5;
+  /** Failed attempts to place the Bug, and how long it has been out of reach (s). */
+  private bugFails = 0;
+  private bugLostT = 0;
   /** The staff's circle while the button is held. */
   private staffTarget: [number, number, number] | null = null;
   private arrivedStage: EscapeStage | null = null;
@@ -1863,15 +1866,31 @@ export class Game {
     }
     // Escape mode: once the conditions are met, the Bug keeps turning up (one at a time).
     if (this.mode === 'escape' && this.escape.stage === 'bug' && !this.transition && !this.inArena && !isBaseLevel(this.level.id)) {
-      const alive = this.ents.entities.some((e) => e.kind === 'bug' && e.brain.hp > 0);
-      if (!alive) {
+      const bug = this.ents.entities.find((e) => e.kind === 'bug' && e.brain.hp > 0);
+      if (bug) {
+        // Stuck somewhere far off (a wall, another floor): it vanishes and turns up again close by.
+        const far = Math.hypot(bug.body.x - this.player.x, bug.body.z - this.player.z) > 22 || Math.abs(bug.body.y - this.player.y) > 4;
+        this.bugLostT = far ? this.bugLostT + dt : 0;
+        if (this.bugLostT > 12) {
+          bug.brain.mode = 'fade';
+          this.bugLostT = 0;
+          this.bugT = 0;
+          this.bugFails = 3;
+        }
+      } else {
         this.bugT -= dt;
         if (this.bugT <= 0) {
-          if (this.ents.trySpawn('bug', () => this.rng.float())) {
+          // After a few failed tries: anywhere it can stand, even in plain sight.
+          if (this.ents.trySpawn('bug', () => this.rng.float(), undefined, this.bugFails >= 3)) {
             this.bugT = 10;
+            this.bugFails = 0;
+            this.bugLostT = 0;
             this.audio.entityVoice('glitch', 0, 20);
             this.hud.subtitle(t('escape.bugNear'), 3.5);
-          } else this.bugT = 2;
+          } else {
+            this.bugFails++;
+            this.bugT = 2;
+          }
         }
       }
     }

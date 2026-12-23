@@ -349,14 +349,15 @@ export class EntitySystem {
   // ------------------------------------------------------------------ spawn --
 
   /** Find a spawn point 30-55 m away, on ground at the player's level, out of sight. */
-  trySpawn(kind: EntityKind, rng: () => number, genome?: ChimeraGenome): boolean {
+  /** `near`: closer by and even in plain sight (the harmless Bug, where there is no hidden spot). */
+  trySpawn(kind: EntityKind, rng: () => number, genome?: ChimeraGenome, near = false): boolean {
     const p = this.host.player;
     const fx = p.dirX;
     const fz = p.dirZ;
     for (let k = 0; k < 40; k++) {
       // Prefer behind and to the sides.
-      const a = Math.atan2(-fz, -fx) + (rng() - 0.5) * Math.PI * (k < 20 ? 1.2 : 2);
-      const [d0, d1] = this.host.spawnRange();
+      const a = Math.atan2(-fz, -fx) + (rng() - 0.5) * Math.PI * (k < 20 && !near ? 1.2 : 2);
+      const [d0, d1] = near ? [3, 18] : this.host.spawnRange();
       const d = d0 + rng() * (d1 - d0);
       const x = p.x + Math.cos(a) * d;
       const z = p.z + Math.sin(a) * d;
@@ -380,7 +381,7 @@ export class EntitySystem {
       const dz = z - p.z;
       const dl = Math.hypot(dx, dz);
       const inFront = (dx * fx + dz * fz) / dl > 0.25;
-      if (inFront) {
+      if (inFront && !near) {
         const ey = p.y + p.eye;
         const hit = this.host.rayWorld(p.x, ey, p.z, dx / dl, (g + 1.2 - ey) / dl, dz / dl, dl);
         if (hit === null || hit > dl - 1) continue;
@@ -1613,7 +1614,7 @@ export class EntitySystem {
           if (e.brain.hp <= 0 || (s.owner === 'witch' && e.kind === 'witch')) continue;
           if (Math.hypot(e.body.x - s.x, e.body.z - s.z) >= s.radius || Math.abs(e.body.y - s.y) > 3) continue;
           if (s.def) this.damage(e, s.def, s.damage, false, [e.body.x, e.body.y + 1, e.body.z]);
-          else hurt(e.brain, s.damage);
+          else if (hurt(e.brain, s.damage)) this.host.onKilled(e.kind, { x: e.body.x, y: e.body.y, z: e.body.z }, e.name, e.genome); // counts like every other kill
           if (s.stun > 0) e.brain.stunT = Math.max(e.brain.stunT, s.stun);
         }
       } else {

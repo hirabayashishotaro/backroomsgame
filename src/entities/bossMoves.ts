@@ -4,7 +4,8 @@
  * from the situation (bossDefs.ts).
  */
 import * as THREE from 'three';
-import type { BossId } from './bossDefs';
+import { BOOST, type BossId } from './bossDefs';
+import { LOB_R } from './bossSystem';
 import type { Boss, BossSystem, Script } from './bossSystem';
 import { starGeometry, swordGeometry } from './bossModels';
 
@@ -628,4 +629,242 @@ const piper: Record<string, MoveFn> = {
   },
 };
 
-export const MOVES: Record<BossId, Record<string, MoveFn>> = { saint, drifter, clown, piper };
+// --- 黄金の波乗り ------------------------------------------------------------------
+
+const GOLD = [0xf2c23e, 0xd99a24, 0xffdf7a, 0xb87a1a];
+const DARK = 0x7a3ae0;
+const coin = (r: number) => {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(r, r, r * 0.16, 20), m(GOLD[1])));
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.78, r * 0.78, r * 0.2, 20), m(GOLD[2])));
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(r * 0.16, r * 0.24, r * 0.8), m(GOLD[3])));
+  return g;
+};
+/** A coin that comes down on its edge, with some small change around it. */
+const coinDrop = () => {
+  const g = new THREE.Group();
+  const big = coin(1.15);
+  big.rotation.set(Math.PI / 2 - 0.25, 0, Math.random() * TAU);
+  big.position.y = 1;
+  g.add(big);
+  for (let i = 0; i < 4; i++) {
+    const c = coin(0.32);
+    const a = Math.random() * TAU;
+    c.position.set(Math.cos(a) * 1.2, 0.2 + Math.random() * 1.2, Math.sin(a) * 1.2);
+    c.rotation.set(Math.random() * 3, 0, Math.random() * 3);
+    g.add(c);
+  }
+  g.rotation.y = Math.random() * TAU;
+  return g;
+};
+const blade = () => {
+  const c = coin(0.62);
+  return new THREE.Group().add(c);
+};
+/** A ball of darkness: black heart, violet shells, sparks of gold falling in. */
+const darkBall = (r: number) => () => {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.78, 24, 16), m(0x050208)));
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.9, 24, 16), m(0x3a1080, { opacity: 0.45, depthWrite: false, side: THREE.DoubleSide })));
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), m(DARK, { opacity: 0.25, depthWrite: false, side: THREE.DoubleSide })));
+  for (let i = 0; i < 3; i++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r * (1.05 + i * 0.12), r * 0.025, 6, 40), m(i === 1 ? 0xffd34a : 0xb48aff, { opacity: 0.8 }));
+    ring.rotation.set(1 + i * 0.9, i * 1.3, 0);
+    g.add(ring);
+  }
+  return g;
+};
+/** One stretch of the great wave: a curling wall of water with coins in it. */
+const crest = (len: number, yaw: number) => () => {
+  const g = new THREE.Group();
+  const prof: Array<[number, number]> = [[1.5, 0], [1.1, 1.2], [0.9, 2.4], [0.4, 3.4], [-0.5, 3.9], [-1.2, 3.5], [-0.7, 3.3], [-0.2, 2.6], [-0.3, 1.2], [-0.6, 0]];
+  const sh = new THREE.Shape();
+  prof.forEach(([x, y], i) => (i ? sh.lineTo(x, y) : sh.moveTo(x, y)));
+  const w = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: len, bevelEnabled: false }).translate(0, 0, -len / 2), m(0x2f9a8c, { opacity: 0.72 }));
+  const foam = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, len, 8).rotateX(Math.PI / 2).translate(-0.8, 3.75, 0), m(0xf2fbf8, { opacity: 0.9 }));
+  g.add(w, foam);
+  for (let i = 0; i < len / 2.5; i++) {
+    const c = coin(0.35);
+    c.position.set(-0.6, 0.6 + Math.random() * 2.8, (Math.random() - 0.5) * len);
+    c.rotation.set(Math.random() * 3, 0, Math.random() * 3);
+    g.add(c);
+  }
+  // Modelled running toward -X with its length along Z.
+  g.rotation.y = yaw - Math.PI / 2;
+  return new THREE.Group().add(g);
+};
+const chink = (s: S, b: Boss, i: number) => s.note(b, 'bell', 440 * Math.pow(2, [0, 4, 7, 12, 9, 7][i % 6] / 12), 0.25);
+/** Farthest it can go from where it stands along a line, staying in the ring. */
+const room = (s: S, b: Boss, yaw: number) => {
+  const r = s.host.round() - b.def.margin;
+  const [dx, dz] = fwd(yaw, 1);
+  const pr = b.x * dx + b.z * dz;
+  return Math.max(4, -pr + Math.sqrt(Math.max(0, pr * pr - (b.x * b.x + b.z * b.z - r * r))));
+};
+
+const surfer: Record<string, MoveFn> = {
+  // A ball of darkness swells over its head, sails across and blows up. Get right out of the ring.
+  *abyss(s, b) {
+    for (let n = 0; n <= Math.min(1, b.phase); n++) {
+      s.pose(b, 'raise', 6);
+      s.note(b, 'whale', 110, 1.6);
+      yield 0.2;
+      const [x, z] = s.lead(0.5);
+      s.zone({ shape: 'circle', x, z, yaw: 0, r: 8.5, w: 0, warn: 2.3, dmg: 38, knock: 16, up: 7, color: DARK, prop: darkBall(LOB_R), motion: 'lob', from: [b.x, b.y + 5.6 * b.def.scale, b.z], hold: 0.55, snd: 'thunder', then: () => {
+        s.wave(x, z, { speed: 11, max: 20, dmg: 14, color: DARK });
+        s.host.spark(x, 2, z, DARK, 80, 0.55);
+        s.host.spark(x, 2, z, 0xf0e0ff, 40, 0.25);
+        for (let i = 0; i < 16; i++) s.host.spark(x + (Math.random() - 0.5) * 12, 0.5 + Math.random() * 6, z + (Math.random() - 0.5) * 12, i % 3 ? 0x1a0a30 : 0xffd34a, 6, 0.9);
+        s.say({ x, z }, 'boom', 0.5);
+      } });
+      yield 1.2;
+      s.pose(b, 'throw', 16);
+      s.say(b, 'whoosh', 0.5);
+      yield n < Math.min(1, b.phase) ? 0.7 : 1.5;
+    }
+  },
+  // Fast zigzag runs, one line after another.
+  *carve(s, b) {
+    for (let n = 0; n < 3 + b.phase; n++) {
+      const aim = s.face(b);
+      // Alternately wide of you and straight at you.
+      const yaw = aim + (n % 2 ? 0 : (Math.random() < 0.5 ? 1 : -1) * 0.45);
+      b.track = false;
+      b.yaw = yaw;
+      s.pose(b, 'tuck', 12);
+      const len = Math.min(room(s, b, yaw), n % 2 ? s.dist(b) + 9 : s.dist(b) * 0.9 + 3);
+      s.zone({ shape: 'line', x: b.x, z: b.z, yaw, r: len + 3, w: 4, warn: n ? 0.55 : 0.75, dmg: 0, color: 0xffc83a, snd: null });
+      yield n ? 0.52 : 0.72;
+      s.pose(b, 'ride', 14);
+      s.say(b, 'whoosh', 0.8);
+      const [dx, dz] = fwd(yaw, len);
+      yield s.glide(b, b.x + dx, b.z + dz, len / 27, 0, 26);
+      yield 0.08;
+    }
+    yield 0.4;
+  },
+  // Handfuls of money thrown up; it all comes down over a wide area.
+  *spray(s, b) {
+    s.pose(b, 'raise', 9);
+    yield 0.4;
+    for (let k = 0; k < 3 + b.phase; k++) {
+      s.pose(b, k % 2 ? 'raise' : 'scatter', 14);
+      chink(s, b, k * 2);
+      const p = s.host.player;
+      const a0 = Math.random() * TAU;
+      const spots: Array<[number, number]> = [s.lead(0.6)];
+      for (let i = 0; i < 9; i++) {
+        const a = a0 + i * 2.4;
+        const r = 3.4 + Math.sqrt(i) * 3.2;
+        spots.push([p.x + Math.cos(a) * r, p.z + Math.sin(a) * r]);
+      }
+      spots.forEach(([x, z], i) => {
+        if (Math.hypot(x, z) < s.host.round() - 0.8) s.zone({ shape: 'circle', x, z, yaw: 0, r: 1.8, w: 0, warn: 1.0 + (i % 3) * 0.12, dmg: 17, knock: 5, color: 0xffc83a, prop: coinDrop, motion: 'fall', snd: i % 4 ? null : 'step' });
+      });
+      yield 0.75;
+    }
+    yield 0.7;
+  },
+  // It shines: for a while everything it does hits harder and comes faster.
+  *boost(s, b) {
+    s.pose(b, 'flex', 6);
+    s.say(b, 'hum', 0.6);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * TAU;
+      s.host.spark(b.x + Math.cos(a) * 3, 0.5 + i * 0.5, b.z + Math.sin(a) * 3, GOLD[i % 3], 4, 0.5);
+      if (i % 2 === 0) chink(s, b, i / 2);
+      yield 0.1;
+    }
+    b.boost = BOOST.time;
+    s.say(b, 'roar', 0.7);
+    s.wave(b.x, b.z, { speed: 12, max: 30, dmg: 12, color: 0xffd34a });
+    yield 0.9;
+  },
+  // A hard turn on the spot: the board sweeps round, throwing up coins.
+  *cutback(s, b) {
+    b.track = false;
+    s.pose(b, 'tuck', 10);
+    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 8, w: 0, warn: 0.95, dmg: 25, knock: 14, up: 4, color: 0xffc83a, snd: 'spaan' });
+    yield 0.75;
+    s.pose(b, 'lean', 16);
+    const y0 = b.yaw;
+    for (let i = 0; i < 14; i++) {
+      b.yaw = y0 + ((i + 1) / 14) * TAU;
+      yield 0.026;
+    }
+    b.yaw = y0;
+    if (b.phase > 0) for (let i = 0; i < 12; i++) s.shot({ x: b.x, y: 1.2, z: b.z, yaw: y0 + (i / 12) * TAU, speed: 11, dmg: 12, r: 0.45, life: 4, mesh: blade(), color: GOLD[0], delay: 0.15 });
+    yield 0.5;
+  },
+  // Spinning coins skimmed over the ground in fans.
+  *cutter(s, b) {
+    for (let k = 0; k < 3 + Math.min(1, b.phase); k++) {
+      s.pose(b, k % 2 ? 'scatter' : 'throw', 14);
+      yield 0.3;
+      const yaw = s.face(b);
+      for (let i = 0; i < 7; i++) s.shot({ x: b.x, y: 1.2, z: b.z, yaw: yaw + (i - 3 + (k % 2) * 0.5) * 0.2, speed: 15, dmg: 14, r: 0.45, life: 4, mesh: blade(), color: GOLD[0], delay: 0.3, weave: [0.25 * (i % 2 ? 1 : -1), 4] });
+      chink(s, b, k);
+      yield 0.42;
+    }
+    yield 0.4;
+  },
+  // Up off the lip, right over, and down on you.
+  *aerial(s, b) {
+    s.pose(b, 'tuck', 10);
+    yield 0.45;
+    const [x, z] = s.lead(0.6);
+    b.track = false;
+    b.yaw = s.face(b);
+    s.zone({ shape: 'circle', x, z, yaw: 0, r: 5.5, w: 0, warn: 1.1, dmg: 30, knock: 12, up: 6, color: 0xffc83a, snd: 'stomp', then: () => s.wave(x, z, { speed: 10, max: 24, dmg: 14, color: 0x6ad8c4 }) });
+    s.glide(b, x, z, 1.1, 8);
+    b.pose.flip = 0;
+    s.pose(b, 'flip', 3.2);
+    yield 1.1;
+    b.pose.flip = 0;
+    s.pose(b, 'tuck', 12);
+    yield 0.7;
+  },
+  // A great wave crosses the whole ring. There is one gap in it.
+  *tsunami(s, b) {
+    s.pose(b, 'raise', 6);
+    s.note(b, 'whale', 131, 2);
+    const p = s.host.player;
+    const yaw = s.face(b);
+    const R = s.host.round();
+    const [fx, fz] = fwd(yaw, 1);
+    const [sx, sz] = [Math.cos(yaw), -Math.sin(yaw)];
+    // The gap: a short run to one side of you.
+    const at = p.x * sx + p.z * sz;
+    const gap = at + (at > 0 ? -1 : 1) * (5 + Math.random() * 3);
+    const rows = Math.ceil((2 * R) / 4);
+    for (let i = 0; i < rows; i++) {
+      const f = -R + 2 + i * 4;
+      const half = Math.sqrt(Math.max(0, R * R - f * f));
+      for (const [a, e] of [[-half, Math.min(half, gap - 2.6)], [Math.max(-half, gap + 2.6), half]]) {
+        if (e - a < 1) continue;
+        const mid = (a + e) / 2;
+        const len = e - a;
+        // A strip lying across the wave's path (drawn from one end to the other).
+        const [cx, cz] = [fx * f + sx * mid, fz * f + sz * mid];
+        s.zone({ shape: 'line', x: cx - sx * (len / 2), z: cz - sz * (len / 2), yaw: yaw - Math.PI / 2, r: len, w: 4, warn: 1.5, dmg: 26, knock: 12, up: 5, color: 0x3ac0b0, snd: i % 3 ? null : 'whoosh' , prop: crest(len, yaw), motion: 'rise', centre: [cx, cz] });
+      }
+      if (i === 3) s.pose(b, 'throw', 8);
+      yield 0.2;
+    }
+    yield 1.5;
+  },
+  // Small dark balls that come after you and burst.
+  *orbs(s, b) {
+    s.pose(b, 'raise', 7);
+    s.note(b, 'whale', 147, 1.4);
+    for (let i = 0; i < 7; i++) {
+      const a = b.yaw + ((i - 3) / 7) * 4;
+      s.shot({ x: b.x - Math.sin(a) * 3, y: 2.4, z: b.z - Math.cos(a) * 3, yaw: a, speed: 7.2, dmg: 22, r: 0.6, life: 4.5, home: 1.25, burst: 3.4, mesh: darkBall(0.6)(), color: DARK, delay: 0.6 + i * 0.22 });
+      yield 0.14;
+    }
+    s.pose(b, 'throw', 10);
+    yield 1.4;
+  },
+};
+
+export const MOVES: Record<BossId, Record<string, MoveFn>> = { saint, drifter, clown, piper, surfer };

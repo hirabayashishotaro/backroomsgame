@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { BOSSES, BOSS_IDS, bossFromKey, bossKey, inZone, phaseOf, pickMove, type BossId, type Situation } from '../src/entities/bossDefs';
+import { BOOST, BOSSES, MAX_HIT, BOSS_IDS, bossFromKey, bossKey, inZone, phaseOf, pickMove, type BossId, type Situation } from '../src/entities/bossDefs';
 import { MOVES } from '../src/entities/bossMoves';
 import { POSES, applyPose, buildBossMesh } from '../src/entities/bossModels';
 import { BossSystem, type Boss, type BossHost } from '../src/entities/bossSystem';
@@ -31,7 +31,7 @@ const step = (s: BossSystem, b: Boss, hp = 1, dt = 1 / 30) => {
   return alive;
 };
 
-describe('the four bosses', () => {
+describe('the bosses', () => {
   it('are far tougher than anything else and have 5 to 10 techniques, each with a script', () => {
     const most = Math.max(...Object.entries(ENTITIES).filter(([k]) => k !== 'boss' && k !== 'bug').map(([, e]) => e.hp));
     for (const id of BOSS_IDS) {
@@ -63,9 +63,9 @@ describe('the four bosses', () => {
       const near = count({ ...calm, dist: 3 });
       const far = count({ ...calm, dist: 25, far: 8 });
       const low = count({ ...calm, hp: 0.2 });
-      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick' }[id];
+      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback' }[id];
       expect(near[melee]).toBeGreaterThan((far[melee] ?? 0) + 100);
-      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn' }[id];
+      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs' }[id];
       expect(low[late]).toBeGreaterThan(40);
       expect(count(calm)[late] ?? 0).toBe(0);
       expect(new Set([near, far, low].flatMap(Object.keys)).size).toBe(d.moves.length);
@@ -140,6 +140,52 @@ describe('the four bosses', () => {
         for (let t = 0; t < 0.4; t += 1 / 30) step(sys, boss);
         expect(hits, id + m.id).toEqual([]);
       }
+  });
+
+  it('raised strength makes every hit harder for a while, up to a limit, and wears off', () => {
+    const { sys, boss, hits, player } = setup('surfer', { pz: 20 });
+    const strike = (dmg: number) => {
+      hits.length = 0;
+      for (let i = 0; i < 40; i++) sys.updateHazards(1 / 30);
+      sys.hit(dmg);
+      return hits[0];
+    };
+    player.grounded = false;
+    player.y = 3;
+    boss.rest = 999;
+    step(sys, boss);
+    expect(strike(20)).toBe(20);
+    boss.boost = BOOST.time;
+    step(sys, boss);
+    expect(strike(20)).toBeCloseTo(20 * BOOST.power);
+    expect(strike(45)).toBe(MAX_HIT);
+    for (let t = 0; t < BOOST.time + 1; t += 1 / 30) step(sys, boss);
+    expect(strike(20)).toBe(20);
+    expect(BOSSES.surfer.moves.find((m) => m.id === 'boost')!.fit({ ...calm, boosted: true })).toBe(0);
+  });
+
+  it('the ball of darkness can be outrun, and the great wave leaves a gap', () => {
+    const a = setup('surfer', { pz: 12 });
+    a.sys.begin(a.boss, 'abyss', MOVES.surfer.abyss(a.sys, a.boss));
+    for (let t = 0; t < 4; t += 1 / 30) {
+      const mark = a.sys.zones[0];
+      // Run straight out of the mark, and jump the ring that follows.
+      if (mark && !mark.struck && Math.hypot(a.player.x - mark.x, a.player.z - mark.z) < 10) a.player.x += 5 / 30;
+      a.player.grounded = !!mark && !mark.struck;
+      a.player.y = a.player.grounded ? 0 : 1;
+      step(a.sys, a.boss);
+    }
+    expect(a.hits).toEqual([]);
+    const w = setup('surfer', { pz: 12 });
+    w.sys.begin(w.boss, 'tsunami', MOVES.surfer.tsunami(w.sys, w.boss));
+    const row: number[] = [];
+    for (let t = 0; t < 6; t += 1 / 30) {
+      step(w.sys, w.boss);
+      for (let x = -28; x <= 28; x++) if (w.sys.zones.some((z) => inZone(z, x, 12))) row[x + 40] = 1;
+    }
+    const covered = row.filter(Boolean).length;
+    expect(covered).toBeGreaterThan(35);
+    expect(covered).toBeLessThan(57);
   });
 
   it('rings can be jumped and beams are stopped by cover', () => {

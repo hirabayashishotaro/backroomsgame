@@ -1,12 +1,12 @@
 /**
- * The four bosses (pure data and logic): body, health, techniques and how
+ * The bosses (pure data and logic): body, health, techniques and how
  * the next technique is chosen from the situation. The techniques themselves
  * are scripts in bossMoves.ts; the shapes are in bossModels.ts.
  */
 import { hashString } from '../core/rng';
 
-export type BossId = 'saint' | 'drifter' | 'clown' | 'piper';
-export const BOSS_IDS: BossId[] = ['saint', 'drifter', 'clown', 'piper'];
+export type BossId = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer';
+export const BOSS_IDS: BossId[] = ['saint', 'drifter', 'clown', 'piper', 'surfer'];
 
 /** What the boss can tell about the fight right now. */
 export interface Situation {
@@ -22,6 +22,8 @@ export interface Situation {
   still: number;
   /** The player keeps their distance: seconds spent far away. */
   far: number;
+  /** Its own strength is raised for the moment. */
+  boosted?: boolean;
 }
 
 export interface MoveDef {
@@ -55,6 +57,10 @@ export interface BossDef {
   /** How close to the ring's wall it goes, and how close you can get (m). */
   margin: number;
   body: number;
+  /** Never stands still: circles the player at speed, facing the way it goes. */
+  cruises?: boolean;
+  /** Reach of its body in a dash, ahead and behind (before scaling; default: `body`). */
+  length?: [number, number];
   hitboxes: BossHitBox[];
   moves: MoveDef[];
 }
@@ -65,6 +71,10 @@ export const phaseOf = (hp: number): number => PHASES.filter((p) => hp <= p).len
 /** Pause between techniques (s) and speed-up, by phase. */
 export const REST = [1.7, 1.2, 0.8];
 export const HASTE = [1, 1.12, 1.25];
+/** A boss that has raised its own strength: damage, speed, and for how long (s). */
+export const BOOST = { power: 1.4, haste: 1.15, time: 14 };
+/** No single hit does more than this. */
+export const MAX_HIT = 48;
 
 /** 1 inside [a, b], falling to 0 over `soft` metres outside. */
 const band = (v: number, a: number, b: number, soft = 4) => Math.max(0, Math.min(1, 1 - Math.max(a - v, v - b, 0) / soft));
@@ -105,6 +115,8 @@ export const BOSSES: Record<BossId, BossDef> = {
     keep: 14,
     margin: 5.5,
     body: 2.6,
+    cruises: true,
+    length: [6.2, 6],
     hitboxes: [
       { f: -5.0, y0: 1.5, y1: 3.4, r: 0.75, d: 1.5, head: true },
       { f: -1.0, y0: 0.5, y1: 3.7, r: 1.2, d: 2.6, head: false },
@@ -170,6 +182,35 @@ export const BOSSES: Record<BossId, BossDef> = {
       { id: 'mosaic', name: '色のかけら', fit: (s) => 0.9 + (s.still > 3 ? 1.4 : 0) },
       { id: 'vault', name: '跳び舞', fit: (s) => 1.1 * band(s.dist, 6, 40) + (s.edge < 6 ? 0.5 : 0) },
       { id: 'horn', name: '笛の一閃', fit: (s) => (s.hp <= PHASES[0] ? 1.5 * band(s.dist, 4, 60) : 0) },
+    ],
+  },
+  surfer: {
+    id: 'surfer',
+    name: '黄金の波乗り',
+    hint: '体じゅうが金貨でできた波乗り。水のない場所でも、板の下にはいつも波がある。頭の上に黒い玉がふくらんだら、床の印からすぐに出ること。体が光っている間は、いつもより強く、速い。',
+    hp: 14500,
+    scale: 1.55,
+    walk: 8.5,
+    keep: 13,
+    margin: 5,
+    body: 2.3,
+    cruises: true,
+    length: [2.7, 2.7],
+    hitboxes: [
+      { f: 0, y0: 0.1, y1: 0.75, r: 0.7, d: 2.4, head: false },
+      { f: 0, y0: 0.75, y1: 3.75, r: 0.8, d: 1.0, head: false },
+      { f: -0.15, y0: 3.75, y1: 5.1, r: 0.6, d: 0.7, head: true },
+    ],
+    moves: [
+      { id: 'abyss', name: '闇の大玉', fit: (s) => 1.3 * band(s.dist, 7, 60) + (s.still > 3 ? 1 : 0) },
+      { id: 'carve', name: '高速ライド', fit: (s) => 1.5 * band(s.dist, 7, 60) },
+      { id: 'spray', name: '金貨ばらまき', fit: (s) => 1.2 + (s.still > 3 ? 0.6 : 0) },
+      { id: 'boost', name: '黄金の高揚', fit: (s) => (s.boosted ? 0 : 0.7 + 0.5 * band(s.dist, 12, 60) + (s.hp <= PHASES[0] ? 0.4 : 0)) },
+      { id: 'cutback', name: '切り返し', fit: (s) => 2.4 * band(s.dist, 0, 8.5, 2) + (s.behind && s.dist < 11 ? 0.6 : 0) },
+      { id: 'cutter', name: '金貨の刃', fit: (s) => 1.2 * band(s.dist, 6, 40) },
+      { id: 'aerial', name: '宙返り', fit: (s) => 0.9 * band(s.dist, 5, 40) + (s.far > 5 ? 0.8 : 0) },
+      { id: 'tsunami', name: '大波', fit: (s) => (s.hp <= PHASES[0] ? 1.5 : 0) },
+      { id: 'orbs', name: '闇の小玉', fit: (s) => (s.hp <= PHASES[1] ? 1.9 : 0) },
     ],
   },
 };

@@ -978,7 +978,7 @@ export class Game {
 
   /** The boss's phase and technique, for the developer's readout. */
   private bossDoing(b: Boss): string {
-    return `${b.phase + 1}/3 ` + (b.move === 'roar' ? '咆哮' : (b.def.moves.find((m) => m.id === b.move)?.name ?? t('lab.bossWaiting')));
+    return `${b.phase + 1}/3 ` + (b.move === 'roar' ? '咆哮' : (b.def.moves.find((m) => m.id === b.move)?.name ?? t('lab.bossWaiting'))) + (b.boost > 0 ? ` 強化${Math.ceil(b.boost)}秒` : '');
   }
 
   private showLevelTitle(): void {

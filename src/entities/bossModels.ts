@@ -55,6 +55,93 @@ class Sculpt {
     return this.add(g, paint, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], undefined, undefined, line);
   }
 
+  /** One coin lying on a surface: a bright face in a darker rim, tipped a little so that it catches the light. */
+  coin(p: THREE.Vector3, n: THREE.Vector3, r: number, seed: number): void {
+    const k = 8;
+    const h = (i: number) => hash01(41, seed, i);
+    const N = n.clone().add(V(h(0) - 0.5, h(1) - 0.5, h(2) - 0.5).multiplyScalar(0.55)).normalize();
+    const U = V(0, 1, 0).cross(N);
+    if (U.lengthSq() < 0.01) U.set(1, 0, 0);
+    U.normalize();
+    const W = N.clone().cross(U);
+    const lit = this.ambient + (1 - this.ambient) * Math.max(0, N.dot(L)) * 1.15 + Math.pow(Math.max(0, N.dot(L)), 14) * 0.45;
+    const c = new THREE.Color(mix(0xd9992a, 0xf7cf5e, h(3)));
+    const at = (a: number, q: number, up: number) => p.clone().addScaledVector(U, Math.cos(a) * q).addScaledVector(W, Math.sin(a) * q).addScaledVector(N, up);
+    const tri = (a: THREE.Vector3, b: THREE.Vector3, d: THREE.Vector3, s: number) => {
+      for (const v of [a, b, d]) {
+        this.pos.push(v.x, v.y, v.z);
+        this.col.push(Math.min(1, c.r * s), Math.min(1, c.g * s), Math.min(1, c.b * s));
+      }
+    };
+    const t = r * 0.16;
+    const mid = at(0, 0, t);
+    for (let i = 0; i < k; i++) {
+      const [a, b] = [(i / k) * Math.PI * 2, ((i + 1) / k) * Math.PI * 2];
+      const [i0, i1, o0, o1] = [at(a, r * 0.74, t), at(b, r * 0.74, t), at(a, r, t), at(b, r, t)];
+      tri(mid, i0, i1, lit);
+      tri(i0, o0, o1, lit * 0.74);
+      tri(i0, o1, i1, lit * 0.74);
+      const [d0, d1] = [at(a, r, -t), at(b, r, -t)];
+      tri(o0, d0, d1, lit * 0.42);
+      tri(o0, d1, o1, lit * 0.42);
+    }
+  }
+
+  /** Cover a tapering limb with rows of coins laid like scales. */
+  coinLimb(a: [number, number, number], b: [number, number, number], ra: number, rb: number, r = 0.1, base = 0x4a3210): this {
+    this.limb(a, b, ra * 0.97, rb * 0.97, base, 10);
+    const A = V(...a);
+    const D = V(...b).sub(A);
+    const len = D.length();
+    const N = D.clone().normalize();
+    const U = V(0.31, 0.2, 0.93).cross(N).normalize();
+    const W = N.clone().cross(U);
+    const rows = Math.max(2, Math.round(len / (r * 1.35)));
+    for (let i = 0; i < rows; i++) {
+      const u = (i + 0.5) / rows;
+      const q = ra + (rb - ra) * u;
+      const m = Math.max(4, Math.round((Math.PI * 2 * q) / (r * 1.6)));
+      for (let j = 0; j < m; j++) {
+        const t = ((j + (i % 2) * 0.5) / m) * Math.PI * 2;
+        const n = U.clone().multiplyScalar(Math.cos(t)).addScaledVector(W, Math.sin(t));
+        this.coin(A.clone().addScaledVector(D, u).addScaledVector(n, q), n, r, this.pos.length);
+      }
+    }
+    return this;
+  }
+
+  /** The same for an ellipsoid. */
+  coinBall(at: [number, number, number], s: [number, number, number], r = 0.1, base = 0x4a3210): this {
+    this.add(new THREE.SphereGeometry(0.97, 16, 12), base, at, [0, 0, 0], s);
+    const mean = (s[0] + s[1] + s[2]) / 3;
+    const rows = Math.max(3, Math.round((Math.PI * mean) / (r * 1.35)));
+    for (let i = 0; i <= rows; i++) {
+      const f = (i / rows) * Math.PI;
+      const m = Math.max(1, Math.round((Math.PI * 2 * Math.sin(f) * ((s[0] + s[2]) / 2)) / (r * 1.6)));
+      for (let j = 0; j < m; j++) {
+        const t = ((j + (i % 2) * 0.5) / m) * Math.PI * 2;
+        const d = V(Math.sin(f) * Math.cos(t), Math.cos(f), Math.sin(f) * Math.sin(t));
+        const n = V(d.x / s[0], d.y / s[1], d.z / s[2]).normalize();
+        this.coin(V(at[0] + d.x * s[0], at[1] + d.y * s[1], at[2] + d.z * s[2]), n, r, this.pos.length);
+      }
+    }
+    return this;
+  }
+
+  /** A roll of coins along a curve (its locks of hair, its fingers). */
+  roll(pts: Array<[number, number, number]>, r: number, step = 0.075): this {
+    const c = new THREE.CatmullRomCurve3(pts.map((q) => V(...q)));
+    const n = Math.max(2, Math.round(c.getLength() / step));
+    for (let i = 0; i < n; i++) {
+      const p = c.getPointAt(i / n);
+      const d = c.getTangentAt(i / n);
+      const g = new THREE.CylinderGeometry(r * (i % 2 ? 1 : 0.93), r * (i % 2 ? 1 : 0.93), step * 0.98, 10);
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d));
+      this.add(g, mix(0x9a6a1c, 0xf3c95a, (i % 2 ? 0.75 : 0.2) + 0.25 * hash01(43, i, n)), [p.x, p.y, p.z]);
+    }
+    return this;
+  }
+
   joint(name: string, at: [number, number, number] = [0, 0, 0], lineColor = 0xf2e6c8): THREE.Group {
     const j = new THREE.Group();
     j.name = name;
@@ -472,8 +559,161 @@ function piper(): THREE.Group {
   return root;
 }
 
+// --- 黄金の波乗り ------------------------------------------------------------------
+
+/** Height of the rider's hips over the ground, and how far the trunk is turned from the board's line. */
+const HIP = 2.0;
+const STANCE = 0.95;
+
+function surfer(): THREE.Group {
+  const root = new THREE.Group();
+  // Everything that rides: tilts and flips as one, about the board.
+  const ride = new THREE.Group();
+  ride.name = 'ride';
+  root.add(ride);
+  // The board: a pointed plank paved with coins, its nose lifted.
+  const board = new Sculpt(0.62);
+  const half = (z: number) => 0.74 * Math.pow(Math.max(0, Math.cos((z / 2.75) * (Math.PI / 2))), 0.55) * (z < 0 ? 1 : 0.94);
+  const lift = (z: number) => 0.42 + (z < -0.8 ? 0.13 * (z + 0.8) ** 2 : 0);
+  for (let i = 0; i < 22; i++) {
+    const z = -2.62 + i * 0.25;
+    const w = half(z);
+    board.add(new THREE.BoxGeometry(w * 1.8, 0.1, 0.26), 0x8a6220, [0, lift(z), z]);
+    const m = Math.max(1, Math.round((w * 2) / 0.25));
+    for (let j = 0; j <= m; j++) {
+      const x = -w + ((j + (i % 2) * 0.35) / m) * w * 2;
+      if (x > w + 0.05) continue;
+      board.coin(V(x, lift(z) + 0.07, z), V(0, 1, z < -0.8 ? -0.26 * (z + 0.8) : 0).normalize(), 0.16, i * 50 + j);
+      board.coin(V(x, lift(z) - 0.07, z), V(0, -1, 0), 0.16, i * 50 + j + 25);
+    }
+    for (const s of [-1, 1]) board.coin(V(s * w, lift(z), z), V(s, 0.25, 0), 0.14, i * 7 + s);
+  }
+  for (let i = 0; i < 5; i++) board.coin(V((i - 2) * 0.07, lift(-2.7) + (i % 2) * 0.05, -2.74 + Math.abs(i - 2) * 0.05), V((i - 2) * 0.2, 0.7, -1), 0.15, 900 + i);
+  board.add(new THREE.ConeGeometry(0.2, 0.5, 4), 0x8a5e1c, [0, 0.12, 2.1], [Math.PI, 0, 0], [0.25, 1, 1.3]);
+  ride.add(board.joint('board'));
+  // Legs, bent low over the board (they stay with it).
+  for (const s of [-1, 1]) {
+    const z = s * 0.95;
+    const l = new Sculpt(0.56)
+      .coinLimb([0, 0, 0], [-0.5, -0.32, z * 0.72], 0.33, 0.24, 0.105)
+      .coinBall([-0.5, -0.34, z * 0.72], [0.25, 0.25, 0.25], 0.1)
+      .coinLimb([-0.5, -0.36, z * 0.72], [0.02, -1.36, z], 0.22, 0.12, 0.09)
+      .coinBall([-0.14, -1.45, z], [0.33, 0.1, 0.15], 0.07);
+    for (let i = 0; i < 5; i++) l.roll([[-0.4, -1.47, z + (i - 2) * 0.062], [-0.56, -1.5, z + (i - 2) * 0.072]], 0.034, 0.03);
+    ride.add(l.joint(s < 0 ? 'legF' : 'legB', [0, HIP, s * 0.12]));
+  }
+  // The trunk: a swimmer's V, leaning over the front foot.
+  const body = new Sculpt(0.56)
+    .coinBall([0, 0.02, 0], [0.42, 0.3, 0.33], 0.105)
+    .coinLimb([0, 0.05, 0], [0, 0.75, -0.03], 0.36, 0.42, 0.105)
+    .coinBall([0, 0.98, -0.03], [0.62, 0.48, 0.38], 0.115)
+    .coinBall([-0.24, 1.05, -0.24], [0.3, 0.22, 0.17], 0.105)
+    .coinBall([0.24, 1.05, -0.24], [0.3, 0.22, 0.17], 0.105)
+    .coinLimb([0, 1.3, -0.04], [0, 1.62, -0.1], 0.21, 0.17, 0.085);
+  const leather = (x: number, y: number, z: number) => mix(0x3a2014, 0x6a4028, noise(x, y, z, 21) * 0.6);
+  body
+    .add(new THREE.TorusGeometry(0.44, 0.075, 8, 30).rotateX(Math.PI / 2), leather, [0, 0.2, 0], [0.08, 0, 0.06], [1, 1.5, 0.86])
+    .add(new THREE.CylinderGeometry(0.17, 0.17, 0.07, 20).rotateX(Math.PI / 2), 0xb8862c, [0.02, 0.2, -0.45])
+    .add(new THREE.TorusGeometry(0.12, 0.016, 6, 18), 0xf6d272, [0.02, 0.2, -0.49])
+    .add(new THREE.BoxGeometry(0.035, 0.12, 0.02), 0xf6d272, [0.02, 0.2, -0.495])
+    .add(new THREE.BoxGeometry(0.16, 0.26, 0.3), leather, [0.5, 0.16, 0.02])
+    .add(new THREE.BoxGeometry(0.18, 0.1, 0.32), 0x2c170e, [0.51, 0.27, 0.02]);
+  const bj = body.joint('body', [0, HIP, 0]);
+  ride.add(bj);
+  // The head: long and smooth, round eyes made of rings, a small dark smile, hair in rolls of coins.
+  const head = new Sculpt(0.6).coinBall([0, 0.38, 0], [0.31, 0.44, 0.34], 0.082);
+  for (const s of [-1, 1])
+    head
+      .add(sphere(0.1, 14, 10), 0x2a1a08, [s * 0.14, 0.45, -0.285], [0, s * -0.4, 0], [1, 1, 0.45])
+      .add(new THREE.TorusGeometry(0.105, 0.026, 8, 22), 0xffe08a, [s * 0.145, 0.45, -0.325], [0, s * -0.4, 0])
+      .add(sphere(0.035, 8, 6), 0xffd34a, [s * 0.15, 0.45, -0.35]);
+  head
+    .add(sphere(0.12, 14, 8), 0x140a04, [0, 0.17, -0.285], [0.2, 0, 0], [1, 0.32, 0.5])
+    .tube([[-0.13, 0.2, -0.29], [0, 0.135, -0.33], [0.13, 0.2, -0.29]], 0.022, 0xd9a03a, 10, 5);
+  const hj = head.joint('head', [0, 1.6, -0.12]);
+  bj.add(hj);
+  const hair = new Sculpt(0.6);
+  const LOCKS = 26;
+  for (let i = 0; i < LOCKS; i++) {
+    // Rooted all over the scalp (not the face), standing out from it and thrown back by the speed.
+    const f = 0.12 + 1.25 * Math.sqrt((i + 0.5) / LOCKS);
+    const a = i * 2.39996;
+    const n = V(Math.sin(f) * Math.cos(a), Math.cos(f), Math.sin(f) * Math.sin(a));
+    if (n.z < -0.5) continue;
+    const l = 0.8 + hash01(47, i) * 0.6;
+    const p = [V(n.x * 0.29, 0.38 + n.y * 0.42, n.z * 0.32)];
+    const go = (out: number, up: number, back: number) => p.push(p[p.length - 1].clone().addScaledVector(n, out * l).add(V(0, up * l, back * l)));
+    go(0.24, 0.04, 0.05);
+    go(0.22, 0, 0.18);
+    go(0.16, -0.14, 0.26);
+    go(0.08, -0.2 + 0.25 * hash01(48, i), 0.24);
+    hair.roll(p.map((q) => [q.x, q.y, q.z] as [number, number, number]), 0.068);
+  }
+  hj.add(hair.joint('hair'));
+  for (const s of [-1, 1]) {
+    const a = new Sculpt(0.56)
+      .coinBall([0, 0, 0], [0.26, 0.25, 0.25], 0.1)
+      .coinLimb([0, -0.05, 0], [s * 0.04, -0.72, -0.03], 0.2, 0.15, 0.09)
+      .coinLimb([s * 0.04, -0.72, -0.03], [0, -1.38, -0.16], 0.155, 0.09, 0.08)
+      .coinBall([0, -1.5, -0.18], [0.12, 0.15, 0.07], 0.055);
+    for (let i = 0; i < 4; i++) {
+      const x = (i - 1.5) * 0.062;
+      a.roll([[x, -1.6, -0.18], [x * 1.7, -1.75, -0.22], [x * 2, -1.88, -0.3]], 0.034, 0.035);
+    }
+    a.roll([[s * -0.1, -1.46, -0.2], [s * -0.2, -1.58, -0.26], [s * -0.22, -1.68, -0.32]], 0.036, 0.035);
+    bj.add(a.joint(s > 0 ? 'armR' : 'armL', [s * 0.66, 1.18, -0.02]));
+  }
+  // The wave that carries it: a curl of water behind the board, foam at its sides.
+  const water = new Sculpt(0.8);
+  for (const s of [-1, 1]) {
+    // A sheet that rises from the nose to the tail and rolls over outward.
+    const sheet = new THREE.PlaneGeometry(1, 1, 14, 30);
+    const p = sheet.getAttribute('position');
+    const at = (v: number, u: number): [number, number, number] => {
+      const h = 0.15 + 1.75 * Math.sin(Math.PI * Math.min(1, u * 0.66 + 0.02)) + 0.1 * Math.sin(u * 19);
+      const c = v * 3.7;
+      return [s * (0.35 + u * 0.95 + (v * 0.55 + (v > 0.45 ? (1 - Math.cos((v - 0.45) * 4)) * 0.42 : 0)) * h), Math.max(0, h * Math.sin(Math.min(c, Math.PI * 0.78)) * (c > Math.PI / 2 ? 0.96 : 1)), -2.0 + u * 6 + v * 0.5];
+    };
+    for (let k = 0; k < p.count; k++) p.setXYZ(k, ...at(p.getX(k) + 0.5, p.getY(k) + 0.5));
+    sheet.computeVertexNormals();
+    water.add(sheet, (x, y, z) => mix(0x1f8578, 0x8fe0d0, y / 2 + 0.25 * Math.sin(z * 5 + x * 3)));
+    for (let k = 0; k < 34; k++) {
+      const u = k / 33;
+      const [x, y, z] = at(0.42 + 0.35 * hash01(61, k), u);
+      water.add(sphere(0.07 + 0.13 * hash01(62, k, s), 8, 6), 0xf6fcfa, [x + s * 0.05, y + 0.03, z], [0, 0, 0], [1, 0.8, 1.2]);
+    }
+  }
+  const wj = water.joint('water');
+  ((wj.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.62;
+  root.add(wj);
+  // Coins that never quite fall off.
+  const loose = new THREE.Group();
+  loose.name = 'loose';
+  for (let c = 0; c < 3; c++) {
+    const s = new Sculpt(0.75);
+    for (let i = 0; i < 9; i++) {
+      const a = hash01(51, c, i) * Math.PI * 2;
+      const q = 1.1 + hash01(52, c, i) * 1.5;
+      s.coin(V(Math.cos(a) * q, 0.7 + hash01(53, c, i) * 3.8, Math.sin(a) * q), V(hash01(54, c, i) - 0.5, 0.5, hash01(55, c, i) - 0.5).normalize(), 0.1, c * 20 + i);
+    }
+    loose.add(s.joint('loose' + c));
+  }
+  root.add(loose);
+  // Its glow while its strength is raised.
+  const aura = new THREE.Group();
+  aura.name = 'aura';
+  aura.position.y = 2.4;
+  for (const [r, o] of [[1, 0.13], [0.8, 0.16]]) {
+    const glow = new THREE.Mesh(sphere(1, 26, 18), new THREE.MeshBasicMaterial({ color: 0xffc83a, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.scale.set(1.9 * r, 2.9 * r, 1.9 * r);
+    aura.add(glow);
+  }
+  root.add(aura);
+  return root;
+}
+
 export function buildBossMesh(id: BossId): THREE.Group {
-  const g = { saint, drifter, clown, piper }[id]();
+  const g = { saint, drifter, clown, piper, surfer }[id]();
   g.name = 'boss:' + id;
   g.scale.setScalar(BOSSES[id].scale);
   const j: Record<string, THREE.Object3D> = {};
@@ -538,13 +778,25 @@ export const POSES: Record<BossId, Record<string, Pose>> = {
     point: { 'armR.x': 0.1, 'body.x': 0.22, 'head.x': 0.05, 'armL.z': -1.4 },
     roar: { 'body.x': -0.4, 'head.x': 0.5, 'armL.z': -2.4, 'legR.x': 1.1 },
   },
+  surfer: {
+    rest: { 'armR.z': 1.35, 'armL.z': -1.0, 'body.x': 0.25 },
+    ride: { 'armR.z': 0.9, 'armL.z': -1.75, 'body.x': 0.6, 'armR.x': 0.5, pitch: -0.08 },
+    tuck: { 'armR.z': 0.5, 'armL.z': -0.7, 'armR.x': 0.9, 'armL.x': 0.6, 'body.x': 0.75, squat: 0.3 },
+    raise: { 'armR.z': 2.75, 'armL.z': -2.75, 'body.x': -0.12, 'head.x': -0.35 },
+    throw: { 'armR.x': 1.6, 'armR.z': 0.5, 'armL.z': -1.3, 'body.x': 0.55, 'body.y': 0.3 },
+    scatter: { 'armR.z': 1.9, 'armL.z': -1.9, 'body.x': 0.1, 'body.y': -0.5 },
+    lean: { 'armR.z': 0.35, 'armL.z': -2.3, 'body.x': 0.4, roll: 0.5 },
+    flex: { 'armR.z': 2.0, 'armL.z': -2.0, 'armR.x': 0.5, 'armL.x': 0.5, 'body.x': -0.25, 'head.x': -0.3 },
+    flip: { flip: 6.6, 'armR.z': 2.2, 'armL.z': -2.2, 'body.x': 0.3 },
+    roar: { 'armR.z': 2.3, 'armL.z': -2.3, 'body.x': -0.25, 'head.x': -0.4, pitch: 0.14 },
+  },
 };
 
 /**
  * Put a boss into a pose. `t` = time (idle motion), `walk` = step phase,
  * `speed` = how fast it is moving (m/s).
  */
-export function applyPose(g: THREE.Group, id: BossId, p: Pose, t: number, walk: number, speed: number): void {
+export function applyPose(g: THREE.Group, id: BossId, p: Pose, t: number, walk: number, speed: number, boosted = false): void {
   const j = g.userData.joints as Record<string, THREE.Object3D>;
   const v = (n: string) => p[n] ?? 0;
   const set = (n: string, x = 0, y = 0, z = 0) => j[n]?.rotation.set(x + v(n + '.x'), y + v(n + '.y'), z + v(n + '.z'));
@@ -605,6 +857,31 @@ export function applyPose(g: THREE.Group, id: BossId, p: Pose, t: number, walk: 
       j[n].scale.y = 1 - sq * 0.45;
     }
     j.hammer.scale.setScalar(Math.max(0.001, v('hammer')));
+  } else if (id === 'surfer') {
+    const go = Math.min(1, speed / 9);
+    const sq = v('squat');
+    // The board rides the swell, nose up at speed; a flip turns everything about the rider's middle.
+    const f = Math.min(Math.PI * 2, v('flip'));
+    const c = 2.2;
+    j.ride.rotation.set(v('pitch') + Math.sin(t * 1.9) * 0.05 + go * 0.07 + f, 0, v('roll') + Math.sin(t * 1.3) * 0.07);
+    j.ride.position.set(0, c - Math.cos(f) * c + 0.12 + Math.sin(t * 1.9 + 0.8) * 0.08, -Math.sin(f) * c);
+    j.body.position.y = HIP - sq;
+    for (const n of ['legF', 'legB']) {
+      j[n].position.y = HIP - sq;
+      j[n].scale.y = 1 - sq / 1.55;
+    }
+    lean('body', Math.sin(t * 1.9) * 0.05, STANCE);
+    lean('head', 0.12, -STANCE + Math.sin(t * 0.8) * 0.1);
+    set('armR', Math.sin(t * 1.6) * 0.08, 0, Math.sin(t * 1.9) * 0.1);
+    set('armL', Math.sin(t * 1.4) * 0.08, 0, Math.sin(t * 1.9 + 1) * 0.1);
+    j.hair.rotation.set(Math.sin(t * 4) * 0.05 - go * 0.1, 0, Math.sin(t * 2.7) * 0.06);
+    j.water.scale.set(1 + 0.05 * Math.sin(t * 5), 0.45 + 0.55 * go + 0.08 * Math.sin(t * 7), 0.85 + 0.25 * go);
+    j.water.position.y = f > 0.05 && f < 6.2 ? -30 : 0;
+    for (let i = 0; i < 3; i++) {
+      j['loose' + i].rotation.y = t * (0.5 + i * 0.25);
+      j['loose' + i].position.y = Math.sin(t * 1.3 + i * 2) * 0.2;
+    }
+    j.aura.scale.setScalar(boosted ? 1 + 0.06 * Math.sin(t * 9) : 0.001);
   } else {
     const sq = v('squat');
     const beat = Math.sin(t * 3.4);

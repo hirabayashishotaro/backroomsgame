@@ -179,7 +179,7 @@ export function bossGenome(id: RandomBoss): BossGenome {
     id,
     name,
     hint: `どの記録とも合わない、寄せ集めの大きな体(約${Math.round(big)}m)。${SHAPE_WORD[shape]}を操り、「${moves[0].name}」や「${moves.find((m) => TECHS[m.id].kind === 'melee')!.name}」を使う。床の印を見て動くこと。傷つくほど、技が増える。`,
-    hp: Math.round((11500 + r.float() * 3000 + (big - 6) * 500) / 100) * 100,
+    hp: Math.round((9200 + r.float() * 2400 + (big - 6) * 400) / 100) * 100,
     scale,
     walk: (lower === 'wheel' || lower === 'spider' ? 4.6 : 3.4) * (0.85 + r.float() * 0.35),
     keep: 8 + r.float() * 5,

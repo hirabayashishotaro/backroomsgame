@@ -1093,15 +1093,16 @@ export class EntitySystem {
             this.host.audio.impact(false, this.panTo(at[0], at[2]), Math.hypot(at[0] - this.host.player.x, at[2] - this.host.player.z));
           }
           if (pr.def.kind === 'thrown') {
-            // The kunai stays where it hit (or drops at the entity's feet) and can be collected.
+            // The kunai stays where it hit (or drops at the entity's feet); the oldest vanish.
             const back = hit.entity ? 0 : 0.08;
             const k = { x: at[0] - (sx / len) * back, y: hit.entity ? hit.entity.body.y + 0.03 : at[1] - (sy / len) * back, z: at[2] - (sz / len) * back, mesh: pr.mesh };
             this.kunai.push(k);
+            if (this.kunai.length > 24) this.kunai.shift()!.mesh.removeFromParent();
           } else pr.mesh.removeFromParent();
           done = true;
         }
       }
-      // A thrown kunai past its range starts to drop (and stays collectable).
+      // A thrown kunai past its range starts to drop.
       if (!done && pr.def.kind === 'thrown' && pr.travelled > pr.def.range) pr.g = 9.8;
       if (!done && pr.def.returns && !pr.back && pr.travelled > pr.def.range) this.turnBack(pr);
       if (!done && ((pr.def.kind !== 'thrown' && pr.travelled > (pr.back ? 200 : pr.def.range)) || pr.y < this.host.player.y - 60)) {
@@ -1323,21 +1324,6 @@ export class EntitySystem {
       }
     }
     return false;
-  }
-
-  /** Collect kunai lying near the player. Returns how many were picked up. */
-  collectKunai(): number {
-    const p = this.host.player;
-    let n = 0;
-    for (let i = this.kunai.length - 1; i >= 0; i--) {
-      const k = this.kunai[i];
-      if (Math.hypot(k.x - p.x, k.z - p.z) < 1.4 && k.y > p.y - 0.5 && k.y < p.y + 2.4) {
-        k.mesh.removeFromParent();
-        this.kunai.splice(i, 1);
-        n++;
-      }
-    }
-    return n;
   }
 
   private spark(x: number, y: number, z: number, color: number, size = 1, life = 0.25): void {

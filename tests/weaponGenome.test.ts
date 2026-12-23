@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { itemOf, isItemId, ammoBoxOf } from '../src/items/itemDefs';
+import { itemOf, isItemId } from '../src/items/itemDefs';
 import { augmentLoot } from '../src/items/weaponLoot';
 import { Inventory } from '../src/player/inventory';
 import { Arsenal } from '../src/weapons/weaponLogic';
@@ -39,8 +39,8 @@ describe('random weapons', () => {
       expect(dps, def.name).toBeLessThan(BUDGET * 4);
       for (const v of [def.damage, def.range, def.interval + def.reloadTime + (def.beam?.fuel ?? 0)]) expect(v > 0 && Number.isFinite(v)).toBe(true);
       if (def.mag) expect(Number.isInteger(def.mag) && def.mag > 0).toBe(true);
-      // Feeds on a box you can find, charges itself, or needs nothing.
-      expect(def.kind === 'melee' || def.kind === 'beam' || !!def.charge || !!ammoBoxOf(g.id)).toBe(true);
+      // Has a magazine to reload, or needs none.
+      expect(def.kind === 'melee' || def.kind === 'beam' || def.mag > 0).toBe(true);
       expect(def.name.length).toBeGreaterThan(0);
       expect(def.name.length).toBeLessThan(18);
     }
@@ -65,10 +65,10 @@ describe('random weapons', () => {
     expect(Object.values(FAMILIES).every((f) => f.names.length > 1)).toBe(true);
   });
 
-  it('load, fire and reload; those that charge themselves need no ammunition', () => {
+  it('load, fire and reload, without spare rounds', () => {
     const a = new Arsenal();
     const own = MANY.find((g) => g.def.charge && g.def.mag > 2)!;
-    a.gainWeapon(own.id, false);
+    a.gainWeapon(own.id);
     for (let i = 0; i < own.def.mag; i++) {
       a.cooldown = 0;
       expect(a.fire(own.id)).toBeTruthy();
@@ -79,11 +79,9 @@ describe('random weapons', () => {
     a.update(own.def.reloadTime + 0.01);
     expect(a.loaded(own.id)).toBe(own.def.mag);
     const fed = MANY.find((g) => g.family === 'handgun')!;
-    a.gainWeapon(fed.id, false);
+    a.gainWeapon(fed.id);
     a.cooldown = 0;
     a.fire(fed.id);
-    expect(a.canReload(fed.id)).toBe(false);
-    a.addAmmo('pistol', 5);
     expect(a.startReload(fed.id)).toBe(true);
     const ray = MANY.find((g) => g.family === 'ray')!;
     expect(a.canReload(ray.id)).toBe(false);
@@ -99,7 +97,7 @@ describe('random weapons', () => {
     expect(weaponOf('gun:42' as GunId).id).toBe('gun:42');
   });
 
-  it('lie beside the fallen about as often as the usual ones, each with its ammunition', () => {
+  it('lie beside the fallen about as often as the usual ones, alone', () => {
     let guns = 0;
     let all = 0;
     for (let i = 0; i < 6000; i++) {
@@ -108,9 +106,7 @@ describe('random weapons', () => {
       all++;
       const id = data.items[0].id;
       if (id.startsWith('gun:')) guns++;
-      const box = ammoBoxOf(id);
-      expect(data.items.length).toBe(box ? 2 : 1);
-      if (box) expect(data.items[1].id).toBe(box);
+      expect(data.items.length).toBe(1);
     }
     expect(all).toBeGreaterThan(400);
     expect(guns / all).toBeGreaterThan(0.45);

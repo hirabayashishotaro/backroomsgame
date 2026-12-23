@@ -12,7 +12,6 @@ import { t } from './i18n';
 
 export interface LabOptions {
   god: boolean;
-  infiniteAmmo: boolean;
   aiStopped: boolean;
   /** Spawn distance in front of the player (m). */
   distance: number;
@@ -89,7 +88,7 @@ const MODE_LABEL: Record<string, string> = {
 };
 
 export class CombatLab {
-  readonly options: LabOptions = { god: true, infiniteAmmo: true, aiStopped: false, distance: 20, endless: 3, endlessKind: null, boss: 'saint', bossTheme: null, bossHealth: 1, bossMove: null, bossGod: false, bossAgain: true };
+  readonly options: LabOptions = { god: true, aiStopped: false, distance: 20, endless: 3, endlessKind: null, boss: 'saint', bossTheme: null, bossHealth: 1, bossMove: null, bossGod: false, bossAgain: true };
   private root: HTMLDivElement;
   private panel: HTMLDivElement;
   private info: HTMLDivElement;
@@ -226,13 +225,12 @@ export class CombatLab {
       this.cb.clearEntities();
       this.render();
     });
-    const toggle = (key: 'god' | 'infiniteAmmo' | 'aiStopped', label: string, sub: string) =>
+    const toggle = (key: 'god' | 'aiStopped', label: string, sub: string) =>
       this.btn(trow, `${label}: ${this.options[key] ? 'ON' : 'OFF'}`, sub, () => {
         this.options[key] = !this.options[key];
         this.changed();
       }, this.options[key]);
     toggle('god', t('lab.god'), t('lab.godSub'));
-    toggle('infiniteAmmo', t('lab.ammo'), t('lab.ammoSub'));
     toggle('aiStopped', t('lab.stop'), t('lab.stopSub'));
     p.appendChild(trow);
 
@@ -355,7 +353,7 @@ export class CombatLab {
     }
     const opts = [
       !boss && this.options.endless > 0 ? t('lab.endlessN', { n: this.options.endless }) + '(' + (this.options.endlessKind ? ENTITIES[this.options.endlessKind].name : t('lab.random')) + ')' : '',
-      (boss ? this.options.bossGod : this.options.god) ? t('lab.god') : '', this.options.infiniteAmmo ? t('lab.ammo') : '', this.options.aiStopped ? t('lab.stop') : ''].filter(Boolean);
+      (boss ? this.options.bossGod : this.options.god) ? t('lab.god') : '', this.options.aiStopped ? t('lab.stop') : ''].filter(Boolean);
     if (opts.length) lines.push('[' + opts.join(' / ') + ']');
     const text = lines.join('\n');
     if (this.info.textContent !== text) this.info.textContent = text;

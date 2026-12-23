@@ -1,12 +1,12 @@
 /**
- * Weapons (user design). Pure data.
+ * Weapons (user design). Pure data. There is no spare ammunition to find or
+ * count: magazines empty and are reloaded, as often as you like (user request).
  * - Pistol: hitscan (instant), damage falls off with distance, 12-round
  *   magazine, no recoil.
  * - Magnum: projectile with travel time, no damage falloff, 6 rounds; each
  *   shot kicks the aim up, and the next shot fires from where you were aiming
  *   before the kick (the reticle returns).
- * - Kunai: thrown, arcs under gravity, picked up in bundles of 10, can be
- *   collected again after throwing.
+ * - Kunai: thrown, flies straight, no magazine, never runs out.
  * - Axe: melee.
  * - Rocket launcher (rare): slow rocket that explodes; the blast throws
  *   everything back - including you (rocket jumps), without hurting you.
@@ -17,15 +17,13 @@ export type GunId = `gun:${number}`;
 /** Left behind by a boss: `relic:<boss>:<technique>` (relicDefs.ts). */
 export type RelicId = `relic:${string}`;
 export type WeaponId = BaseWeaponId | GunId | RelicId;
-export type AmmoType = 'pistol' | 'magnum' | 'kunai' | 'rocket' | 'shotgun';
 
 export interface WeaponDef {
   id: WeaponId;
   name: string;
   kind: 'hitscan' | 'projectile' | 'thrown' | 'melee' | 'spell' | 'beam' | 'relic';
-  /** Rounds per magazine (0 = no magazine: kunai uses the reserve directly, axe none). */
+  /** Rounds per magazine (0 = no magazine: nothing to reload). */
   mag: number;
-  ammo?: AmmoType;
   /** Seconds between shots / throws / swings. */
   interval: number;
   reloadTime: number;
@@ -49,8 +47,6 @@ export interface WeaponDef {
   range: number;
   /** Keeps firing while the button is held. */
   auto?: boolean;
-  /** Spare rounds that come with the weapon when picked up. */
-  bundle?: number;
   /** Hitscan pellets per shot (shotgun); `damage` is per pellet. */
   pellets?: number;
   /** Spell (staff): aim a circle on the ground, lightning falls `delay` s after release. */
@@ -61,7 +57,7 @@ export interface WeaponDef {
    * seconds once you have stopped for `delay` seconds.
    */
   beam?: { fuel: number; recharge: number; delay: number };
-  /** Never runs out (the trophy pistols). */
+  /** Never needs reloading (the trophy pistols, the kunai). */
   infinite?: boolean;
   /** A trophy pistol: its own sound and look. */
   trophy?: 'silver' | 'gold';
@@ -69,7 +65,7 @@ export interface WeaponDef {
   explosive?: { radius: number; knock: number; selfKnock: number };
 
   // --- What random weapons can do besides (weaponGenome.ts) ---
-  /** No ammunition: the magazine fills itself again (`reloadTime`). */
+  /** The magazine fills itself again (`reloadTime`): no hands at work on it. */
   charge?: boolean;
   /** Shots per pull of the trigger, `gap` seconds apart (each takes a round). */
   burst?: { n: number; gap: number };
@@ -112,7 +108,6 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     name: 'ピストル',
     kind: 'hitscan',
     mag: 12,
-    ammo: 'pistol',
     interval: 0.14,
     reloadTime: 1.4,
     damage: 30,
@@ -164,7 +159,6 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     name: 'マグナム',
     kind: 'projectile',
     mag: 6,
-    ammo: 'magnum',
     interval: 0.55,
     reloadTime: 2.3,
     damage: 95,
@@ -182,13 +176,13 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     name: 'クナイ',
     kind: 'thrown',
     mag: 0,
-    ammo: 'kunai',
+    infinite: true,
     interval: 0.5, // 2 per second
     auto: true,
     reloadTime: 0,
     damage: 55,
     speed: 45,
-    // Flies straight (user request); past its range it drops so it can be collected.
+    // Flies straight (user request); past its range it drops.
     gravity: 0,
     hipSpread: 0.006,
     adsSpread: 0,
@@ -201,8 +195,6 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     name: 'ロケットランチャー',
     kind: 'projectile',
     mag: 1,
-    ammo: 'rocket',
-    bundle: 4, // 5 rockets in all
     interval: 0.9,
     reloadTime: 1.4,
     damage: 150,
@@ -220,7 +212,6 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     name: 'ショットガン',
     kind: 'hitscan',
     mag: 6,
-    ammo: 'shotgun',
     pellets: 8, // 8 x 25 = 200 when every pellet lands up close
     interval: 0.8,
     reloadTime: 2.4,
@@ -297,11 +288,6 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     range: 1.7,
   },
 };
-
-/** Ammo found lying around / in a pickup. */
-export const AMMO_PICKUP: Record<AmmoType, number> = { pistol: 12, magnum: 6, kunai: 10, rocket: 5, shotgun: 8 };
-/** Reserve limit (user request: 999 for everything). */
-export const AMMO_MAX: Record<AmmoType, number> = { pistol: 999, magnum: 999, kunai: 999, rocket: 999, shotgun: 999 };
 
 /** Damage multiplier at distance d for a hitscan weapon. */
 export function falloffFactor(def: WeaponDef, d: number): number {

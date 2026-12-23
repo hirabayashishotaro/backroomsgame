@@ -257,29 +257,6 @@ function shapeIcon(id: ItemId, size: number): HTMLCanvasElement {
       fill('#5ce8ff', () => g.rect(30, 26, 14, 3)); // fuel cell
       fill('#2a2e34', () => g.rect(40, 34, 7, 14)); // grip
       break;
-    case 'ammo_shotgun':
-      for (const dx of [0, 10, 20, 30]) {
-        fill('#b8302a', () => g.rect(12 + dx, 20, 8, 22));
-        fill('#c8a050', () => g.rect(12 + dx, 42, 8, 6));
-      }
-      break;
-    case 'ammo_rocket':
-      for (const dx of [0, 14, 28]) {
-        fill('#5a6448', () => g.rect(12 + dx, 22, 10, 30));
-        fill('#9a3a26', () => {
-          g.moveTo(12 + dx, 22);
-          g.lineTo(17 + dx, 10);
-          g.lineTo(22 + dx, 22);
-          g.closePath();
-        });
-      }
-      break;
-    default: {
-      // ammo box
-      fill(id === 'ammo_magnum' ? '#6a3a24' : '#3a5a3a', () => g.rect(12, 24, 40, 24));
-      fill('#d8b040', () => g.rect(16, 28, 32, 6));
-      for (let k = 0; k < 4; k++) fill('#c8a050', () => g.rect(18 + k * 8, 14, 5, 12));
-    }
   }
   return c;
 }

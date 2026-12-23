@@ -7,7 +7,7 @@
  * including reloading, so odd combinations stay useful without running away.
  */
 import { hashInts, Rng } from '../core/rng';
-import type { AmmoType, GunId, WeaponDef } from './weaponDefs';
+import type { GunId, WeaponDef } from './weaponDefs';
 
 /** One piece of a model: x right, y up, -z forward (m). `glow` = lit by itself. */
 export interface Part {
@@ -47,11 +47,10 @@ interface Family {
   w: number;
   hold: Hold;
   what: string;
-  ammo?: AmmoType;
   /** Damage per second it should reach against one target, reloads included (x the common budget). */
   k: number;
   quirks: Quirk[];
-  base: Omit<WeaponDef, 'id' | 'name' | 'damage' | 'ammo'>;
+  base: Omit<WeaponDef, 'id' | 'name' | 'damage'>;
 }
 
 const gun = (o: Partial<WeaponDef>): Family['base'] => ({ kind: 'hitscan', mag: 12, interval: 0.2, reloadTime: 1.6, hipSpread: 0.015, adsSpread: 0.001, adsZoom: 0.75, headMultiplier: 2, range: 200, ...o });
@@ -61,26 +60,26 @@ const FIREARM: Quirk[] = ['pierce', 'quick', 'big', 'heavy', 'swift', 'far', 'tw
 const FLYING: Quirk[] = ['pierce', 'bounce', 'home', 'split', 'quick', 'big', 'heavy', 'swift', 'twin', 'push'];
 
 export const FAMILIES = {
-  handgun: { names: ['拳銃', '短銃', '護身銃'], w: 7, hold: 'gun', what: '軽くて素直な銃', ammo: 'pistol', k: 0.95, quirks: FIREARM, base: gun({ mag: 14, interval: 0.15, reloadTime: 1.3, falloff: { near: 14, far: 60, minFactor: 0.45 }, sound: { kind: 'light', pitch: 1 } }) },
-  machine_pistol: { names: ['機関拳銃', '小型連射銃'], w: 7, hold: 'gun', what: '押しっぱなしで撃ち続ける小さな銃', ammo: 'pistol', k: 1, quirks: FIREARM, base: gun({ auto: true, mag: 30, interval: 0.075, reloadTime: 1.7, hipSpread: 0.03, adsSpread: 0.01, falloff: { near: 9, far: 40, minFactor: 0.35 }, sound: { kind: 'light', pitch: 1.15 } }) },
-  carbine: { names: ['三点銃', '小銃', '騎兵銃'], w: 7, hold: 'long', what: '引き金ひとつで3発続けて出る銃', ammo: 'pistol', k: 1.1, quirks: FIREARM, base: gun({ mag: 24, interval: 0.42, burst: { n: 3, gap: 0.06 }, reloadTime: 1.9, hipSpread: 0.02, adsSpread: 0.002, adsZoom: 0.6, falloff: { near: 25, far: 90, minFactor: 0.5 }, sound: { kind: 'light', pitch: 0.85 } }) },
-  machine_gun: { names: ['機関銃', '掃射銃', '回転銃'], w: 5, hold: 'long', what: '弾の続くかぎり撃ちまくる重い銃', ammo: 'pistol', k: 1.15, quirks: FIREARM, base: gun({ auto: true, mag: 80, interval: 0.09, reloadTime: 3.6, hipSpread: 0.035, adsSpread: 0.014, falloff: { near: 18, far: 80, minFactor: 0.45 }, sound: { kind: 'light', pitch: 0.7 } }) },
-  sniper: { names: ['狙撃銃', '長距離銃', '猟銃'], w: 5, hold: 'long', what: '遠くまで届き、体を突き抜ける一撃', ammo: 'magnum', k: 1, quirks: ['quick', 'big', 'heavy', 'swift', 'push'], base: gun({ mag: 5, interval: 1.1, reloadTime: 2.6, hipSpread: 0.05, adsSpread: 0, adsZoom: 0.28, headMultiplier: 3, pierce: 3, range: 400, kick: 0.05, sound: { kind: 'heavy', pitch: 0.85 } }) },
-  hand_cannon: { names: ['大口径銃', '回転拳銃', '手持ち砲'], w: 6, hold: 'gun', what: '重い弾を飛ばす。偏差撃ちが必要', ammo: 'magnum', k: 1.05, quirks: FLYING, base: gun({ kind: 'projectile', mag: 6, interval: 0.5, reloadTime: 2.2, speed: 150, kick: 0.055, fx: { color: 0, second: 0, shape: 'tracer' }, range: 300, sound: { kind: 'heavy', pitch: 1 } }) },
-  scatter: { names: ['散弾銃', '霰弾銃', 'ばらまき銃'], w: 7, hold: 'long', what: '散弾を一度に撒く。近いほど強い', ammo: 'shotgun', k: 1.55, quirks: ['pierce', 'quick', 'big', 'heavy', 'swift', 'far', 'push'], base: gun({ mag: 6, pellets: 9, interval: 0.75, reloadTime: 2.3, hipSpread: 0.075, adsSpread: 0.05, adsZoom: 0.85, headMultiplier: 1.5, falloff: { near: 6, far: 26, minFactor: 0.15 }, range: 60, sound: { kind: 'heavy', pitch: 1.1 } }) },
-  sawn_off: { names: ['短散弾銃', '二連銃'], w: 5, hold: 'gun', what: '2発だけの短い散弾銃。目の前なら無類', ammo: 'shotgun', k: 1.7, quirks: ['quick', 'heavy', 'swift', 'push', 'big'], base: gun({ mag: 2, pellets: 14, interval: 0.28, reloadTime: 1.6, hipSpread: 0.12, adsSpread: 0.1, adsZoom: 0.9, headMultiplier: 1.3, falloff: { near: 4, far: 16, minFactor: 0.1 }, range: 40, push: 6, sound: { kind: 'heavy', pitch: 0.9 } }) },
-  crossbow: { names: ['弩', '機械弓', '石弓'], w: 6, hold: 'long', what: '矢を放つ。体を貫いて飛ぶ', ammo: 'magnum', k: 1.1, quirks: FLYING, base: gun({ kind: 'projectile', mag: 1, interval: 0.3, reloadTime: 0.95, speed: 85, gravity: 3, pierce: 2, size: 0.1, adsZoom: 0.55, headMultiplier: 2.5, fx: { color: 0, second: 0, shape: 'arrow' }, sound: { kind: 'throw', pitch: 0.8 } }) },
-  nailer: { names: ['釘打ち機', '鋲打ち銃', '針銃'], w: 6, hold: 'gun', what: '釘を雨のように打ち出す', ammo: 'pistol', k: 1.1, quirks: FLYING, base: gun({ kind: 'projectile', auto: true, mag: 45, interval: 0.09, reloadTime: 2, speed: 70, gravity: 1.5, hipSpread: 0.028, adsSpread: 0.012, size: 0.07, headMultiplier: 1.6, range: 120, fx: { color: 0, second: 0, shape: 'nail' }, sound: { kind: 'throw', pitch: 1.2 } }) },
-  ricochet: { names: ['跳弾銃', '跳ね玉銃'], w: 5, hold: 'gun', what: '壁で何度も跳ね返る玉を撃つ', ammo: 'pistol', k: 1.05, quirks: ['pierce', 'home', 'split', 'quick', 'big', 'heavy', 'twin'], base: gun({ kind: 'projectile', mag: 16, interval: 0.2, reloadTime: 1.6, speed: 48, bounce: 5, size: 0.14, headMultiplier: 1.5, range: 140, fx: { color: 0, second: 0, shape: 'orb' }, sound: { kind: 'light', pitch: 1.2 } }) },
+  handgun: { names: ['拳銃', '短銃', '護身銃'], w: 7, hold: 'gun', what: '軽くて素直な銃', k: 0.95, quirks: FIREARM, base: gun({ mag: 14, interval: 0.15, reloadTime: 1.3, falloff: { near: 14, far: 60, minFactor: 0.45 }, sound: { kind: 'light', pitch: 1 } }) },
+  machine_pistol: { names: ['機関拳銃', '小型連射銃'], w: 7, hold: 'gun', what: '押しっぱなしで撃ち続ける小さな銃', k: 1, quirks: FIREARM, base: gun({ auto: true, mag: 30, interval: 0.075, reloadTime: 1.7, hipSpread: 0.03, adsSpread: 0.01, falloff: { near: 9, far: 40, minFactor: 0.35 }, sound: { kind: 'light', pitch: 1.15 } }) },
+  carbine: { names: ['三点銃', '小銃', '騎兵銃'], w: 7, hold: 'long', what: '引き金ひとつで3発続けて出る銃', k: 1.1, quirks: FIREARM, base: gun({ mag: 24, interval: 0.42, burst: { n: 3, gap: 0.06 }, reloadTime: 1.9, hipSpread: 0.02, adsSpread: 0.002, adsZoom: 0.6, falloff: { near: 25, far: 90, minFactor: 0.5 }, sound: { kind: 'light', pitch: 0.85 } }) },
+  machine_gun: { names: ['機関銃', '掃射銃', '回転銃'], w: 5, hold: 'long', what: '弾の続くかぎり撃ちまくる重い銃', k: 1.15, quirks: FIREARM, base: gun({ auto: true, mag: 80, interval: 0.09, reloadTime: 3.6, hipSpread: 0.035, adsSpread: 0.014, falloff: { near: 18, far: 80, minFactor: 0.45 }, sound: { kind: 'light', pitch: 0.7 } }) },
+  sniper: { names: ['狙撃銃', '長距離銃', '猟銃'], w: 5, hold: 'long', what: '遠くまで届き、体を突き抜ける一撃', k: 1, quirks: ['quick', 'big', 'heavy', 'swift', 'push'], base: gun({ mag: 5, interval: 1.1, reloadTime: 2.6, hipSpread: 0.05, adsSpread: 0, adsZoom: 0.28, headMultiplier: 3, pierce: 3, range: 400, kick: 0.05, sound: { kind: 'heavy', pitch: 0.85 } }) },
+  hand_cannon: { names: ['大口径銃', '回転拳銃', '手持ち砲'], w: 6, hold: 'gun', what: '重い弾を飛ばす。偏差撃ちが必要', k: 1.05, quirks: FLYING, base: gun({ kind: 'projectile', mag: 6, interval: 0.5, reloadTime: 2.2, speed: 150, kick: 0.055, fx: { color: 0, second: 0, shape: 'tracer' }, range: 300, sound: { kind: 'heavy', pitch: 1 } }) },
+  scatter: { names: ['散弾銃', '霰弾銃', 'ばらまき銃'], w: 7, hold: 'long', what: '散弾を一度に撒く。近いほど強い', k: 1.55, quirks: ['pierce', 'quick', 'big', 'heavy', 'swift', 'far', 'push'], base: gun({ mag: 6, pellets: 9, interval: 0.75, reloadTime: 2.3, hipSpread: 0.075, adsSpread: 0.05, adsZoom: 0.85, headMultiplier: 1.5, falloff: { near: 6, far: 26, minFactor: 0.15 }, range: 60, sound: { kind: 'heavy', pitch: 1.1 } }) },
+  sawn_off: { names: ['短散弾銃', '二連銃'], w: 5, hold: 'gun', what: '2発だけの短い散弾銃。目の前なら無類', k: 1.7, quirks: ['quick', 'heavy', 'swift', 'push', 'big'], base: gun({ mag: 2, pellets: 14, interval: 0.28, reloadTime: 1.6, hipSpread: 0.12, adsSpread: 0.1, adsZoom: 0.9, headMultiplier: 1.3, falloff: { near: 4, far: 16, minFactor: 0.1 }, range: 40, push: 6, sound: { kind: 'heavy', pitch: 0.9 } }) },
+  crossbow: { names: ['弩', '機械弓', '石弓'], w: 6, hold: 'long', what: '矢を放つ。体を貫いて飛ぶ', k: 1.1, quirks: FLYING, base: gun({ kind: 'projectile', mag: 1, interval: 0.3, reloadTime: 0.95, speed: 85, gravity: 3, pierce: 2, size: 0.1, adsZoom: 0.55, headMultiplier: 2.5, fx: { color: 0, second: 0, shape: 'arrow' }, sound: { kind: 'throw', pitch: 0.8 } }) },
+  nailer: { names: ['釘打ち機', '鋲打ち銃', '針銃'], w: 6, hold: 'gun', what: '釘を雨のように打ち出す', k: 1.1, quirks: FLYING, base: gun({ kind: 'projectile', auto: true, mag: 45, interval: 0.09, reloadTime: 2, speed: 70, gravity: 1.5, hipSpread: 0.028, adsSpread: 0.012, size: 0.07, headMultiplier: 1.6, range: 120, fx: { color: 0, second: 0, shape: 'nail' }, sound: { kind: 'throw', pitch: 1.2 } }) },
+  ricochet: { names: ['跳弾銃', '跳ね玉銃'], w: 5, hold: 'gun', what: '壁で何度も跳ね返る玉を撃つ', k: 1.05, quirks: ['pierce', 'home', 'split', 'quick', 'big', 'heavy', 'twin'], base: gun({ kind: 'projectile', mag: 16, interval: 0.2, reloadTime: 1.6, speed: 48, bounce: 5, size: 0.14, headMultiplier: 1.5, range: 140, fx: { color: 0, second: 0, shape: 'orb' }, sound: { kind: 'light', pitch: 1.2 } }) },
   swarm: { names: ['追尾銃', '羽虫銃', '群れ撃ち銃'], w: 5, hold: 'long', what: '獲物を追って曲がる弾を撃つ', k: 0.85, quirks: ['pierce', 'split', 'quick', 'big', 'heavy', 'twin'], base: gun({ kind: 'projectile', auto: true, charge: true, mag: 18, interval: 0.16, reloadTime: 2.4, speed: 26, home: 3.6, size: 0.16, hipSpread: 0.09, adsSpread: 0.04, headMultiplier: 1.2, range: 70, fx: { color: 0, second: 0, shape: 'orb' }, sound: { kind: 'zap', pitch: 0.8 } }) },
-  grenade: { names: ['擲弾銃', '投弾筒', '壺撃ち'], w: 5, hold: 'tube', what: '弧を描いて跳ね、爆発する弾', ammo: 'rocket', k: 0.8, quirks: ['bounce', 'split', 'quick', 'big', 'heavy', 'swift', 'twin'], base: gun({ kind: 'projectile', mag: 4, interval: 0.6, reloadTime: 2.4, speed: 26, gravity: 12, bounce: 1, size: 0.12, headMultiplier: 1, range: 120, explosive: { radius: 3.8, knock: 12, selfKnock: 8 }, fx: { color: 0, second: 0, shape: 'grenade' }, sound: { kind: 'rocket', pitch: 1.2 } }) },
-  rocket: { names: ['噴進砲', '火矢筒', '肩撃ち砲'], w: 3, hold: 'tube', what: '爆発する噴進弾。自分も吹き飛ぶ', ammo: 'rocket', k: 0.9, quirks: ['home', 'split', 'quick', 'big', 'heavy', 'swift', 'twin'], base: gun({ kind: 'projectile', mag: 2, interval: 0.8, reloadTime: 2, speed: 34, size: 0.1, headMultiplier: 1, range: 200, explosive: { radius: 4.6, knock: 18, selfKnock: 17 }, fx: { color: 0, second: 0, shape: 'rocket' }, sound: { kind: 'rocket', pitch: 1 } }) },
+  grenade: { names: ['擲弾銃', '投弾筒', '壺撃ち'], w: 5, hold: 'tube', what: '弧を描いて跳ね、爆発する弾', k: 0.8, quirks: ['bounce', 'split', 'quick', 'big', 'heavy', 'swift', 'twin'], base: gun({ kind: 'projectile', mag: 4, interval: 0.6, reloadTime: 2.4, speed: 26, gravity: 12, bounce: 1, size: 0.12, headMultiplier: 1, range: 120, explosive: { radius: 3.8, knock: 12, selfKnock: 8 }, fx: { color: 0, second: 0, shape: 'grenade' }, sound: { kind: 'rocket', pitch: 1.2 } }) },
+  rocket: { names: ['噴進砲', '火矢筒', '肩撃ち砲'], w: 3, hold: 'tube', what: '爆発する噴進弾。自分も吹き飛ぶ', k: 0.9, quirks: ['home', 'split', 'quick', 'big', 'heavy', 'swift', 'twin'], base: gun({ kind: 'projectile', mag: 2, interval: 0.8, reloadTime: 2, speed: 34, size: 0.1, headMultiplier: 1, range: 200, explosive: { radius: 4.6, knock: 18, selfKnock: 17 }, fx: { color: 0, second: 0, shape: 'rocket' }, sound: { kind: 'rocket', pitch: 1 } }) },
   gravity: { names: ['引力銃', '渦の砲', '吸い込み砲'], w: 4, hold: 'tube', what: '当たった所へまわりの敵を引き寄せる玉', k: 0.62, quirks: ['home', 'bounce', 'big', 'heavy', 'quick', 'swift'], base: gun({ kind: 'projectile', charge: true, mag: 3, interval: 0.9, reloadTime: 3, speed: 22, size: 0.3, headMultiplier: 1, range: 90, explosive: { radius: 7, knock: -15, selfKnock: 0 }, fx: { color: 0, second: 0, shape: 'orb' }, sound: { kind: 'rocket', pitch: 0.6 } }) },
   arc: { names: ['放電銃', '雷撃銃', '電弧銃'], w: 5, hold: 'long', what: '近くの敵へ次々と飛び移る電撃', k: 0.8, quirks: ['quick', 'big', 'heavy', 'swift', 'far'], base: gun({ auto: true, charge: true, mag: 20, interval: 0.24, reloadTime: 2, hipSpread: 0.01, headMultiplier: 1.2, range: 28, chain: { n: 3, range: 8, share: 0.6 }, fx: { color: 0, second: 0, shape: 'bolt' }, sound: { kind: 'zap', pitch: 0.7 } }) },
   ray: { names: ['光線銃', '照射器', '灯火銃'], w: 4, hold: 'long', what: '燃料で光線を照らし続ける。燃料はひとりでに戻る', k: 1, quirks: ['swift', 'big', 'far'], base: gun({ kind: 'beam', mag: 0, interval: 0, reloadTime: 0, hipSpread: 0, adsSpread: 0, adsZoom: 1, headMultiplier: 1.4, range: 45, beam: { fuel: 3.4, recharge: 4, delay: 0.5 }, fx: { color: 0, second: 0, shape: 'bolt' } }) },
   sprayer: { names: ['噴射器', '放射器', '霧吹き砲'], w: 5, hold: 'tube', what: '短い距離に浴びせかけ、群れごと包む', k: 1.05, quirks: ['quick', 'big', 'heavy', 'far', 'push'], base: gun({ kind: 'projectile', auto: true, charge: true, mag: 60, interval: 0.06, reloadTime: 3.2, speed: 17, size: 0.45, pierce: 4, hipSpread: 0.09, adsSpread: 0.06, adsZoom: 0.95, headMultiplier: 1, range: 11, fx: { color: 0, second: 0, shape: 'flame' }, sound: { kind: 'flame', pitch: 1 } }) },
   disc: { names: ['円刃', '戻り輪', '飛び鋸'], w: 5, hold: 'disc', what: '投げると敵を切り抜けて手元へ戻る', k: 0.6, quirks: ['bounce', 'home', 'big', 'heavy', 'swift', 'far', 'twin'], base: gun({ kind: 'projectile', charge: true, mag: 2, interval: 0.35, reloadTime: 1.2, speed: 30, pierce: 99, returns: true, size: 0.4, hipSpread: 0.004, adsZoom: 0.85, headMultiplier: 1.5, range: 20, fx: { color: 0, second: 0, shape: 'disc' }, sound: { kind: 'throw', pitch: 1 } }) },
-  wand: { names: ['杖', '呪い杖', '祈り杖'], w: 5, hold: 'staff', what: '弾の要らない魔法の玉', k: 0.8, quirks: FLYING, base: gun({ kind: 'projectile', auto: true, charge: true, mag: 12, interval: 0.32, reloadTime: 1.8, speed: 42, size: 0.2, hipSpread: 0.006, adsZoom: 0.9, headMultiplier: 1.5, range: 90, fx: { color: 0, second: 0, shape: 'orb' }, sound: { kind: 'zap', pitch: 0.9 } }) },
+  wand: { names: ['杖', '呪い杖', '祈り杖'], w: 5, hold: 'staff', what: '魔法の玉を次々と放つ', k: 0.8, quirks: FLYING, base: gun({ kind: 'projectile', auto: true, charge: true, mag: 12, interval: 0.32, reloadTime: 1.8, speed: 42, size: 0.2, hipSpread: 0.006, adsZoom: 0.9, headMultiplier: 1.5, range: 90, fx: { color: 0, second: 0, shape: 'orb' }, sound: { kind: 'zap', pitch: 0.9 } }) },
   sword: { names: ['剣', '太刀', '曲刀'], w: 6, hold: 'blade', what: '目の前をまとめて斬る', k: 0.95, quirks: ['quick', 'heavy', 'far', 'push', 'eager'], base: blade({ interval: 0.5, reach: 2.6, sweep: 1.9 }) },
   hammer: { names: ['大槌', '鉄塊', '戦槌'], w: 4, hold: 'blade', what: '遅いが重く、敵を吹き飛ばす', k: 1.15, quirks: ['quick', 'heavy', 'far', 'eager'], base: blade({ interval: 1.05, reach: 2.7, sweep: 1.5, push: 16, headMultiplier: 1.3 }) },
   spear: { names: ['槍', '長柄', '銛'], w: 4, hold: 'blade', what: '遠くまで突き、体を貫く', k: 1.05, quirks: ['quick', 'heavy', 'far', 'push', 'eager'], base: blade({ interval: 0.55, reach: 4.2, sweep: 0.45, headMultiplier: 2 }) },
@@ -168,7 +167,6 @@ export function weaponGenome(id: GunId): WeaponGenome {
   const v = (a: number) => 1 + (r.float() * 2 - 1) * a;
   const b = F.base;
   const def: WeaponDef = { ...b, id, name: '', damage: 0 };
-  if (F.ammo && !b.charge) def.ammo = F.ammo;
   def.interval = b.interval * v(0.22);
   def.reloadTime = b.reloadTime * v(0.18);
   if (b.mag > 2) def.mag = Math.max(2, Math.round(b.mag * v(0.3)));
@@ -223,7 +221,6 @@ export function weaponGenome(id: GunId): WeaponGenome {
   if (element === 'ice') def.chill = 1.8;
   if (element === 'bolt') def.chain = def.chain ? { ...def.chain, n: def.chain.n + 2 } : { n: 2, range: 6, share: 0.4 };
   if (element === 'dark') def.leech = (def.leech ?? 0) + 0.015;
-  if (F.ammo === 'rocket') def.bundle = def.mag;
 
   // --- damage: backwards from what it should do per second ---
   def.damage = 1;
@@ -242,7 +239,7 @@ export function weaponGenome(id: GunId): WeaponGenome {
   const first = E.prefix.length > 1 ? r.pick(E.prefix) : '';
   const noun = r.pick(F.names);
   def.name = `${first}${quirks.length && (first.length < 5 || rarity > 1) ? QUIRKS[quirks[0]].prefix : ''}${noun}`;
-  const desc = `【${R.name}】${[F.what, E.what, ...quirks.map((q) => QUIRKS[q].what)].filter(Boolean).join('。')}。${def.charge || def.kind === 'beam' ? '弾は要らない。' : ''}`;
+  const desc = `【${R.name}】${[F.what, E.what, ...quirks.map((q) => QUIRKS[q].what)].filter(Boolean).join('。')}。`;
 
   const look = build(F.hold, family, def, r, { hue, light, second, rarity, element });
   const g: WeaponGenome = { id, seed, family, element, quirks, rarity, def, desc, hold: F.hold, ...look };

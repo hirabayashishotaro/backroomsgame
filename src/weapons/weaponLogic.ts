@@ -1,8 +1,8 @@
 /**
- * Weapon state machine (pure, unit-tested): magazines, reserves, reloading,
+ * Weapon state machine (pure, unit-tested): magazines, reloading (as often as you like),
  * fire rate and the magnum's "kick, then the next shot returns" recoil.
  */
-import { AMMO_MAX, AMMO_PICKUP, type AmmoType, type WeaponDef, type WeaponId } from './weaponDefs';
+import type { WeaponDef, WeaponId } from './weaponDefs';
 import { weaponOf } from './weaponIndex';
 
 export interface FireResult {
@@ -15,12 +15,10 @@ export interface FireResult {
 
 export interface ArsenalData {
   mags: Partial<Record<WeaponId, number>>;
-  reserve: Record<AmmoType, number>;
 }
 
 export class Arsenal {
   mags: Partial<Record<WeaponId, number>> = {};
-  reserve: Record<AmmoType, number> = { pistol: 0, magnum: 0, kunai: 0, rocket: 0, shotgun: 0 };
   /** Seconds until the held weapon may fire again. */
   cooldown = 0;
   /** Reload in progress: weapon and time left. */
@@ -28,38 +26,22 @@ export class Arsenal {
   /** Outstanding magnum kick (radians) the next shot will take back. */
   recoilDebt = 0;
 
-  /** Picking up a weapon: a fresh magazine. A duplicate weapon becomes ammo. */
-  gainWeapon(id: WeaponId, alreadyOwned: boolean): void {
+  /** Picking up a weapon: a full magazine. */
+  gainWeapon(id: WeaponId): void {
     const def = weaponOf(id);
-    if (id === 'kunai') {
-      this.addAmmo('kunai', AMMO_PICKUP.kunai);
-      return;
-    }
-    if (alreadyOwned) {
-      if (def.ammo) this.addAmmo(def.ammo, def.mag + (def.bundle ?? 0));
-      return;
-    }
     if (def.mag > 0) this.mags[id] = def.mag;
-    if (def.ammo && def.bundle) this.addAmmo(def.ammo, def.bundle);
-  }
-
-  addAmmo(t: AmmoType, n: number): number {
-    const before = this.reserve[t];
-    this.reserve[t] = Math.min(AMMO_MAX[t], before + n);
-    return this.reserve[t] - before;
   }
 
   /** Rounds available to fire right now. */
   loaded(id: WeaponId): number {
     const def = weaponOf(id);
-    if (def.kind === 'melee' || def.kind === 'spell' || def.kind === 'beam' || def.infinite) return Infinity;
-    if (def.mag === 0) return this.reserve[def.ammo!];
+    if (def.kind === 'melee' || def.kind === 'spell' || def.kind === 'beam' || def.infinite || def.mag === 0) return Infinity;
     return this.mags[id] ?? 0;
   }
 
   canReload(id: WeaponId): boolean {
     const def = weaponOf(id);
-    return def.mag > 0 && !def.infinite && !this.reloading && (this.mags[id] ?? 0) < def.mag && (!!def.charge || this.reserve[def.ammo!] > 0);
+    return def.mag > 0 && !def.infinite && !this.reloading && (this.mags[id] ?? 0) < def.mag;
   }
 
   startReload(id: WeaponId): boolean {
@@ -80,12 +62,7 @@ export class Arsenal {
       this.reloading.left -= dt;
       if (this.reloading.left <= 0) {
         const id = this.reloading.id;
-        const def = weaponOf(id);
-        const need = def.mag - (this.mags[id] ?? 0);
-        // (A weapon that charges itself needs no ammunition.)
-        const take = def.charge ? need : Math.min(need, this.reserve[def.ammo!]);
-        if (!def.charge) this.reserve[def.ammo!] -= take;
-        this.mags[id] = (this.mags[id] ?? 0) + take;
+        this.mags[id] = weaponOf(id).mag;
         this.reloading = null;
         return true;
       }
@@ -107,10 +84,7 @@ export class Arsenal {
     if (this.cooldown > 0 || (this.reloading && def.kind !== 'melee' && def.kind !== 'spell')) return null;
     if (def.kind !== 'melee' && def.kind !== 'spell') {
       if (this.loaded(id) <= 0) return 'empty';
-      if (def.infinite) {
-        /* never runs out */
-      } else if (def.mag > 0) this.mags[id] = (this.mags[id] ?? 0) - 1;
-      else this.reserve[def.ammo!] -= 1;
+      if (def.mag > 0 && !def.infinite) this.mags[id] = (this.mags[id] ?? 0) - 1;
     }
     this.cooldown = def.interval;
     // Magnum: first take back the previous kick (the reticle returns), then kick again.
@@ -128,12 +102,11 @@ export class Arsenal {
   }
 
   toJSON(): ArsenalData {
-    return { mags: { ...this.mags }, reserve: { ...this.reserve } };
+    return { mags: { ...this.mags } };
   }
 
   load(d: ArsenalData | undefined): void {
     this.mags = { ...(d?.mags ?? {}) };
-    this.reserve = { pistol: 0, magnum: 0, kunai: 0, rocket: 0, shotgun: 0, ...(d?.reserve ?? {}) };
     this.cooldown = 0;
     this.reloading = null;
     this.recoilDebt = 0;

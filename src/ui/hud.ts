@@ -281,8 +281,8 @@ export class Hud {
     this.hit.style.transform = `scale(${kill ? 1.6 : 1})`;
   }
 
-  /** Ammo: loaded / reserve and weapon name (null hides). */
-  setAmmo(name: string | null, loaded: string, reserve: string, reloading: boolean): void {
+  /** Ammo: loaded / size of the magazine and weapon name (null hides). */
+  setAmmo(name: string | null, loaded: string, full: string, reloading: boolean): void {
     this.ammo.style.display = name ? '' : 'none';
     if (!name) return;
     this.ammo.innerHTML = '';
@@ -294,7 +294,7 @@ export class Hud {
     n.textContent = loaded;
     const r = document.createElement('span');
     r.className = 'r';
-    r.textContent = reserve ? ' / ' + reserve : '';
+    r.textContent = full ? ' / ' + full : '';
     this.ammo.append(w, n, r);
   }
 

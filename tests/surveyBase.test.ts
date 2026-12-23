@@ -38,7 +38,7 @@ describe('survey bases', () => {
     expect(found).toBeLessThan(chunks * BASE_P * 1.5);
   });
 
-  it('inside: its own level with an exit, a rack of weapons and ammunition, one or two survey members, and no entities', () => {
+  it('inside: its own level with an exit, a rack of weapons, one or two survey members, and no entities', () => {
     const id = 'base:1:3,4,0';
     expect(isBaseLevel(id)).toBe(true);
     const L = resolveLevel(id);
@@ -50,9 +50,7 @@ describe('survey bases', () => {
     expect(people).toBeGreaterThanOrEqual(1);
     expect(people).toBeLessThanOrEqual(2);
     const weapons = d.items.filter((i) => itemOf(i.id).kind === 'weapon');
-    const ammo = d.items.filter((i) => itemOf(i.id).kind === 'ammo');
     expect(weapons.length).toBeGreaterThanOrEqual(2);
-    expect(ammo.length).toBeGreaterThanOrEqual(3);
     // Different bases, different racks; the same base, the same rack.
     expect(baseContents(id)).toEqual(baseContents(id));
     const racks = new Set(Array.from({ length: 20 }, (_, i) => baseContents('base:2:' + i + ',0,0').items.map((x) => x.id).join(',')));

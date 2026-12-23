@@ -37,7 +37,7 @@ import { Journal } from './systems/journal';
 import { JournalScreen } from './ui/journalScreen';
 import { DebugOverlay } from './ui/debugOverlay';
 import { Arsenal } from './weapons/weaponLogic';
-import { AMMO_MAX, AMMO_PICKUP, WEAPONS, type RelicId, type WeaponDef, type WeaponId } from './weapons/weaponDefs';
+import { WEAPONS, type RelicId, type WeaponDef, type WeaponId } from './weapons/weaponDefs';
 import { isGun, isRelic, weaponOf } from './weapons/weaponIndex';
 import { gunFrom } from './weapons/weaponGenome';
 import { relicOf } from './weapons/relicDefs';
@@ -497,7 +497,7 @@ export class Game {
       this.inventory.take(aw);
     }
     this.inventory.add(id);
-    this.arsenal.gainWeapon(id, false);
+    this.arsenal.gainWeapon(id);
     setTimeout(() => this.hud.message(t('msg.trophyPistol', { name: itemOf(id).name }), 4), 1500);
   }
 
@@ -899,7 +899,7 @@ export class Game {
     this.player.kx = this.player.kz = 0;
   }
 
-  /** Every weapon with a full magazine and full reserves; hold the pistol. */
+  /** Every weapon with a full magazine; hold the pistol. */
   private labRefill(): void {
     for (const id of ['pistol', 'magnum', 'shotgun', 'kunai', 'rocket', 'staff', 'laser', 'axe'] as const) {
       if (id === 'kunai' && this.bossTest) continue;
@@ -907,12 +907,11 @@ export class Game {
         // Eight weapons fill the bar: make room by putting the almond water away.
         if (this.inventory.full && this.inventory.has('almond_water')) this.inventory.take(this.inventory.slots.indexOf('almond_water'));
         if (!this.inventory.add(id)) continue;
-        this.arsenal.gainWeapon(id, false);
+        this.arsenal.gainWeapon(id);
       }
       const def = weaponOf(id);
       if (def.mag > 0) this.arsenal.mags[id] = def.mag;
     }
-    for (const a of ['pistol', 'magnum', 'kunai', 'rocket', 'shotgun'] as const) this.arsenal.reserve[a] = AMMO_MAX[a];
     this.arsenal.cancelReload();
     const i = this.inventory.slots.indexOf('pistol');
     if (i >= 0) this.inventory.select(i);
@@ -924,7 +923,7 @@ export class Game {
       this.inventory.take(this.inventory.selected);
       this.inventory.add(id);
     }
-    this.arsenal.gainWeapon(id, false);
+    this.arsenal.gainWeapon(id);
     this.relicCd.delete(id);
     this.inventory.select(this.inventory.slots.indexOf(id));
   }
@@ -933,7 +932,6 @@ export class Game {
   private labRandomGuns(): void {
     this.inventory.slots.fill(null);
     for (let k = 0; k < this.inventory.slots.length; k++) this.labGive(gunFrom(Math.floor(Math.random() * 1e9)));
-    for (const a of ['pistol', 'magnum', 'kunai', 'rocket', 'shotgun'] as const) this.arsenal.reserve[a] = AMMO_MAX[a];
     this.arsenal.cancelReload();
     this.inventory.select(0);
   }
@@ -989,7 +987,6 @@ export class Game {
     if (on && !boss && !this.paused) this.labEndless(dt);
     this.ents.bosses.only = boss && this.lab.options.boss === this.testBoss ? this.lab.options.bossMove : null;
     this.ents.aiStopped = on && this.lab.options.aiStopped;
-    if (on && this.lab.options.infiniteAmmo) for (const a of ['pistol', 'magnum', 'kunai', 'rocket', 'shotgun'] as const) this.arsenal.reserve[a] = AMMO_MAX[a];
     this.lab.updateInfo(
       on
         ? this.ents.entities.map((e) => ({
@@ -1436,28 +1433,20 @@ export class Game {
   private pickUp(it: WorldItem): void {
     const def = itemOf(it.id);
     let msg: string;
-    if (def.kind === 'ammo') {
-      const n = this.arsenal.addAmmo(def.ammo!, AMMO_PICKUP[def.ammo!]);
-      if (n <= 0) {
-        this.hud.message(t('msg.ammoFull'));
-        return;
-      }
-      msg = t('msg.pickAmmo', { name: def.name, n });
-    } else if (def.kind === 'weapon') {
-      const owned = this.inventory.has(it.id);
-      if (!owned && !this.inventory.add(it.id)) {
-        this.hud.message(t('msg.full'));
-        return;
-      }
-      if (!this.discarded.has(it.uid)) this.arsenal.gainWeapon(def.weapon!, owned);
-      // A second one of a weapon that needs no ammunition: nothing to gain, leave it.
-      if (owned && !weaponOf(def.weapon!).ammo && def.weapon !== 'kunai') {
+    if (def.kind === 'weapon') {
+      // A second one of a weapon you carry: nothing to gain, leave it.
+      if (this.inventory.has(it.id)) {
         this.hud.message(t('msg.haveIt', { name: def.name }));
         return;
       }
-      msg = owned ? t('msg.pickAmmo', { name: def.name, n: def.weapon === 'kunai' ? 10 : weaponOf(def.weapon!).mag }) : t('msg.pickWeapon', { name: def.name }) + (isGun(it.id) || isRelic(it.id) ? '\n' + def.desc : '');
+      if (!this.inventory.add(it.id)) {
+        this.hud.message(t('msg.full'));
+        return;
+      }
+      if (!this.discarded.has(it.uid)) this.arsenal.gainWeapon(def.weapon!);
+      msg = t('msg.pickWeapon', { name: def.name }) + (isGun(it.id) || isRelic(it.id) ? '\n' + def.desc : '');
       // Switch to a newly found weapon.
-      if (!owned) this.inventory.select(this.inventory.slots.indexOf(it.id));
+      this.inventory.select(this.inventory.slots.indexOf(it.id));
     } else {
       if (!this.inventory.add(it.id)) {
         this.hud.message(t('msg.full'));
@@ -1498,7 +1487,7 @@ export class Game {
     this.audio.pickup();
     this.hud.message(t('msg.discard', { name: itemOf(id).name }));
   }
-  /** Items the player put down: picking a weapon back up gives no fresh ammo. */
+  /** Items the player put down: picking a weapon back up gives no fresh magazine. */
   private discarded = new Set<string>();
 
   /** Q: drink almond water (the held bottle, or the first one in the bar). */
@@ -1698,7 +1687,6 @@ export class Game {
     if (r === 'empty') {
       if (!this.arsenal.reloading) this.audio.dryFire();
       if (this.arsenal.startReload(id)) this.beginReloadFx(id);
-      else if (def.kind === 'thrown') this.hud.message(t('msg.noAmmo'), 1.2);
       return;
     }
     // Magnum: the reticle returns before this shot, then kicks up again.
@@ -1987,7 +1975,7 @@ export class Game {
         else if (isRelic(id)) {
           if (this.input.wasPressed('attack')) this.fireRelic(id);
         }
-        // Kunai keep flying while the button is held (when there are any left).
+        // Kunai keep flying while the button is held.
         else if (this.input.wasPressed('attack') || (weaponOf(id).auto && this.input.isDown('attack') && this.arsenal.loaded(id) > 0)) this.fireWeapon(id);
         if (this.input.wasPressed('reload') && this.arsenal.startReload(id)) this.beginReloadFx(id);
       } else if (held === 'almond_water' && this.input.wasPressed('attack')) this.useHeld();
@@ -1996,14 +1984,6 @@ export class Game {
     if (this.meleePending >= 0) {
       this.meleePending -= dt;
       if (this.meleePending < 0 && id && weaponOf(id).kind === 'melee') this.ents.melee(weaponOf(id));
-    }
-    // Walk over thrown kunai to collect them.
-    const got = this.ents.collectKunai();
-    if (got) {
-      this.arsenal.addAmmo('kunai', got);
-      if (!this.inventory.has('kunai')) this.inventory.add('kunai');
-      this.hud.message(t('msg.kunaiBack'), 1.2);
-      this.audio.pickup();
     }
     this.viewmodel.update(dt, { aiming: this.adsT > 0.5 || aiming, bob: this.player.bobPhase, speed: this.player.speed, lookDX: this.lastLookDX, lookDY: this.lastLookDY });
     // HUD: reticle and ammo
@@ -2021,8 +2001,7 @@ export class Game {
       }
       else if (def.infinite) this.hud.setAmmo(def.name, '∞', '', false);
       else if (def.kind === 'melee' || def.kind === 'spell') this.hud.setAmmo(def.name, '', '', false);
-      else if (def.mag === 0) this.hud.setAmmo(def.name, String(loaded), '', false);
-      else this.hud.setAmmo(def.name, String(loaded), def.charge ? '∞' : String(this.arsenal.reserve[def.ammo!]), !!this.arsenal.reloading);
+      else this.hud.setAmmo(def.name, String(loaded), String(def.mag), !!this.arsenal.reloading);
     } else {
       this.hud.setCrosshair(0, true, s.crosshairSize * 0.6, s.crosshairColor, s.crosshairDot, 0);
       this.hud.setAmmo(null, '', '', false);
@@ -2090,11 +2069,11 @@ export class Game {
       return;
     }
     this.hud.bossBar(boss.name, boss.brain.hp / boss.maxHp);
-    // A long fight never leaves you without anything to fight with.
+    // A long fight never leaves you without anything to drink.
     this.supplyT -= dt;
     if (this.supplyT <= 0) {
       this.supplyT = SUPPLY_EVERY;
-      this.restockArena(2, false);
+      this.restockArena(1, false);
     }
   }
 

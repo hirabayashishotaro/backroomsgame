@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Arsenal, stepProjectile } from '../src/weapons/weaponLogic';
-import { AMMO_MAX, AMMO_PICKUP, WEAPONS, falloffFactor } from '../src/weapons/weaponDefs';
+import { WEAPONS, falloffFactor } from '../src/weapons/weaponDefs';
 
 describe('weapons', () => {
-  it('pistol: 12-round magazine, reload from reserve, no recoil', () => {
+  it('pistol: 12-round magazine, reloaded as often as you like, no recoil', () => {
     const a = new Arsenal();
-    a.gainWeapon('pistol', false);
-    a.addAmmo('pistol', 20);
+    a.gainWeapon('pistol');
     let shots = 0;
     for (let i = 0; i < 20; i++) {
       const r = a.fire('pistol');
@@ -23,7 +22,17 @@ describe('weapons', () => {
     expect(a.fire('pistol')).toBeNull(); // cannot fire while reloading
     a.update(1.5);
     expect(a.loaded('pistol')).toBe(12);
-    expect(a.reserve.pistol).toBe(8);
+    expect(a.canReload('pistol')).toBe(false); // full
+    // Never runs dry, however many magazines you go through.
+    for (let m = 0; m < 50; m++) {
+      for (let i = 0; i < 12; i++) {
+        expect(a.fire('pistol')).not.toBe('empty');
+        a.update(0.2);
+      }
+      expect(a.startReload('pistol')).toBe(true);
+      a.update(1.5);
+      expect(a.loaded('pistol')).toBe(12);
+    }
   });
 
   it('pistol damage falls off with distance', () => {
@@ -36,7 +45,7 @@ describe('weapons', () => {
 
   it('magnum: 6 rounds; each shot kicks up and the next shot returns the reticle', () => {
     const a = new Arsenal();
-    a.gainWeapon('magnum', false);
+    a.gainWeapon('magnum');
     const r1 = a.fire('magnum');
     expect(r1 && r1 !== 'empty' && r1.returnPitch).toBe(0);
     expect(r1 && r1 !== 'empty' && r1.kick).toBeGreaterThan(0);
@@ -56,16 +65,15 @@ describe('weapons', () => {
     expect(a.fire('magnum')).toBe('empty');
   });
 
-  it('kunai: bundles of 10 from the reserve; duplicate weapons become ammo', () => {
+  it('kunai: no magazine, never runs out', () => {
     const a = new Arsenal();
-    a.gainWeapon('kunai', false);
-    expect(a.loaded('kunai')).toBe(10);
-    a.fire('kunai');
-    a.update(1);
-    expect(a.loaded('kunai')).toBe(9);
-    a.gainWeapon('pistol', false);
-    a.gainWeapon('pistol', true);
-    expect(a.reserve.pistol).toBe(12);
+    a.gainWeapon('kunai');
+    for (let i = 0; i < 100; i++) {
+      const r = a.fire('kunai');
+      expect(r && r !== 'empty').toBeTruthy();
+      a.update(1);
+    }
+    expect(a.canReload('kunai')).toBe(false);
   });
 
   it('axe never runs out', () => {
@@ -80,7 +88,7 @@ describe('weapons', () => {
     expect(WEAPONS.kunai.auto).toBe(true);
     expect(WEAPONS.kunai.interval).toBeCloseTo(0.5);
     const a = new Arsenal();
-    a.gainWeapon('kunai', false);
+    a.gainWeapon('kunai');
     let thrown = 0;
     for (let t = 0; t < 2; t += 1 / 60) {
       a.update(1 / 60);
@@ -91,15 +99,16 @@ describe('weapons', () => {
     expect(thrown).toBeLessThanOrEqual(5);
   });
 
-  it('rocket launcher: 150 damage, 0.8x kunai speed, explosive, 5 rockets per find', () => {
+  it('rocket launcher: 150 damage, 0.8x kunai speed, explosive, one at a time', () => {
     const r = WEAPONS.rocket;
     expect(r.damage).toBe(150);
     expect(r.speed).toBeCloseTo(WEAPONS.kunai.speed! * 0.8);
     expect(r.explosive!.selfKnock).toBeGreaterThan(15);
     const a = new Arsenal();
-    a.gainWeapon('rocket', false);
-    expect(a.loaded('rocket') + a.reserve.rocket).toBe(5);
-    expect(AMMO_PICKUP.rocket).toBe(5);
+    a.gainWeapon('rocket');
+    expect(a.loaded('rocket')).toBe(1);
+    a.fire('rocket');
+    expect(a.startReload('rocket')).toBe(true);
   });
 
   it('shotgun: 8 pellets of 25 = 200 up close, much less far away', () => {
@@ -129,13 +138,6 @@ describe('weapons', () => {
     expect(bolts).toBe(5);
   });
 
-  it('every reserve holds up to 999', () => {
-    for (const v of Object.values(AMMO_MAX)) expect(v).toBe(999);
-    const a = new Arsenal();
-    a.addAmmo('pistol', 5000);
-    expect(a.reserve.pistol).toBe(999);
-  });
-
   it('magnum and kunai fly straight (no gravity)', () => {
     expect(WEAPONS.kunai.gravity).toBe(0);
     expect(WEAPONS.magnum.gravity ?? 0).toBe(0);
@@ -153,12 +155,15 @@ describe('weapons', () => {
 
   it('round-trips through JSON', () => {
     const a = new Arsenal();
-    a.gainWeapon('pistol', false);
-    a.addAmmo('magnum', 5);
+    a.gainWeapon('pistol');
+    a.fire('pistol');
     const b = new Arsenal();
     b.load(JSON.parse(JSON.stringify(a.toJSON())));
-    expect(b.loaded('pistol')).toBe(12);
-    expect(b.reserve.magnum).toBe(5);
+    expect(b.loaded('pistol')).toBe(11);
+    // Older saves still carry spare rounds: they are ignored.
+    b.load({ mags: { magnum: 2 }, reserve: { magnum: 0 } } as never);
+    expect(b.loaded('magnum')).toBe(2);
+    expect(b.canReload('magnum')).toBe(true);
   });
 
   it('bare hands punch like a lighter, quicker axe (20 damage)', () => {

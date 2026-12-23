@@ -46,7 +46,7 @@ describe('boss arenas', () => {
     expect([...new Set(bad)]).toEqual([]);
   });
 
-  it('lays weapons and ammunition all around the edge, and you arrive in the clear', () => {
+  it('lays weapons and water all around the edge, and you arrive in the clear', () => {
     for (const id of ids) {
       const def = resolveLevel(id);
       const R = def.arena!.radius;
@@ -54,7 +54,7 @@ describe('boss arenas', () => {
       const weapons = slots.filter((s) => s.kind === 'weapon');
       expect(weapons.length).toBeGreaterThanOrEqual(7);
       expect(weapons.map((s) => s.id)).toContain('axe');
-      expect(slots.filter((s) => s.kind === 'ammo').length).toBeGreaterThanOrEqual(6);
+      expect(slots.filter((s) => s.kind === 'water').length).toBe(4);
       for (const s of slots) {
         expect(Math.hypot(s.x, s.z)).toBeGreaterThan(R - 3);
         expect(Math.hypot(s.x, s.z)).toBeLessThan(R - 0.5);

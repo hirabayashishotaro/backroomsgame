@@ -7,7 +7,7 @@
  */
 import { hash01, hashString, Rng } from '../../core/rng';
 import type { Box, ChunkData, ItemSpawn, LightPanel, Prop } from '../../world/chunkData';
-import { ammoBoxOf, type ItemId } from '../../items/itemDefs';
+import type { ItemId } from '../../items/itemDefs';
 import { GUN_SHARE, gunFrom } from '../../weapons/weaponGenome';
 import type { LevelDefinition } from '../levelDefinition';
 
@@ -32,7 +32,6 @@ const RACK_WEAPONS: Array<[ItemId, number]> = [
   ['laser', 6],
   ['rocket', 6],
 ];
-const AMMO: ItemId[] = ['ammo_pistol', 'ammo_shotgun', 'ammo_magnum', 'ammo_rocket'];
 
 function pickWeighted(rng: Rng): ItemId {
   const total = RACK_WEAPONS.reduce((s, w) => s + w[1], 0);
@@ -56,10 +55,6 @@ export function baseContents(id: string): { items: ItemSpawn[]; people: Prop[] }
     if (!weapons.includes(w)) weapons.push(w);
   }
   weapons.forEach((w, i) => items.push({ uid: 'w' + i, id: w, x: 10.2 + i * 1.5, y: 0.92, z: R.z1 - 0.75, rot: 0.1 }));
-  // Ammunition boxes on the shelf beside it: one for each gun on the rack, plus a few more.
-  const ammo: ItemId[] = weapons.map(ammoBoxOf).filter((a): a is ItemId => !!a);
-  for (let k = 0; k < 3; k++) ammo.push(rng.pick(AMMO));
-  ammo.slice(0, 7).forEach((a, i) => items.push({ uid: 'a' + i, id: a, x: 17.4 + (i % 4) * 0.9, y: 0.92, z: R.z1 - 0.7 - Math.floor(i / 4) * 0.5, rot: 0 }));
   // Almond water by the cots.
   for (let i = 0; i < 2; i++) items.push({ uid: 'aw' + i, id: 'almond_water', x: 9.4 + i * 0.5, y: 0.5, z: 14.6, rot: 0 });
   // One or two survey members.
@@ -88,10 +83,11 @@ function chunkFor(id: string, cx: number, cz: number): ChunkData {
   // The weapon rack: a long table against the back wall, a pegboard above it.
   b(solids, R.x0 + 1.4, 0, R.z1 - 1.1, R.x0 + 8.4, 0.9, R.z1 - 0.3, 'metal');
   b(decor, R.x0 + 1.4, 1.1, R.z1 - 0.06, R.x0 + 8.4, 2.4, R.z1 - 0.02, 'shelf');
-  // Ammunition shelf beside it
+  // Shelves of supplies beside it
   b(solids, R.x0 + 9, 0, R.z1 - 1.2, R.x0 + 13, 0.9, R.z1 - 0.3, 'shelf');
   b(solids, R.x0 + 9, 1.6, R.z1 - 0.7, R.x0 + 13, 1.65, R.z1 - 0.3, 'shelf');
   for (let i = 0; i < 4; i++) b(solids, R.x0 + 9.3 + i, 1.65, R.z1 - 0.65, R.x0 + 9.8 + i, 1.95, R.z1 - 0.35, 'crate');
+  for (let i = 0; i < 3; i++) b(solids, R.x0 + 9.4 + i * 1.2, 0.9, R.z1 - 1.05, R.x0 + 10.2 + i * 1.2, 1.3, R.z1 - 0.45, 'crate');
   // Cots along the west wall
   for (const z of [12.2, 15.4]) {
     b(solids, R.x0 + 0.2, 0, z, R.x0 + 2.2, 0.45, z + 0.9, 'metal');

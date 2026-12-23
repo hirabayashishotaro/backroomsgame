@@ -12,7 +12,7 @@
  */
 import { hash01, hashInts, hashString, Rng } from '../../core/rng';
 import { ALMOND_ONLY } from '../../items/lootTables';
-import { ammoBoxOf, type ItemId } from '../../items/itemDefs';
+import type { ItemId } from '../../items/itemDefs';
 import { gunFrom } from '../../weapons/weaponGenome';
 import { SKY_PRESETS, type SkyKind } from '../../systems/skyPresets';
 import type { ChunkData, ItemSpawn } from '../../world/chunkData';
@@ -432,7 +432,7 @@ export interface Slot {
   x: number;
   z: number;
   y: number;
-  kind: 'weapon' | 'ammo' | 'water';
+  kind: 'weapon' | 'water';
   id: ItemId;
   rot: number;
 }
@@ -779,14 +779,12 @@ function buildProps(g: ArenaGenome, seed: number, o: Out): void {
   }
 }
 
-/** Weapons on low plinths, ammunition and almond water, all along the edge. */
+/** Weapons on low plinths and almond water, all along the edge. */
 function buildItems(g: ArenaGenome, seed: number, o: Out): Slot[] {
   const r = new Rng(hashInts(seed, 3401));
-  // Always something that never runs out (the axe), and something for every kind of player.
+  // Something for every kind of player.
   const weapons: ItemId[] = ['axe', 'pistol', 'shotgun', 'magnum', 'kunai', r.pick<ItemId>(['laser', 'rocket']), r.pick<ItemId>(['shotgun', 'magnum', 'kunai', 'laser']), gunFrom(r.int(1, 1e9)), gunFrom(r.int(1, 1e9))];
-  const ammo = weapons.map(ammoBoxOf).filter((a): a is ItemId => !!a);
-  ammo.push('ammo_pistol', 'ammo_shotgun', 'ammo_magnum', r.pick<ItemId>(['ammo_rocket', 'ammo_shotgun', 'ammo_magnum']));
-  const list: Array<{ id: ItemId; kind: Slot['kind'] }> = [...weapons.map((id) => ({ id, kind: 'weapon' as const })), ...ammo.map((id) => ({ id, kind: 'ammo' as const })), ...Array.from({ length: 4 }, () => ({ id: 'almond_water' as ItemId, kind: 'water' as const }))];
+  const list: Array<{ id: ItemId; kind: Slot['kind'] }> = [...weapons.map((id) => ({ id, kind: 'weapon' as const })), ...Array.from({ length: 4 }, () => ({ id: 'almond_water' as ItemId, kind: 'water' as const }))];
   for (let i = list.length - 1; i > 0; i--) {
     const j = r.int(0, i);
     [list[i], list[j]] = [list[j], list[i]];

@@ -68,7 +68,7 @@ describe('outfits and clear rewards', () => {
 
   it('trophy pistols never run out; the gold one hits 1.5x harder and twice as hard again on the head', () => {
     const a = new Arsenal();
-    a.gainWeapon('silver_pistol', false);
+    a.gainWeapon('silver_pistol');
     for (let i = 0; i < 100; i++) {
       a.cooldown = 0;
       expect(a.fire('silver_pistol')).not.toBe('empty');

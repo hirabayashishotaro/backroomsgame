@@ -4,6 +4,7 @@
  * Canvas patterns (no external assets). The model faces -Z like the entities.
  */
 import * as THREE from 'three';
+import { Rng } from '../core/rng';
 
 import { chromeEnv } from '../proc-tex/chrome';
 import { GOLD, isBaseSkin, outfitGenome, SILVER, type BaseSkin, type OutfitGenome, type Pattern, type Skin } from './skins';
@@ -278,6 +279,71 @@ export function buildAvatar(skin: Skin): THREE.Group {
 
 const plain = (top: number, legs: number, shoes = 0x1a1a1a, hands = SKIN): Outfit => ({ top: mat(top), arms: mat(top), hands: mat(hands), legs: mat(legs), shoes: mat(shoes) });
 
+/**
+ * Someone of the safe town: a survey member's work clothes in one of several
+ * colours, hair and gear by seed. `ace`: the woman at the gate - a dark coat
+ * with orange bands, a red scarf, long hair tied back, a rifle on her back.
+ */
+export function buildFolk(seed: number, ace = false): THREE.Group {
+  const r = new Rng(seed ^ 0x70e4);
+  const tone = ace ? 0xe8c2a0 : r.pick([0xe8c4a0, 0xd8b090, 0xc89a78, 0xf0d0b0, 0x9a6a4a]);
+  const top = ace ? 0x232a36 : r.pick([0xc87a2c, 0xc87a2c, 0x5c6a44, 0x3f5468, 0x8a7a58, 0x9a4a38]);
+  const o = plain(top, ace ? 0x2c2e34 : r.pick([0x3a3a34, 0x4a4436, 0x2e3a48, top]), ace ? 0x3a2418 : 0x2a2018, ace ? 0x2a2a2a : tone);
+  const g = buildBody('none', o);
+  const head = g.getObjectByName('head') as THREE.Mesh;
+  head.material = mat(tone);
+  const hair = mat(ace ? 0x2a1a16 : r.pick([0x1a1410, 0x2a1e16, 0x4a3020, 0x8a8278, 0x141414, 0x7a4a2a]));
+  const long = ace || r.chance(0.45);
+  const helmet = !ace && r.chance(0.35);
+  const cap = !ace && !helmet && r.chance(0.3);
+  add(head, new THREE.BoxGeometry(0.262, 0.085, 0.272), hair, 0, 0.14, 0.005, 'hair');
+  add(head, new THREE.BoxGeometry(0.262, long ? 0.3 : 0.2, 0.035), hair, 0, long ? -0.01 : 0.04, 0.125);
+  for (const s of [-1, 1]) add(head, new THREE.BoxGeometry(0.022, long ? 0.26 : 0.12, long ? 0.24 : 0.2), hair, s * 0.126, long ? 0 : 0.07, 0.02);
+  if (long) {
+    // A fringe, and a tail or loose hair behind.
+    add(head, new THREE.BoxGeometry(0.24, 0.05, 0.015), hair, 0.01, 0.1, -0.128);
+    if (ace || r.chance(0.5)) {
+      add(head, new THREE.BoxGeometry(0.07, 0.07, 0.07), mat(ace ? 0xc02a2a : 0x4a6a8a), 0, 0.1, 0.17);
+      const tail = add(head, new THREE.BoxGeometry(0.075, 0.42, 0.06), hair, 0, -0.1, 0.2);
+      tail.rotation.x = -0.16;
+    } else add(head, new THREE.BoxGeometry(0.25, 0.2, 0.05), hair, 0, -0.2, 0.125);
+  }
+  if (helmet) {
+    add(head, new THREE.BoxGeometry(0.3, 0.1, 0.31), mat(0xe8b81a), 0, 0.17, 0, 'helmet');
+    add(head, new THREE.BoxGeometry(0.34, 0.025, 0.35), mat(0xe8b81a), 0, 0.12, 0);
+    add(head, new THREE.BoxGeometry(0.08, 0.06, 0.04), mat(0xfff6c0), 0, 0.15, -0.165);
+  } else if (cap) {
+    const c = mat(r.pick([0x3a4a34, 0x2a3a5a, 0x7a3a2a]));
+    add(head, new THREE.BoxGeometry(0.275, 0.08, 0.285), c, 0, 0.165, 0);
+    add(head, new THREE.BoxGeometry(0.2, 0.018, 0.12), c, 0, 0.13, -0.19);
+  }
+  const band = mat(ace ? 0xe07a24 : 0xe4e8d8);
+  add(g, new THREE.BoxGeometry(0.47, 0.035, 0.27), band, 0, 1.33, 0);
+  if (ace) {
+    // The coat's skirt, scarf, belt, a badge, the rifle across her back.
+    add(g, new THREE.BoxGeometry(0.48, 0.34, 0.29), mat(0x232a36), 0, 0.78, 0.012);
+    add(g, new THREE.BoxGeometry(0.02, 0.9, 0.01), mat(0x10141a), 0, 1.06, -0.138);
+    add(g, new THREE.BoxGeometry(0.49, 0.05, 0.3), mat(0x5a3a22), 0, 0.96, 0.006);
+    add(g, new THREE.BoxGeometry(0.27, 0.09, 0.28), mat(0xb82c2c), 0, 1.5, 0);
+    add(g, new THREE.BoxGeometry(0.08, 0.34, 0.03), mat(0xb82c2c), 0.1, 1.33, 0.16);
+    add(g, new THREE.BoxGeometry(0.07, 0.07, 0.012), mat(0xf0c84a), -0.13, 1.38, -0.136);
+    const gun = new THREE.Group();
+    add(gun, new THREE.BoxGeometry(0.05, 0.95, 0.05), mat(0x24262a), 0, 0, 0);
+    add(gun, new THREE.BoxGeometry(0.06, 0.3, 0.1), mat(0x6a4426), 0, -0.42, 0.01);
+    gun.position.set(0, 1.2, 0.2);
+    gun.rotation.z = 0.7;
+    g.add(gun);
+  } else if (r.chance(0.55)) {
+    add(g, new THREE.BoxGeometry(0.36, 0.44, 0.17), mat(r.pick([0x4a4a3a, 0x5a4230, 0x34424a])), 0, 1.2, 0.21, 'pack');
+  } else {
+    // A tool apron.
+    add(g, new THREE.BoxGeometry(0.34, 0.4, 0.015), mat(r.pick([0x6a5236, 0xd8ccb0, 0x4a5a4a])), 0, 1.02, -0.138);
+  }
+  const s = ace ? 0.97 : r.range(0.9, 1.05);
+  g.scale.setScalar(s);
+  return g;
+}
+
 /** Entity cosplays: a plain body in the entity's colours, its head (or hat) on top. */
 function buildCosplay(kind: string): THREE.Group {
   switch (kind) {
@@ -520,7 +586,7 @@ export function poseAvatar(g: THREE.Group, phase: number, speed: number, crouch:
     if (c.name === 'armR') c.rotation.x = holdAngle ?? sw * 0.8; // + = forward (holding something)
   }
   // Crouch: the whole body shorter (scaled from the feet).
-  g.scale.y = 1 - 0.3 * crouch;
+  g.scale.y = g.scale.x * (1 - 0.3 * crouch);
 }
 
 /** How far forward the right arm is raised for what it holds: guns aimed out, the rest held low. */

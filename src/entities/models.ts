@@ -273,6 +273,27 @@ export function buildEntityMesh(kind: EntityKind): THREE.Group {
       g.add(blades);
       break;
     }
+    case 'bot': {
+      // A dummy on a sliding stand: steel plates, a bullseye on the chest, a lamp for an eye.
+      const steel = m(0xb8a88a);
+      const dark = m(0x3c4440);
+      part(g, new THREE.BoxGeometry(0.6, 0.12, 0.5), dark, 0, 0.12, 0, 'base');
+      const b = new THREE.Group();
+      b.name = 'dummy';
+      part(b, new THREE.CylinderGeometry(0.05, 0.05, 0.75, 8), dark, 0, 0.5, 0);
+      part(b, new THREE.BoxGeometry(0.4, 0.2, 0.24), dark, 0, 0.88, 0);
+      part(b, new THREE.BoxGeometry(0.54, 0.52, 0.26), steel, 0, 1.2, 0);
+      for (const s of [-1, 1]) part(b, new THREE.BoxGeometry(0.12, 0.5, 0.14), dark, s * 0.34, 1.18, 0);
+      for (const [r, c, z] of [[0.2, 0xf2ead8, 0], [0.14, 0xc83a2c, 0.004], [0.08, 0xf2ead8, 0.008], [0.035, 0xc83a2c, 0.012]]) {
+        const disc = part(b, new THREE.CircleGeometry(r, 20), m(c), 0, 1.22, -0.135 - z);
+        disc.rotation.y = Math.PI;
+      }
+      part(b, new THREE.BoxGeometry(0.27, 0.3, 0.27), steel, 0, 1.65, 0);
+      part(b, new THREE.BoxGeometry(0.2, 0.06, 0.02), m(0xff5a3c), 0, 1.68, -0.14, 'eye');
+      part(b, new THREE.CylinderGeometry(0.012, 0.012, 0.18, 5), dark, 0.08, 1.88, 0);
+      g.add(b);
+      break;
+    }
     case 'bug': {
       // The "missing texture" look: a black and magenta checkerboard figure.
       humanoid(g, missingMat(), 1.8);

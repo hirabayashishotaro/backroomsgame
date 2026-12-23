@@ -136,7 +136,7 @@ export interface LevelDefinition {
   /** Mesh subdivision for baked lighting (metres per segment, default 1). Bigger = fewer triangles. */
   meshDetail?: number;
   /** Extra background sounds of the world (e.g. buckets echoing in a bathhouse). */
-  soundscape?: 'sento';
+  soundscape?: 'sento' | 'town';
   /** A round arena (boss levels): nobody leaves this circle around the origin; shots stop at its wall up to `wallH`. */
   arena?: { radius: number; wallH: number };
   /** Lava: touching it burns and sends you back to the last safe spot. */

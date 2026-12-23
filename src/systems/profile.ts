@@ -4,6 +4,7 @@
  * Stored on its own key. Pure data.
  */
 import { getStore, type KeyValueStore } from '../core/storage';
+import { isItemId, isWeapon, type ItemId } from '../items/itemDefs';
 import { COSPLAYS, GOLD, randomSkinId, SILVER, SKINS, type Skin } from '../player/skins';
 
 export interface ProfileData {
@@ -11,12 +12,18 @@ export interface ProfileData {
   /** Won outfits (cosplays, trophies, random 'rand:<seed>' ones), in the order won. */
   won: Skin[];
   clears: number;
+  /** Weapons kept in the vault of your room in the safe town (shared by every run). */
+  vault: ItemId[];
+  /** Best round on the shooting range. */
+  rangeBest: number;
 }
+
+export const VAULT_SIZE = 32;
 
 const KEY = 'profile';
 
 export class Profile {
-  data: ProfileData = { skin: 'suit', won: [], clears: 0 };
+  data: ProfileData = { skin: 'suit', won: [], clears: 0, vault: [], rangeBest: 0 };
 
   constructor(private store: KeyValueStore | null = null) {}
 
@@ -32,9 +39,11 @@ export class Profile {
         skin: typeof d?.skin === 'string' ? d.skin : fallbackSkin && typeof fallbackSkin === 'string' ? fallbackSkin : 'suit',
         won: Array.isArray(d?.won) ? d.won.filter((x: unknown) => typeof x === 'string') : [],
         clears: Number.isFinite(d?.clears) ? d.clears : 0,
+        vault: Array.isArray(d?.vault) ? d.vault.filter((x: unknown) => isItemId(x) && isWeapon(x)).slice(0, VAULT_SIZE) : [],
+        rangeBest: Number.isFinite(d?.rangeBest) ? d.rangeBest : 0,
       };
     } catch {
-      this.data = { skin: 'suit', won: [], clears: 0 };
+      this.data = { skin: 'suit', won: [], clears: 0, vault: [], rangeBest: 0 };
     }
   }
 
@@ -45,6 +54,22 @@ export class Profile {
   /** May this skin be worn? (Everyday outfits always; the rest once won; everything with the developer passphrase.) */
   owns(skin: Skin, dev = false): boolean {
     return dev || SKINS.some(([id]) => id === skin) || this.data.won.includes(skin);
+  }
+
+  /** Put a weapon into the vault. False when it is full or holds one already. */
+  keep(id: ItemId): boolean {
+    if (!isWeapon(id) || this.data.vault.length >= VAULT_SIZE || this.data.vault.includes(id)) return false;
+    this.data.vault.push(id);
+    this.save();
+    return true;
+  }
+
+  release(id: ItemId): boolean {
+    const k = this.data.vault.indexOf(id);
+    if (k < 0) return false;
+    this.data.vault.splice(k, 1);
+    this.save();
+    return true;
   }
 
   setSkin(skin: Skin): void {

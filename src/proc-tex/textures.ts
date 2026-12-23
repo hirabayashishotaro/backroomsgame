@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import { drawAlmondLabel } from './icons';
+import { TOWN_TEXTURES } from './town';
 import { texMetres } from '../world/materialTable';
 
 export interface ProcTexture {
@@ -1574,6 +1575,8 @@ export function getTexture(key: string): ProcTexture {
     } else if (key.startsWith('door:')) {
       const [, hex, win] = key.split(':');
       t = doorTexture(hex, win === '1');
+    } else if (key in TOWN_TEXTURES) {
+      t = finish(TOWN_TEXTURES[key](), 1);
     } else t = (FACTORIES[key] ?? FACTORIES.white)();
     // One source of truth for UV scale (the geometry builder uses the same table).
     t.metres = texMetres(key);

@@ -50,6 +50,8 @@ const THEMES: Theme[] = [
   { wall: 'gen:slabs:e9e6de', floor: 'gen:slabs:cdc6b6', ceiling: 'gen:coffer:e4dfd2', light: 0xfff8ea, tint: [1, 0.99, 0.95], fog: 0xb8b4a8 }, // marble corridors
   { wall: 'gen:ice:a8d4ec', floor: 'gen:ice:5a94c0', ceiling: 'gen:ice:d4ecf8', light: 0xe0f6ff, tint: [0.86, 0.98, 1.1], fog: 0x4a7a94 }, // ice corridors
   { wall: 'bookspines', floor: 'gen:parquet:7a4e2c', ceiling: 'gen:coffer:5a3c24', light: 0xffc880, tint: [1.08, 0.88, 0.66], fog: 0x1a0f08 }, // library corridors
+  { wall: 'plaster-old', floor: 'old-boards', ceiling: 'concrete-old', light: 0xffe8c0, tint: [1.05, 1, 0.86], fog: 0x6a6448 }, // the overgrown town: old corridors
+  { wall: 'store-tile', floor: 'store-floor', ceiling: 'plaster-old', light: 0xfff0d0, tint: [1.04, 1, 0.88], fog: 0x8a8060 }, // its department store
 ];
 
 /** Hints so known Wiki ids look like their connection (contents remain original). */
@@ -227,7 +229,7 @@ export const GRAMMAR_LABEL: Record<Grammar, string> = {
   fusion: '重ね合わせ',
 };
 
-export const SKY_LABEL: Record<SkyKind, string> = { day: '昼', dusk: '夕暮れ', night: '夜空', dawn: '夜明け', void: '虚無', overcast: '曇り', synth: 'ネオンの夕日', vapor: 'パステルの空', clear: '快晴', aurora: '緑の極光', ember: '火の粉の空' };
+export const SKY_LABEL: Record<SkyKind, string> = { day: '昼', dusk: '夕暮れ', night: '夜空', dawn: '夜明け', void: '虚無', overcast: '曇り', synth: 'ネオンの夕日', vapor: 'パステルの空', clear: '快晴', aurora: '緑の極光', ember: '火の粉の空', haze: '霞んだ西日' };
 
 const WORLD_NOUN: Partial<Record<Grammar, string[]>> = {
   spiral: ['螺旋階段', '階段室', '吹き抜け'],
@@ -536,7 +538,7 @@ function makeGridGenerated(id: string, openSky: SkyKind | null): LevelDefinition
   };
   if (openSky) {
     const sk = SKY_PRESETS[openSky];
-    def.palette = { ...def.palette, fogColor: sk.horizon, fogDensity: 0.016, ambient: { day: 0.95, dusk: 0.55, night: 0.2, dawn: 0.65, void: 0.1, overcast: 0.7, synth: 0.3, vapor: 0.9, clear: 1, aurora: 0.32, ember: 0.5 }[openSky] };
+    def.palette = { ...def.palette, fogColor: sk.horizon, fogDensity: 0.016, ambient: { day: 0.95, dusk: 0.55, night: 0.2, dawn: 0.65, void: 0.1, overcast: 0.7, synth: 0.3, vapor: 0.9, clear: 1, aurora: 0.32, ember: 0.5, haze: 0.9 }[openSky] };
     def.exits = genericExits(id, rng, 'ruins');
   }
   return def;

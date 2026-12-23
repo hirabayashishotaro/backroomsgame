@@ -57,6 +57,10 @@ interface Entity {
   seen: boolean;
   voiceT: number;
   stuck: number;
+  /** It can see you. */
+  los?: boolean;
+  /** A practice target: its rail, and how long it has been down. */
+  rail?: { x: number; z: number; slide: number; speed: number; yaw: number; down: number; t: number };
   detour: number;
   detourT: number;
   /** Footstep counter (giant). */
@@ -296,6 +300,10 @@ const HITBOXES: Record<EntityKind, HitBox[]> = {
     { f: 0, y0: 1.45, y1: 2.05, r: 0.32, d: 0.15, head: true }, // the fan
   ],
   bug: HUMAN(1.8),
+  bot: [
+    { f: 0, y0: 0.2, y1: 1.47, r: 0.36, d: 0.16, head: false },
+    { f: 0, y0: 1.47, y1: 1.82, r: 0.16, head: true },
+  ],
   boss: HUMAN(1.8), // replaced by each boss's own boxes (bossDefs.ts)
   chimera: HUMAN(1.8), // replaced by each random entity's own boxes
 };
@@ -445,6 +453,50 @@ export class EntitySystem {
     this.entities.push({ kind, genome, name: genome?.name ?? ENTITIES[kind].name, maxHp: genome?.hp ?? ENTITIES[kind].hp, brain: newBrain(kind, genome), body, mesh, phase: 0, flash: 0, seen: false, voiceT: 2, stuck: 0, detour: 0, detourT: 0, lastStep: 0, tries: 0, freeT: 0, weave: Math.random() * 6.28, weaveF: 1.4 + Math.random() * 0.9 });
   }
 
+  /** A practice target that slides `slide` metres either way along z, facing `yaw`. */
+  spawnBot(x: number, y: number, z: number, slide: number, speed: number, yaw: number): void {
+    this.spawnAt('bot', x, y, z);
+    const e = this.entities[this.entities.length - 1];
+    e.rail = { x, z, slide, speed, yaw, down: 0, t: Math.random() * 10 };
+    e.seen = true;
+    e.brain.alpha = 1;
+    setEntityAlpha(e.mesh, 1);
+  }
+
+  private updateBot(e: Entity, dt: number): void {
+    const r = e.rail!;
+    const b = e.body;
+    const dummy = e.mesh.getObjectByName('dummy');
+    if (e.brain.hp <= 0) {
+      // Falls flat, lies a moment, stands up again.
+      r.down += dt;
+      if (r.down > 2) {
+        r.down = 0;
+        e.brain = newBrain('bot');
+        e.brain.alpha = 1;
+      }
+    } else r.t += dt;
+    b.x = r.x;
+    b.z = r.z + (r.slide ? Math.sin((r.t * r.speed) / r.slide) * r.slide : 0);
+    b.kx = b.kz = 0;
+    e.mesh.rotation.y = b.yaw = r.yaw;
+    const [rx, rz] = this.host.toRender(b.x, b.z);
+    e.mesh.position.set(rx, b.y, rz);
+    e.flash = Math.max(0, e.flash - dt * 5);
+    if (dummy) dummy.rotation.x = e.brain.hp <= 0 ? 1.5 * Math.min(1, r.down * 5) * (r.down > 1.7 ? (2 - r.down) / 0.3 : 1) : e.flash * 0.12;
+  }
+
+  /** Has anything noticed the player (it is after them, near and in sight - or a boss is here)? */
+  get noticed(): boolean {
+    const p = this.host.player;
+    return this.entities.some((e) => {
+      if (e.kind === 'bot' || e.kind === 'bug' || e.brain.hp <= 0) return false;
+      if (e.boss) return true;
+      const d = Math.hypot(e.body.x - p.x, e.body.z - p.z);
+      return !['idle', 'stalk', 'fade', 'flee'].includes(e.brain.mode) && (d < 14 || (d < 60 && !!e.los));
+    });
+  }
+
   /** `health` = share of its health it starts with (its phase follows). */
   spawnBoss(id: BossId, x: number, z: number, health = 1): void {
     const body = new PlayerController();
@@ -518,6 +570,10 @@ export class EntitySystem {
         }
         continue;
       }
+      if (e.kind === 'bot') {
+        this.updateBot(e, dt);
+        continue;
+      }
       const b = e.body;
       const dx = p.x - b.x;
       const dz = p.z - b.z;
@@ -530,6 +586,7 @@ export class EntitySystem {
       const tl = Math.hypot(tx, ty, tz) || 1;
       const wall = this.host.rayWorld(p.x, ey, p.z, tx / tl, ty / tl, tz / tl, tl);
       const los = wall === null || wall > tl - 0.4;
+      e.los = los;
       const facing = (tx * lx + ty * ly + tz * lz) / tl;
       const watched = los && facing > (e.kind === 'smiler' ? 0.94 : 0.965) && dist < 70;
       const retreat = (vx * -dx + vz * -dz) / dist; // moving away from it
@@ -837,7 +894,7 @@ export class EntitySystem {
     this.host.audio.impact(true, this.panTo(at[0], at[2]), Math.hypot(at[0] - this.host.player.x, at[2] - this.host.player.z));
     this.host.onHit(head, dead);
     if (dead) this.host.onKilled(e.kind, { x: e.body.x, y: e.body.y, z: e.body.z }, e.name, e.genome, e.boss?.id);
-    this.spark(at[0], at[1], at[2], 0xa01010);
+    this.spark(at[0], at[1], at[2], e.kind === 'bot' ? 0xffd890 : 0xa01010);
     this.perks(e, def, total, at);
   }
 

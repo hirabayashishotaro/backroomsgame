@@ -61,7 +61,11 @@ export interface ItemSpawn {
   rot: number;
 }
 
-export type PropKind = 'exit-door' | 'glass-door' | 'metal-door' | 'white-door' | 'plain-door' | 'locked-door' | 'hatch' | 'base-door' | 'base-exit' | 'surveyor';
+export type PropKind = 'exit-door' | 'glass-door' | 'metal-door' | 'white-door' | 'plain-door' | 'locked-door' | 'hatch' | 'base-door' | 'base-exit' | 'surveyor'
+  /** The safe town: an apartment door (uid `apt:<level>`), a named boss's door (`boss:<id>`), something to use that the level itself draws. */
+  | 'apt-door' | 'boss-door' | 'spot'
+  /** Someone of the town (moved about by world/townLife.ts, never part of a chunk). */
+  | 'npc';
 
 export interface Prop {
   uid: string;

@@ -370,6 +370,8 @@ export function think(b: BrainState, p: Perception, dt: number): Decision {
       }
       return d;
     }
+    case 'bot':
+      return { speed: 0, gone: false };
     case 'bug': {
       // Harmless: drifts around at a distance, sidestepping; never attacks, never leaves.
       return keepRange(b, p, dt, 6, 16, def.walk, def.run);
@@ -424,7 +426,7 @@ export function hurt(b: BrainState, dmg: number): boolean {
       b.mode = 'chase';
       b.t = 0;
     }
-  } else if (b.kind !== 'bloater' && b.kind !== 'giant' && b.kind !== 'gunman' && b.kind !== 'witch' && b.kind !== 'bomber' && b.kind !== 'peeker' && b.kind !== 'fanman' && b.kind !== 'namahage' && b.kind !== 'bug' && b.mode !== 'stagger') {
+  } else if (b.kind !== 'bloater' && b.kind !== 'giant' && b.kind !== 'gunman' && b.kind !== 'witch' && b.kind !== 'bomber' && b.kind !== 'peeker' && b.kind !== 'fanman' && b.kind !== 'namahage' && b.kind !== 'bug' && b.kind !== 'bot' && b.mode !== 'stagger') {
     // Shooting it wakes it up.
     if (b.mode !== 'chase') {
       b.mode = 'chase';

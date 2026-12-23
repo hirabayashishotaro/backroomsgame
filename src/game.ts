@@ -1,6 +1,6 @@
 /** Game: wires renderer, world streaming, player, items, level transitions, audio and UI. */
 import * as THREE from 'three';
-import { Input } from './core/input';
+import { codeLabel, Input } from './core/input';
 import { legacySkin, loadSettings, saveSettings, type Action, type Settings } from './core/settings';
 import { getNative } from './core/storage';
 import { hash01, hashString, Rng, hashInts } from './core/rng';
@@ -15,7 +15,7 @@ import { groundHeight, rayBox, toWorldBox, type FloorRect, type WBox } from './w
 import { chunkKey, type ChunkData, type Prop, type PropKind, type ZoneKind } from './world/chunkData';
 import { WorldDeltas } from './world/deltas';
 import { sampleTerrain, type TerrainGrid } from './world/terrain';
-import { buildItemMesh, buildBossDoor, buildPropMesh, buildReturnAnchor, disposeObject } from './world/objectMeshes';
+import { bossNamePlate, buildAptDoor, buildItemMesh, buildBossDoor, buildPropMesh, buildReturnAnchor, disposeObject } from './world/objectMeshes';
 import { CROUCH_EYE, EYE_HEIGHT, PlayerController } from './player/controller';
 import { Inventory } from './player/inventory';
 import { Stats, type DeathCause } from './player/stats';
@@ -24,14 +24,18 @@ import { AudioSystem } from './systems/audio';
 import { Hallucinations } from './systems/hallucination';
 import { SkyDome } from './systems/sky';
 import { waterTime } from './systems/water';
-import { ENDING_LEVEL, EscapeProgress, LECTURE_LEVEL, isEndingLevel, type EscapeStage } from './systems/escape';
+import { ENDING_LEVEL, EscapeProgress, LECTURE_LEVEL, SAFE_LEVEL, isEndingLevel, type EscapeStage } from './systems/escape';
 import { LECTURE_T, LectureEnding, type Slide } from './world/lectureEnding';
 import { ModelViewer } from './ui/modelViewer';
-import { bossKey, bossOf, type BossId } from './entities/bossDefs';
+import { bossDef, bossKey, bossOf, type BossId } from './entities/bossDefs';
 import type { Boss } from './entities/bossSystem';
 import { creatureMesh } from './entities/creature';
 import { disposeEntityMesh } from './entities/models';
 import { Crowd } from './world/crowd';
+import { TownLife } from './world/townLife';
+import { ACE } from './levels/hand/townFolk';
+import { APT, APT_LEVELS, bossDoorArena, BOTS, SPRINGS } from './levels/hand/safeTown';
+import { VaultScreen } from './ui/vaultScreen';
 import { missingMat } from './entities/models';
 import { Journal } from './systems/journal';
 import { JournalScreen } from './ui/journalScreen';
@@ -64,7 +68,7 @@ import { Hud } from './ui/hud';
 import { Screens } from './ui/screens';
 import { SettingsScreen } from './ui/settingsScreen';
 import { PostFX } from './systems/postfx';
-import { readSlot, writeSlot, SAVE_VERSION, type SaveData } from './core/save';
+import { readSlot, writeSlot, SAVE_VERSION, type SaveData, type TownData } from './core/save';
 import { LevelSelect } from './ui/levelSelect';
 import { CombatLab } from './ui/combatLab';
 import { ARENA_HALF, ARENA_ID, arenaBlocked } from './levels/hand/arena';
@@ -155,6 +159,13 @@ interface Anchor {
 
 type Target = { type: 'item'; item: WorldItem } | { type: 'prop'; prop: WorldProp } | { type: 'anchor'; anchor: Anchor };
 
+/** The safe town turns up at this transition of a run at the latest (user design: about the fifth). */
+const TOWN_HOP = 5;
+/** Level changes between two gifts of the armourer (the cook). */
+const GUN_EVERY = 3;
+const FOOD_EVERY = 2;
+const newTown = (): TownData => ({ hops: 0, seen: false, bell: false, gun: -99, food: -99, wins: 0 });
+
 interface Transition {
   levelId: string;
   /** Explicit arrival (returning) or computed from the entry hash. */
@@ -165,6 +176,8 @@ interface Transition {
   color: string;
   /** Into or out of a survey base: no title card, no journal entry, no anchor. */
   quiet?: boolean;
+  /** Goes exactly where it says, whatever stage the escape is at. */
+  force?: boolean;
 }
 
 export interface LaunchOptions {
@@ -238,6 +251,10 @@ export class Game {
   private staffTarget: [number, number, number] | null = null;
   private arrivedStage: EscapeStage | null = null;
   private crowd: Crowd | null = null;
+  private townLife: TownLife | null = null;
+  /** The safe town in this run. */
+  private town = newTown();
+  private vaultScreen: VaultScreen;
   private endingTimer = -1;
   private creditsShown = false;
   private hud: Hud;
@@ -326,6 +343,7 @@ export class Game {
       },
       onLeech: (hp) => this.stats.heal(hp),
       onRangedHit: (_kind, dmg) => {
+        if (this.level.id === SAFE_LEVEL) return; // nothing hurts here, not even your own rocket
         if (dmg > 0) this.run.hurt++;
         const k = this.settings.difficulty === 'easy' ? 0.7 : this.settings.difficulty === 'hard' ? 1.3 : 1;
         this.stats.damage(dmg * k);
@@ -341,6 +359,7 @@ export class Game {
         if (this.journal.meet(this.level.id, c)) this.hud.message(t('entity.seen', { name: c.name }), 2.5);
       },
       onKilled: (kind, at, name, genome, boss) => {
+        if (kind === 'bot') return this.onBotDown();
         this.hud.message(t('entity.killed', { name: name ?? ENTITIES[kind].name }), 2);
         if (kind === 'boss') this.onBossDown(name ?? ENTITIES.boss.name, boss);
         if (this.bossTest) return;
@@ -407,6 +426,11 @@ export class Game {
     this.profile.load(legacySkin());
     this.profile.save();
     this.journalScreen = new JournalScreen(container, this.journal, this.bestiary);
+    this.vaultScreen = new VaultScreen(container, this.inventory, this.profile, (id, taken) => {
+      if (taken) this.arsenal.gainWeapon(id as Extract<ItemId, WeaponId>);
+      this.audio.pickup();
+      this.saveNow();
+    });
     this.settingsScreen = new SettingsScreen(container, this.settings, this.input, (st) => this.applySettings(st));
     this.screens = new Screens(container, {
       onNewGame: (slot, mode) => this.newGame(slot, mode),
@@ -481,6 +505,8 @@ export class Game {
     this.playTime = 0;
     this.autosaveTimer = 0;
     this.run = { deaths: 0, hurt: 0 };
+    this.town = newTown();
+    this.round = null;
   }
 
   /**
@@ -586,6 +612,7 @@ export class Game {
     this.escape.load(d.escape);
     for (const k of d.arenas?.doors ?? []) this.usedDoors.add(k);
     this.arenaWon = d.arenas?.won[0] ?? null;
+    this.town = d.town ?? newTown();
     this.run = { deaths: d.run?.deaths ?? 0, hurt: d.run?.hurt ?? 0 };
     this.inventory.load(d.inventory);
     this.arsenal.load(d.arsenal);
@@ -636,6 +663,7 @@ export class Game {
       arsenal: this.arsenal.toJSON(),
       escape: this.mode === 'escape' ? this.escape.toJSON() : undefined,
       run: { ...this.run },
+      town: { ...this.town },
       arenas: { doors: [...this.usedDoors], won: this.arenaWon ? [this.arenaWon] : [] },
     };
   }
@@ -1069,6 +1097,18 @@ export class Game {
     this.ctx = makeGenContext(this.worldSeed, this.level);
     this.crowd?.dispose();
     this.crowd = null;
+    this.townLife?.dispose();
+    this.townLife = null;
+    this.round = null;
+    this.hud?.setObjective('');
+    if (id === SAFE_LEVEL) {
+      this.townLife = new TownLife();
+      this.townLife.waving = !this.town.bell;
+      this.scene.add(this.townLife.root);
+      this.town.seen = true;
+      // Targets on their rails, facing the firing line.
+      for (const b of BOTS) this.ents.spawnBot(b.x, 0.02, b.z, b.slide, b.speed, -Math.PI / 2);
+    }
     if (id === ENDING_LEVEL) {
       this.crowd = new Crowd();
       this.scene.add(this.crowd.root);
@@ -1144,7 +1184,7 @@ export class Game {
       if (!this.bossTest && !this.inventory.has(relic)) this.relicT = { t: 0.5, id: relic };
     }
     const open = this.level.environment === 'open-sky' || this.level.ceilingHeight >= 9;
-    this.entityTable = entityTableFor(this.level.id, { dark: this.level.palette.ambient < 0.12, safe: this.level.id === 'frontrooms', open });
+    this.entityTable = entityTableFor(this.level.id, { dark: this.level.palette.ambient < 0.12, safe: this.level.id === 'frontrooms' || id === SAFE_LEVEL, open });
     // Big random entities only where the giant can go; they borrow the traits of entities that do not live here.
     this.chimeras = chimeraSpecies(this.level.id, { giant: giantAllowed(this.level.id, open), exclude: this.entityTable.filter((k) => k !== 'chimera') });
     this.director?.reset(this.entityTable.length > 0);
@@ -1168,7 +1208,7 @@ export class Game {
     const delta = this.deltas.get(this.level.id, key);
     const items = new Map<string, WorldItem>();
     // Rare weapons with fallen survey-team members, and loose ammunition.
-    const corpses = augmentLoot(data, ctx.levelSeed, this.level.id === 'frontrooms' || isBossLevel(this.level.id));
+    const corpses = augmentLoot(data, ctx.levelSeed, this.level.id === 'frontrooms' || this.level.id === SAFE_LEVEL || isBossLevel(this.level.id));
     for (const c of corpses) {
       const m = buildCorpse(sampler(c.x + ox, 0.3, c.z + oz, 0, 1, 0));
       m.position.set(c.x - Math.cos(c.rot) * 0.55, c.y, c.z - Math.sin(c.rot) * 0.55);
@@ -1202,7 +1242,7 @@ export class Game {
     }
     for (const p of data.props) {
       // A door to a boss arena shows itself by its colour.
-      const pm = this.leadsToBoss(p, key) ? buildBossDoor(p) : buildPropMesh(p, sampler(p.x + ox, 1.5, p.z + oz, 0, 1, 0));
+      const pm = p.kind === 'apt-door' || p.kind === 'boss-door' ? this.townDoorMesh(p, sampler(p.x + ox, p.y + 1.5, p.z + oz, 0, 0, 0)) : this.leadsToBoss(p, key) ? buildBossDoor(p) : buildPropMesh(p, sampler(p.x + ox, 1.5, p.z + oz, 0, 1, 0));
       // Home again: every door in Level 0 shows the missing-texture checkerboard.
       if (glitchDoors) pm.traverse((o) => ((o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).material = missingMat(3)) : undefined));
       group.add(pm);
@@ -1418,6 +1458,10 @@ export class Game {
       if (!d.prop) continue;
       const sc = this.aimScore(d.prop.x, 1.3, d.prop.z, 3.2, 0.75);
       if (sc > bestScore) (bestScore = sc), (best = { type: 'prop', prop: d.prop });
+    }
+    for (const { prop } of this.townLife?.people ?? []) {
+      const sc = this.aimScore(prop.x, prop.y + 1.2, prop.z, 2.8, 0.8);
+      if (sc > bestScore) (bestScore = sc), (best = { type: 'prop', prop });
     }
     for (const a of this.anchors[this.level.id] ?? []) {
       const sc = this.aimScore(a.x, a.y + 1.1, a.z, 2.8, 0.8);
@@ -1862,6 +1906,193 @@ export class Game {
     this.startTransition({ levelId: r.levelId, at: { x: r.x, y: r.y, z: r.z, yaw: r.yaw }, color: '#000', quiet: true });
   }
 
+  // ---------------------------------------------------------------------------
+  // The safe town
+  // ---------------------------------------------------------------------------
+
+  /** An apartment door (open once its level has been visited) or a named boss's door at the fountain. */
+  private townDoorMesh(p: Prop, light: number): THREE.Group {
+    if (p.kind === 'boss-door') {
+      const g = buildBossDoor(p);
+      g.add(bossNamePlate(bossDef(p.uid.slice(5) as BossId).name));
+      return g;
+    }
+    const id = p.uid.slice(4);
+    const L = this.aptOpen(id) ? resolveLevel(id) : null;
+    return buildAptDoor(p, light, this.aptNumber(id), L ? L.subtitle ?? L.name : null);
+  }
+
+  private aptOpen(id: string): boolean {
+    return !!this.journal.data.levels[id];
+  }
+
+  /** Room number: floor and door. */
+  private aptNumber(id: string): string {
+    const n = APT_LEVELS.indexOf(id);
+    return `${Math.floor(n / APT.per) + 1}0${(n % APT.per) + 1}`;
+  }
+
+  private townDoor(p: WorldProp): void {
+    if (this.transition) return;
+    const boss = p.kind === 'boss-door';
+    const id = boss ? bossDoorArena(this.worldSeed + this.town.wins, p.uid.slice(5) as BossId) : p.uid.slice(4);
+    if (!boss && !this.aptOpen(id)) {
+      this.audio.click();
+      this.hud.message(t('town.aptLocked'));
+      return;
+    }
+    this.audio.door();
+    this.doorSubtitle();
+    const back = { levelId: SAFE_LEVEL, x: p.x + Math.sin(p.rotY) * 1.1, y: p.y, z: p.z + Math.cos(p.rotY) * 1.1, yaw: p.rotY + Math.PI };
+    this.journal.travel(this.level.id, id, 'door', t(boss ? 'town.bossDoor' : 'town.aptDoor'));
+    this.startTransition({ levelId: id, entry: entryHash(SAFE_LEVEL, p.uid + this.town.hops), back, color: '#000', force: boss });
+  }
+
+  private townPrompt(p: WorldProp): string | null {
+    if (p.kind === 'npc') return t('prompt.talkTo', { name: t(`folk.${p.uid.slice(4)}.name`) });
+    if (p.kind === 'spot') return t('prompt.' + p.uid);
+    if (p.kind === 'boss-door') return t('prompt.bossDoor', { name: bossDef(p.uid.slice(5) as BossId).name });
+    if (p.kind === 'apt-door') {
+      const id = p.uid.slice(4);
+      return this.aptOpen(id) ? t('prompt.apt', { name: resolveLevel(id).title }) : t('prompt.locked');
+    }
+    return null;
+  }
+
+  private recallKey(): string {
+    return codeLabel(this.settings.bindings.recall[0] ?? '-');
+  }
+
+  /** Talk to someone of the town: some have something to give, everyone something to say. */
+  private talkTown(p: WorldProp): void {
+    const id = p.uid.slice(4);
+    const town = this.town;
+    const say = (text: string, s = 6) => this.hud.message(t(`folk.${id}.name`) + '「' + text + '」', s);
+    this.audio.click();
+    if (id === ACE && !town.bell) {
+      town.bell = true;
+      if (this.townLife) this.townLife.waving = false;
+      say(t('folk.ace.give'), 9);
+      this.hud.showBanner(t('town.bell'), t('town.bellSub', { key: this.recallKey() }));
+      this.audio.bossNote('bell', 523, 1.6, 0, 3);
+      this.saveNow();
+      return;
+    }
+    if (id === 'armour' && town.hops - town.gun >= GUN_EVERY) {
+      if (this.inventory.full) return say(t('folk.armour.full'));
+      const gun = gunFrom(hashInts(this.worldSeed, 0x9f7, town.hops, this.inventory.count));
+      town.gun = town.hops;
+      this.inventory.add(gun);
+      this.arsenal.gainWeapon(gun);
+      this.inventory.select(this.inventory.slots.indexOf(gun));
+      this.audio.pickup();
+      say(t('folk.armour.give') + '」\n' + t('msg.pickWeapon', { name: itemOf(gun).name }) + '「' + itemOf(gun).desc, 8);
+      this.saveNow();
+      return;
+    }
+    if (id === 'cook' && town.hops - town.food >= FOOD_EVERY && !this.inventory.full) {
+      town.food = town.hops;
+      this.inventory.add('almond_water');
+      this.audio.pickup();
+      say(t('folk.cook.give'));
+      this.saveNow();
+      return;
+    }
+    const lines = t(`folk.${id}`).split('|');
+    const n = this.talkIdx.get(p.uid) ?? 0;
+    this.talkIdx.set(p.uid, n + 1);
+    say(lines[n % lines.length].replace('{key}', this.recallKey()));
+  }
+
+  /** The vault, the bed, the range's start button. */
+  private useSpot(p: WorldProp): void {
+    if (p.uid === 'vault') {
+      this.audio.door();
+      if (document.pointerLockElement) document.exitPointerLock();
+      this.journalOpen = true;
+      this.vaultScreen.show(() => {
+        this.journalOpen = false;
+        if (this.started && !this.paused) this.input.requestLock();
+      });
+    } else if (p.uid === 'bed') {
+      this.stats.heal(100);
+      this.stats.stamina = 100;
+      this.hud.fadeTo(1, 1.2, '#000');
+      setTimeout(() => {
+        if (!this.transition) this.hud.fadeTo(0, 0.7, '#000');
+        this.hud.message(t('town.slept'), 4);
+        this.saveNow();
+      }, 1500);
+    } else if (p.uid === 'range') {
+      this.round = { t: 30, n: 0, head: 0 };
+      this.audio.bossNote('bell', 523, 0.6, 0, 3);
+    }
+  }
+
+  /** The timed round on the shooting range. */
+  private round: { t: number; n: number; head: number } | null = null;
+
+  private onBotDown(): void {
+    if (this.round) this.round.n++;
+  }
+
+  private springT = 0;
+  private updateTown(dt: number): void {
+    const p = this.player;
+    // People stand their ground.
+    const [px, pz] = this.townLife!.push(p.x, p.y, p.z);
+    if (px || pz) {
+      const free = (x: number, z: number) => !this.boxesNear(x, z, 0.4).some((b) => b.maxY > p.y + 0.45 && b.minY < p.y + 1.7 && x > b.minX - 0.3 && x < b.maxX + 0.3 && z > b.minZ - 0.3 && z < b.maxZ + 0.3);
+      if (free(p.x + px, p.z + pz)) (p.x += px), (p.z += pz);
+    }
+    // The hot springs heal whoever sits in them.
+    const bathing = p.y < 0.5 && SPRINGS.some((s) => ((p.x - s.x) / s.rx) ** 2 + ((p.z - s.z) / s.rz) ** 2 < 0.95);
+    if (bathing) {
+      const hurt = this.stats.health < 100;
+      this.stats.heal(16 * dt);
+      this.stats.stamina = Math.min(100, this.stats.stamina + 30 * dt);
+      this.springT -= dt;
+      if (this.springT <= 0 && hurt) {
+        this.springT = 8;
+        this.hud.message(t('town.spring'), 3);
+      }
+      if (hurt && this.stats.health >= 100) this.hud.message(t('town.springDone'), 3);
+    } else this.springT = Math.min(this.springT, 1);
+    if (this.round) {
+      this.round.t -= dt;
+      const r = this.round;
+      this.hud.setObjective(t('town.round', { s: Math.max(0, Math.ceil(r.t)), n: r.n }));
+      if (r.t <= 0) {
+        this.round = null;
+        this.hud.setObjective('');
+        const best = this.profile.data.rangeBest;
+        if (r.n > best) (this.profile.data.rangeBest = r.n), this.profile.save();
+        this.audio.bossNote('bell', 392, 1.2, 0, 3);
+        this.hud.showBanner(t('town.roundEnd', { n: r.n }), r.n > best ? t('town.roundBest') : t('town.roundRecord', { n: best }));
+      }
+    }
+  }
+
+  /** The bell: back to the safe town from anywhere, as long as nothing has noticed you. */
+  private recall(): void {
+    if (!this.town.bell || this.transition) return;
+    const id = this.level.id;
+    if (id === SAFE_LEVEL) return this.hud.message(t('town.here'), 2);
+    if (this.inArena || this.bossTest || isEndingLevel(id) || isBaseLevel(id)) return this.hud.message(t('town.noBell'), 3);
+    if (this.bossAlive || this.ents.noticed) {
+      this.audio.click();
+      this.hud.message(t('town.noticed'), 3);
+      return;
+    }
+    const p = this.player;
+    // (Rung in mid-air or on a floor giving way: back to the last firm footing.)
+    const at: SpawnPoint = p.grounded ? { x: p.x, y: p.y, z: p.z, yaw: p.yaw } : { ...this.lastSafe };
+    this.audio.bossNote('bell', 523, 1.8, 0, 3);
+    this.audio.bossNote('bell', 784, 1.8, 0, 3);
+    this.journal.travel(id, SAFE_LEVEL, 'special', t('town.bellTravel'));
+    this.startTransition({ levelId: SAFE_LEVEL, back: isBossLevel(id) ? this.anchors[id]?.[0]?.back : { levelId: id, ...at }, color: '#fff', force: true });
+  }
+
   /** Talk to a survey member: their lines in turn. */
   private talkTo(p: WorldProp): void {
     const lines = t('base.talk').split('|');
@@ -2021,6 +2252,7 @@ export class Game {
   }
 
   private onEntityHit(kind: EntityKind, dmg: number, name?: string): void {
+    if (this.level.id === SAFE_LEVEL) return;
     if (dmg > 0) this.run.hurt++;
     const k = this.settings.difficulty === 'easy' ? 0.7 : this.settings.difficulty === 'hard' ? 1.3 : 1;
     this.stats.damage(dmg * k);
@@ -2090,6 +2322,7 @@ export class Game {
   /** The boss fell: the way on opens in the middle of the ring. */
   private onBossDown(name: string, boss?: BossId): void {
     this.arenaWon = this.level.id;
+    if (this.anchors[this.level.id]?.[0]?.back.levelId === SAFE_LEVEL) this.town.wins++;
     this.hud.bossBar(null);
     if (boss) this.relicT = { t: 2.4, id: this.relicHere(boss) };
     if (this.bossTest) {
@@ -2142,7 +2375,7 @@ export class Game {
       if (!this.ents.trySpawn(ev.kind, () => this.rng.float(), ev.kind === 'chimera' ? this.pickChimera() : undefined)) this.director.retrySoon();
     }
     // Escape mode: once the conditions are met, the Bug keeps turning up (one at a time).
-    if (this.mode === 'escape' && this.escape.stage === 'bug' && !this.transition && !this.inArena && !this.bossTest && !isBaseLevel(this.level.id) && !this.bossAlive) {
+    if (this.mode === 'escape' && this.escape.stage === 'bug' && !this.transition && !this.inArena && !this.bossTest && !isBaseLevel(this.level.id) && this.level.id !== SAFE_LEVEL && !this.bossAlive) {
       const bug = this.ents.entities.find((e) => e.kind === 'bug' && e.brain.hp > 0);
       if (bug) {
         // Stuck somewhere far off (a wall, another floor): it vanishes and turns up again close by.
@@ -2196,6 +2429,15 @@ export class Game {
       this.usedDoors.add(door);
       levelId = arena;
     }
+    // A fight begun at the fountain ends there: the way out leads back to the town.
+    const start = isBossLevel(this.level.id) ? this.anchors[this.level.id]?.[0]?.back : undefined;
+    if (!forced && start?.levelId === SAFE_LEVEL) {
+      this.journal.travel(this.level.id, SAFE_LEVEL, 'return', t('journal.returned'));
+      this.startTransition({ levelId: SAFE_LEVEL, at: { ...start }, color: '#000' });
+      return;
+    }
+    // About the fifth way out of a run leads to the safe town (a boss's door keeps its promise).
+    if (!forced && !this.town.seen && this.town.hops >= TOWN_HOP - 1 && !isBossLevel(levelId)) levelId = SAFE_LEVEL;
     // Out of an arena there is no way back in: the white door ahead leads to where you were before it.
     const from = isBossLevel(this.level.id) ? this.anchors[this.level.id]?.[0]?.back : { levelId: this.level.id, ...back };
     this.journal.travel(this.level.id, levelId, rule.kind, rule.discovery);
@@ -2218,7 +2460,7 @@ export class Game {
   private startTransition(tr: Transition): void {
     if (this.transition) return;
     // Falls, return doorways and the like also lead home once the Bug is gone (not the way into or out of a base).
-    if (this.mode === 'escape' && tr.levelId !== ENDING_LEVEL && !tr.quiet) tr.levelId = this.escape.overrideTarget(this.level.id, 'other') ?? tr.levelId;
+    if (this.mode === 'escape' && tr.levelId !== ENDING_LEVEL && !tr.quiet && !tr.force) tr.levelId = this.escape.overrideTarget(this.level.id, 'other') ?? tr.levelId;
     // After the first clear, half the time the door opens onto the lecture hall instead.
     if (tr.levelId === ENDING_LEVEL && this.mode === 'escape' && this.profile.data.clears >= 1 && Math.random() < 0.5) tr.levelId = LECTURE_LEVEL;
     if (tr.levelId === ENDING_LEVEL) tr.color = '#fff';
@@ -2235,6 +2477,7 @@ export class Game {
     this.arrivedStage = this.mode === 'escape' && !tr.quiet ? this.escape.arrive(tr.levelId) : null;
     const at = tr.at ?? next.arrival(ctx, tr.entry ?? 0);
     const left = this.level.id;
+    if (!tr.quiet) this.town.hops++;
     this.enterLevel(tr.levelId, at);
     // An arena is gone once you leave it.
     if (isBossLevel(left)) {
@@ -2273,6 +2516,8 @@ export class Game {
     const hit = this.rayWall(this.player.x, this.player.z, bx, bz, 1.8);
     const d = hit ? Math.max(0.6, hit.t - 0.12) : 1.8;
     const a: Anchor = { x: this.player.x + bx * d, y: this.player.y, z: this.player.z + bz * d, rotY: yaw, back };
+    // (Only one stands in the town: back to where you last came from.)
+    if (this.level.id === SAFE_LEVEL) for (const old of this.anchors[SAFE_LEVEL]?.splice(0) ?? []) if (old.mesh) disposeObject(old.mesh);
     (this.anchors[this.level.id] ??= []).push(a);
     this.showAnchor(a);
   }
@@ -2298,6 +2543,9 @@ export class Game {
     if (p.kind === 'surveyor') return this.talkTo(p);
     if (p.kind === 'base-door') return this.enterBase(p);
     if (p.kind === 'base-exit') return this.leaveBase();
+    if (p.kind === 'npc') return this.talkTown(p);
+    if (p.kind === 'spot') return this.useSpot(p);
+    if (p.kind === 'apt-door' || p.kind === 'boss-door') return this.townDoor(p);
     // After the Bug every door opens: it leads home, and from home (Level 0) out into the real world.
     const forced = this.mode === 'escape' ? this.escape.doorTarget(this.level.id) : null;
     const rule: ExitRule | undefined = forced
@@ -2314,7 +2562,8 @@ export class Game {
     const fx = Math.sin(p.rotY);
     const fz = Math.cos(p.rotY);
     const back: SpawnPoint = { x: p.x + fx * 1.0, y: p.y, z: p.z + fz * 1.0, yaw: p.rotY };
-    this.takeExit(rule, `${p.key}:${p.uid}`, back, p.kind === 'white-door' || p.kind === 'glass-door' ? '#fff' : '#000');
+    // (The town's gate opens onto a different place each time.)
+    this.takeExit(rule, `${p.key}:${p.uid}` + (this.level.id === SAFE_LEVEL ? ':' + this.town.hops : ''), back, p.kind === 'white-door' || p.kind === 'glass-door' ? '#fff' : '#000');
   }
 
   private updateExits(dt: number, moving: boolean, forward: number): void {
@@ -2493,7 +2742,7 @@ export class Game {
   private handleActions(active: boolean): void {
     const inp = this.input;
     if (inp.wasPressed('journal')) {
-      if (this.journalOpen) this.journalScreen.hide();
+      if (this.journalOpen) this.journalScreen.hide(), this.vaultScreen.hide();
       else if (active) this.openJournal();
       return;
     }
@@ -2517,6 +2766,7 @@ export class Game {
     }
     if (inp.wasPressed('use')) this.useHeld();
     if (inp.wasPressed('drop')) this.dropHeld();
+    if (inp.wasPressed('recall')) this.recall();
     if (inp.wasPressed('view')) this.setInspect(!this.thirdPerson);
   }
 
@@ -2657,6 +2907,7 @@ export class Game {
     if (this.started && this.labGod) this.stats.health = 100;
     if (!overlay) this.updateLab(dt);
     if (this.started && !overlay && this.deadTimer <= 0 && !this.transition) this.updateExits(realDt, moving, forward);
+    if (this.level.id === SAFE_LEVEL) this.stats.health = Math.max(5, this.stats.health); // nobody dies here
     if (this.started && !overlay && !ending && this.deadTimer <= 0 && !this.transition) {
       const cause = this.stats.update(dt, {
         running: running && this.player.speed > 1,
@@ -2666,6 +2917,7 @@ export class Game {
       if (cause) this.die(cause);
       this.updateDrifters(realDt);
       this.updateEntities(dt);
+      if (this.townLife) this.updateTown(dt);
     }
 
     // Level 0 slowly rearranges itself behind you (SPEC §3.4): chunks generated
@@ -2695,7 +2947,8 @@ export class Game {
           ? t('prompt.pickup', { name: itemOf(tg.item.id).name })
           : tg.type === 'anchor'
             ? t('prompt.return')
-            : tg.prop.kind === 'surveyor'
+            : this.townPrompt(tg.prop)
+              ?? (tg.prop.kind === 'surveyor'
               ? t('prompt.talk')
               : tg.prop.kind === 'base-door'
                 ? t('prompt.baseDoor')
@@ -2705,7 +2958,7 @@ export class Game {
               ? t('prompt.glass')
               : tg.prop.kind === 'locked-door'
                 ? t('prompt.locked')
-                : t('prompt.door'),
+                : t('prompt.door')),
     );
 
     // Footsteps every half bob cycle.
@@ -2785,6 +3038,7 @@ export class Game {
     }
 
     this.hud.update(realDt, this.stats);
+    this.townLife?.update(overlay ? 0 : realDt, this.player, (x, z) => [this.origin.toRenderX(x), this.origin.toRenderZ(z)]);
     this.crowd?.update(overlay ? 0 : realDt, this.player, (x, z) => [this.origin.toRenderX(x), this.origin.toRenderZ(z)]);
     this.audio.updateReality(realDt);
     if (this.level.sky) this.sky.update(this.camera, this.time);

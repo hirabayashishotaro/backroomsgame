@@ -10,6 +10,7 @@ import type { Box } from '../../world/chunkData';
 import { box, emptyOut, type Light, type Out } from './kit';
 import { bust, column, neonPalm, sculpture } from '../hand/aesthetic';
 import { archBay, block, bookBay, flatFrame, piece, pipeMouth, wallQuad, type PieceId } from './arenaKit';
+import { brokenFrame, leafyTree, oldBuilding, oldCar, roundFountain, rubble, tuft } from '../hand/safeTown';
 import { bathTub, lockers, muralWall, rockPool, saunaStove, saunaTiers, washRow } from '../hand/sento';
 
 export type FeatureId =
@@ -54,7 +55,14 @@ export type FeatureId =
   | 'basalts'
   | 'bookwall'
   | 'floodlight'
-  | 'outfall';
+  | 'outfall'
+  | 'ivyblock'
+  | 'oldcars'
+  | 'brokenframe'
+  | 'rubbleheap'
+  | 'bigtree'
+  | 'fountain'
+  | 'wildgrass';
 
 export const ALL_FEATURES: FeatureId[] = [
   'books',
@@ -98,6 +106,13 @@ export const ALL_FEATURES: FeatureId[] = [
   'bookwall',
   'floodlight',
   'outfall',
+  'ivyblock',
+  'oldcars',
+  'brokenframe',
+  'rubbleheap',
+  'bigtree',
+  'fountain',
+  'wildgrass',
 ];
 
 /** Height needed at scale 1 (m), footprint half-size, and words for names. */
@@ -143,6 +158,13 @@ export const FEATURE_INFO: Record<FeatureId, { h: number; r: number; name: strin
   bookwall: { h: 5.4, r: 5, name: '書架の壁', adj: '書架のそびえる' },
   floodlight: { h: 10.4, r: 1.8, name: '照明塔', adj: '照明塔の灯る' },
   outfall: { h: 5, r: 1.8, name: '放水管', adj: '水の吐き出される' },
+  ivyblock: { h: 8, r: 3.2, name: '蔦の廃ビル', adj: '蔦の廃ビルが建つ' },
+  oldcars: { h: 2, r: 2.6, name: '錆びた車', adj: '錆びた車の眠る' },
+  brokenframe: { h: 7.2, r: 3.4, name: '骨組みの廃墟', adj: '骨組みの残る' },
+  rubbleheap: { h: 1.2, r: 1.8, name: '瓦礫', adj: '瓦礫の積もる' },
+  bigtree: { h: 8, r: 3, name: '大きな木', adj: '大木の茂る' },
+  fountain: { h: 3.4, r: 3.4, name: '円い泉', adj: '泉の湧く' },
+  wildgrass: { h: 1.4, r: 2.4, name: 'すすきと野の花', adj: '草の生い茂る' },
 };
 
 /**
@@ -537,6 +559,30 @@ export function drawFeature(o: Out, p: Placement, lights: Light[]): void {
       pipeMouth(o.polys, F, 0, h * 0.72, -0.6);
       wallQuad(o.polys, F, -0.55, 0.02, 0.55, h * 0.72 - 0.1, -1.55, 'falling-water');
       solid(x - 1, y, z - 0.8, x + 1, y + h, z + 0.6, 'hidden');
+      break;
+    }
+    // --- Pieces of the overgrown town (polygons and boxes) ---
+    case 'ivyblock':
+    case 'oldcars':
+    case 'brokenframe':
+    case 'rubbleheap':
+    case 'bigtree':
+    case 'fountain':
+    case 'wildgrass': {
+      const seed = Math.floor(k * 1e6);
+      const t = emptyOut();
+      const h = top(FEATURE_INFO[p.f].h * Math.min(s, 1.6));
+      if (h < FEATURE_INFO[p.f].h * 0.6) break;
+      if (p.f === 'ivyblock') oldBuilding(t, x - 2.6, z - 2.6, x + 2.6, z + 2.6, 0, h - 2.6, k < 0.5 ? 'facade-grey' : 'facade-cream', seed, { sides: ['n', 's', 'e', 'w'], balconies: ['s'] });
+      else if (p.f === 'oldcars') oldCar(t, x, z, (p.rot ? Math.PI / 2 : 0) + (k - 0.5) * 0.3, k < 0.3 ? 'van' : 'car', ['car-red', 'car-white', 'car-blue'][seed % 3], seed);
+      else if (p.f === 'brokenframe') brokenFrame(t, x - 2.8, z - 2.8, x + 2.8, z + 2.8, Math.max(1, Math.floor(h / 3.4)), seed);
+      else if (p.f === 'rubbleheap') rubble(t, x, z, 1.7, 9, seed);
+      else if (p.f === 'bigtree') leafyTree(t, x, z, h, Math.min(3.4, h * 0.4), k < 0.35 ? 'leaf-card-gold' : 'leaf-card', seed);
+      else if (p.f === 'fountain') roundFountain(t, x, z, 2.8);
+      else for (let i = 0; i < 14; i++) tuft(t.polys, x + Math.cos(i * 2.4) * i * 0.16, 0, z + Math.sin(i * 2.4) * i * 0.16, 1.2, 0.7 + ((i * 7) % 5) * 0.14, ['pampas', 'wildflowers', 'fern'][i % 3], i);
+      for (const b of t.solids) (b.overlay = true), (b.minY += y), (b.maxY += y), o.solids.push(b);
+      for (const b of t.decor) (b.minY += y), (b.maxY += y), o.decor.push(b);
+      for (const q of t.polys) o.polys.push({ ...q, p: q.p.map((v, i) => (i % 3 === 1 ? v + y : v)) });
       break;
     }
     case 'bones': {

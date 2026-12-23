@@ -18,11 +18,13 @@ export type EscapeStage = 'collect' | 'bug' | 'return' | 'home' | 'ending';
 export const ESCAPE_GOALS = { levels: 50, kills: 30, randomKills: 1, bossKills: 1 };
 /** The ending level. */
 export const ENDING_LEVEL = 'shibuya';
+/** The safe level: a town of survey members, never an enemy in it (see levels/hand/safeTown.ts). */
+export const SAFE_LEVEL = 'safe';
 /** The second ending (after the first clear, half the time): the lecture hall. */
 export const LECTURE_LEVEL = 'lecture';
 export const isEndingLevel = (id: string) => id === ENDING_LEVEL || id === LECTURE_LEVEL;
 /** Levels that do not count as "seen" (test hall, the ending, the old break room). */
-const NOT_COUNTED = new Set(['arena', ENDING_LEVEL, LECTURE_LEVEL, 'frontrooms']);
+const NOT_COUNTED = new Set(['arena', ENDING_LEVEL, LECTURE_LEVEL, SAFE_LEVEL, 'frontrooms']);
 
 export interface EscapeData {
   stage: EscapeStage;

@@ -58,6 +58,21 @@ export interface SaveData {
   run?: { deaths: number; hurt: number };
   /** Boss arenas: the doors already used up, and the arenas won. */
   arenas?: ArenaData;
+  /** The safe town. */
+  town?: TownData;
+}
+
+export interface TownData {
+  /** Level transitions made this run (the fifth way out leads to the town). */
+  hops: number;
+  seen: boolean;
+  /** Has the bell that brings you back. */
+  bell: boolean;
+  /** `hops` when the armourer / the cook last gave something. */
+  gun: number;
+  food: number;
+  /** Named bosses beaten through the doors at the fountain. */
+  wins: number;
 }
 
 export interface ArenaData {
@@ -103,6 +118,13 @@ function arenasOf(v: unknown): ArenaData | undefined {
   return a && typeof a === 'object' ? { doors: strs(a.doors), won: strs(a.won) } : undefined;
 }
 
+function townOf(v: unknown): TownData | undefined {
+  const o = v as Partial<Record<keyof TownData, unknown>> | undefined;
+  if (!o || typeof o !== 'object') return undefined;
+  const n = (x: unknown, d: number) => (isNum(x) ? (x as number) : d);
+  return { hops: n(o.hops, 0), seen: o.seen === true, bell: o.bell === true, gun: n(o.gun, -99), food: n(o.food, -99), wins: n(o.wins, 0) };
+}
+
 /** Validate parsed JSON. Returns null for anything that is not a usable save. */
 export function validateSave(raw: unknown): SaveData | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -134,6 +156,7 @@ export function validateSave(raw: unknown): SaveData | null {
     escape: escapeOf(r.escape),
     run: runOf(r.run),
     arenas: arenasOf(r.arenas),
+    town: townOf(r.town),
   };
 }
 

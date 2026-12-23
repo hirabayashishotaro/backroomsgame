@@ -32,7 +32,8 @@ export type Action =
   | 'nextSlot'
   | 'drop'
   | 'view'
-  | 'journal';
+  | 'journal'
+  | 'recall';
 
 export const ACTIONS: Action[] = [
   'forward',
@@ -60,6 +61,7 @@ export const ACTIONS: Action[] = [
   'prevSlot',
   'nextSlot',
   'journal',
+  'recall',
   'pause',
 ];
 
@@ -90,6 +92,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   prevSlot: ['WheelUp'],
   nextSlot: ['WheelDown'],
   journal: ['Tab', 'KeyJ'],
+  recall: ['KeyH'],
 };
 
 /**
@@ -111,6 +114,7 @@ export const DEFAULT_PAD_BINDINGS: Partial<Record<Action, number[]>> = {
   nextSlot: [5],
   pause: [9],
   journal: [8],
+  recall: [12],
 };
 
 export type DisplayMode = 'window' | 'fullscreen' | 'borderless';

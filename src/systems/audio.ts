@@ -180,7 +180,7 @@ export class AudioSystem {
 
   // --- Soundscapes of particular worlds -------------------------------------
 
-  private soundscape: 'sento' | null = null;
+  private soundscape: 'sento' | 'town' | null = null;
   private scapeGain: GainNode | null = null;
   private bathVerb: ConvolverNode | null = null;
   private okeT = 3;
@@ -211,7 +211,7 @@ export class AudioSystem {
   }
 
   /** Background sounds of a particular world ('sento': the bathhouse), or none. */
-  setSoundscape(kind: 'sento' | null): void {
+  setSoundscape(kind: 'sento' | 'town' | null): void {
     this.soundscape = kind;
     const ctx = this.ctx;
     if (!ctx) return;
@@ -233,7 +233,7 @@ export class AudioSystem {
       g.connect(this.bathReverb());
       src.start();
     }
-    this.scapeGain.gain.setTargetAtTime(kind ? 1 : 0, ctx.currentTime, 0.8);
+    this.scapeGain.gain.setTargetAtTime(kind === 'sento' ? 1 : 0, ctx.currentTime, 0.8);
   }
 
   /**
@@ -257,7 +257,46 @@ export class AudioSystem {
     this.tone(t + 0.005, 'triangle', base * 0.5, base * 0.48, 0.3, this.env(t + 0.005, gain * 0.25, 0.004, 0.28), p);
   }
 
+  private birdT = 1.5;
+  /** One bird's phrase: a few soft, rounded whistles (kept well below the piercing range). */
+  private birdsong(): void {
+    const ctx = this.ctx!;
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.random() * 1.8 - 0.9;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2600;
+    p.connect(lp).connect(this.ambienceBus);
+    const loud = 0.02 + Math.random() * 0.035;
+    const kind = Math.floor(Math.random() * 3);
+    let t = ctx.currentTime + 0.02;
+    if (kind === 0) {
+      // A dove: low, two long notes and a short one.
+      for (const [d, f] of [[0.34, 520], [0.5, 470], [0.24, 500]]) {
+        this.tone(t, 'sine', f, f * 0.94, d, this.env(t, loud * 1.5, 0.06, d), p);
+        t += d + 0.1;
+      }
+      return;
+    }
+    const base = 1150 + Math.random() * 650;
+    const n = 3 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < n; i++) {
+      const f = base * [1, 1.12, 1.25, 0.94, 1.33][Math.floor(Math.random() * 5)];
+      const d = kind === 1 ? 0.13 : 0.07;
+      this.tone(t, 'sine', f, f * (Math.random() < 0.5 ? 1.12 : 0.88), d, this.env(t, loud, 0.02, d), p);
+      t += d + 0.04 + Math.random() * 0.07;
+    }
+  }
+
   private updateSoundscape(dt: number): void {
+    if (this.soundscape === 'town' && this.ctx) {
+      this.birdT -= dt;
+      if (this.birdT <= 0) {
+        this.birdT = 1.2 + Math.random() * 4;
+        this.birdsong();
+      }
+      return;
+    }
     if (this.soundscape !== 'sento' || !this.ctx) return;
     this.okeT -= dt;
     if (this.okeT <= 0) {

@@ -866,7 +866,7 @@ export function arenaSlots(id: string): Slot[] {
   return build(id).slots;
 }
 
-const LIGHT: Record<SkyKind, number> = { clear: 1, day: 0.98, dawn: 0.8, dusk: 0.76, night: 0.46, void: 0.34, overcast: 0.82, synth: 0.42, vapor: 0.95, aurora: 0.5, ember: 0.85 };
+const LIGHT: Record<SkyKind, number> = { clear: 1, day: 0.98, dawn: 0.8, dusk: 0.76, night: 0.46, void: 0.34, overcast: 0.82, synth: 0.42, vapor: 0.95, aurora: 0.5, ember: 0.85, haze: 0.9 };
 
 /** Daylight with the shadow the ring itself throws across the ground, plus lamps. */
 function arenaLight(id: string): LightSampler {

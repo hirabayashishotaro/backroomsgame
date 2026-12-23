@@ -208,7 +208,9 @@ function surveyorMesh(): THREE.Group {
 export function buildPropMesh(p: Prop, light: number): THREE.Group {
   let g = new THREE.Group();
   const b = Math.min(1.1, 0.3 + light);
-  if (p.kind === 'exit-door') {
+  if (p.kind === 'spot' || p.kind === 'npc') {
+    // (Drawn by the level, or by the town's people.)
+  } else if (p.kind === 'exit-door') {
     const door = part(geo('door', () => new THREE.BoxGeometry(1.0, 2.1, 0.05)), mat(0xffffff, b, getTexture('metal-door').texture), 0, 1.05, 0.025);
     const frame = part(geo('doorframe', () => new THREE.BoxGeometry(1.14, 2.18, 0.03)), mat(0x3b443e, b), 0, 1.09, 0.012);
     const bar = part(geo('pushbar', () => new THREE.BoxGeometry(0.7, 0.05, 0.05)), mat(0xb8bcb8, b), 0, 1.0, 0.07);
@@ -242,6 +244,54 @@ export function buildPropMesh(p: Prop, light: number): THREE.Group {
   g.rotation.y = p.rotY;
   g.userData.propUid = p.uid;
   return g;
+}
+
+/** An apartment door in the safe town: its number, the level behind it once it is open, a lamp (green / red). */
+export function buildAptDoor(p: Prop, light: number, number: string, label: string | null): THREE.Group {
+  const b = Math.min(1.1, 0.4 + light);
+  const g = doorMesh(p.color ?? 0x4a6a62, b, false);
+  const plate = part(geo('apt-plate', () => new THREE.PlaneGeometry(0.62, 0.24)), mat(0xffffff, 1.05, canvasTex('apt:' + number + ':' + (label ?? ''), 256, 100, (c) => {
+    c.fillStyle = label ? '#f2ead0' : '#8a867a';
+    c.fillRect(0, 0, 256, 100);
+    c.strokeStyle = '#5a5444';
+    c.lineWidth = 6;
+    c.strokeRect(3, 3, 250, 94);
+    c.fillStyle = '#2a2a22';
+    c.textAlign = 'center';
+    c.font = 'bold 34px sans-serif';
+    c.fillText(number, 128, label ? 40 : 62);
+    if (label) {
+      let size = 30;
+      do c.font = `bold ${size--}px sans-serif`;
+      while (c.measureText(label).width > 236 && size > 12);
+      c.fillText(label, 128, 80);
+    }
+  })), 0, 1.62, 0.072);
+  const lamp = part(geo('apt-lamp', () => new THREE.SphereGeometry(0.05, 10, 8)), mat(label ? 0x6cff8a : 0xd83a30, 1.1), 0, 2.26, 0.06);
+  g.add(plate, lamp);
+  g.position.set(p.x, p.y, p.z);
+  g.rotation.y = p.rotY;
+  g.userData.propUid = p.uid;
+  return g;
+}
+
+/** Above a named boss's door: its name. */
+export function bossNamePlate(name: string): THREE.Object3D {
+  const m = part(geo('boss-plate', () => new THREE.PlaneGeometry(1.7, 0.36)), mat(0xffffff, 1.05, canvasTex('bossplate:' + name, 512, 108, (c) => {
+    c.fillStyle = '#2a0c10';
+    c.fillRect(0, 0, 512, 108);
+    c.strokeStyle = '#d8a83a';
+    c.lineWidth = 6;
+    c.strokeRect(4, 4, 504, 100);
+    c.fillStyle = '#ffe2a0';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    let size = 56;
+    do c.font = `bold ${size--}px serif`;
+    while (c.measureText(name).width > 470 && size > 16);
+    c.fillText(name, 256, 56);
+  })), 0, 3.3, 0.44);
+  return m;
 }
 
 /** The door to a boss arena: crimson and gold, lit by itself, a glow around it - it can be told from far away. */

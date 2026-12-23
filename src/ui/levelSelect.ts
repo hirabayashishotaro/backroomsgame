@@ -6,6 +6,7 @@ import { HAND_LEVEL_IDS, hasHandLevel, resolveLevel } from '../levels/registry';
 import { genomeOf, GRAMMAR_LABEL, makeGeneratedLevel, SKY_LABEL } from '../levels/procedural/generated';
 import { ARENA_THEMES } from '../levels/hand/bossArena';
 import { bossDef, bossOf } from '../entities/bossDefs';
+import { SAFE_LEVEL } from '../systems/escape';
 import { t } from './i18n';
 
 export interface LevelEntry {
@@ -15,7 +16,7 @@ export interface LevelEntry {
 }
 
 export function handLevelEntries(): LevelEntry[] {
-  return HAND_LEVEL_IDS.map((id) => {
+  return [...HAND_LEVEL_IDS, SAFE_LEVEL].map((id) => {
     const L = resolveLevel(id);
     return { id, label: `${L.title} — ${L.subtitle ?? L.name}`, sub: L.kindLabel ?? (id === '0' ? '屋内迷路(手作り)' : '手作り') };
   });

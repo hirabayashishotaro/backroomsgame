@@ -11,6 +11,8 @@ import { level13, level139, level14, level27, level37, level4_3, level7_5 } from
 import { levelFrontrooms } from './hand/frontrooms';
 import { levelArena } from './hand/arena';
 import { levelEnding } from './hand/ending';
+import { levelSafeTown } from './hand/safeTown';
+import { SAFE_LEVEL } from '../systems/escape';
 import { levelLecture } from './hand/lecture';
 import { levelMemphis, levelVaporwave } from './hand/aesthetic';
 import { levelSento } from './hand/sento';
@@ -39,6 +41,7 @@ const HAND_LEVELS: Record<string, LevelDefinition> = {
   [levelVaporwave.id]: levelVaporwave,
   [levelMemphis.id]: levelMemphis,
   [levelSento.id]: levelSento,
+  [levelSafeTown.id]: levelSafeTown,
 };
 
 /** Hand-made levels in display order (developer level select). */
@@ -98,7 +101,7 @@ export const ARENA_DOOR_SHARE = 0.18;
 
 /** The boss arena behind a door, or null if it is an ordinary one. Each such door has its own arena. */
 export function arenaBehind(worldSeed: number, levelId: string, rule: ExitRule, exitKey: string): string | null {
-  if (rule.kind !== 'door' || levelId === '0' || isBossLevel(levelId)) return null;
+  if (rule.kind !== 'door' || levelId === '0' || levelId === SAFE_LEVEL || isBossLevel(levelId)) return null;
   const h = hashInts(worldSeed, hashString(levelId), hashString('arena:' + exitKey));
   return h / 4294967296 < ARENA_DOOR_SHARE ? randomArenaId(hashInts(h, 0xa7e4a)) : null;
 }

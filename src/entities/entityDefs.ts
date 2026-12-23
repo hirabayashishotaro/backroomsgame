@@ -1,5 +1,5 @@
 /** Entities (SPEC §7). Behaviour is original; Wiki descriptions are not copied. */
-export type EntityKind = 'smiler' | 'hound' | 'duller' | 'faceling' | 'skinstealer' | 'bloater' | 'giant' | 'gunman' | 'witch' | 'bomber' | 'peeker' | 'spider' | 'namahage' | 'fanman' | 'chimera' | 'bug' | 'boss';
+export type EntityKind = 'smiler' | 'hound' | 'duller' | 'faceling' | 'skinstealer' | 'bloater' | 'giant' | 'gunman' | 'witch' | 'bomber' | 'peeker' | 'spider' | 'namahage' | 'fanman' | 'chimera' | 'bug' | 'boss' | 'bot';
 
 export interface EntityDef {
   kind: EntityKind;
@@ -185,6 +185,17 @@ export const ENTITIES: Record<EntityKind, EntityDef> = {
     run: 4.6,
     life: 100000,
     hint: '黒と紫の格子模様の人型。テクスチャが読み込めなかったような姿で、ときどき跳ぶように位置がずれる。襲ってはこない。世界のほつれそのもの。',
+  },
+  bot: {
+    // A practice target on the safe town's shooting range: no enemy, no record.
+    kind: 'bot',
+    name: '訓練用BOT',
+    hp: 60 * HP_SCALE,
+    damage: 0,
+    walk: 0,
+    run: 0,
+    life: 1e9,
+    hint: '',
   },
   boss: {
     // Boss-class entities live only in the boss arenas; each has its own body, health and techniques (bossDefs.ts).

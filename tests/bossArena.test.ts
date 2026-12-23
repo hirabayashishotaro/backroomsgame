@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARENA_S, ARENA_THEMES, arenaGenome, arenaSlots } from '../src/levels/hand/bossArena';
+import { ARENA_S, ARENA_THEMES, arenaGenome, arenaSlots, bossTestArena, isBossTest, randomArenaId } from '../src/levels/hand/bossArena';
 import { ARENA_DOOR_SHARE, arenaBehind, makeGenContext, resolveExitTarget, resolveLevel } from '../src/levels/registry';
 import { entityTableFor } from '../src/entities/director';
 import { BOSS_IDS, bossOf } from '../src/entities/bossDefs';
@@ -103,5 +103,16 @@ describe('boss arenas', () => {
     expect(entityTableFor(ids[0], { dark: false, safe: false })).toEqual([]);
     for (const id of ids) expect(bossOf(id)).toBe(bossOf(id));
     expect(new Set(ids.map(bossOf)).size).toBe(BOSS_IDS.length);
+  });
+
+  it("the developer's fights use arenas of their own, for any boss in any world", () => {
+    for (const th of ARENA_THEMES)
+      for (const b of BOSS_IDS) {
+        const id = bossTestArena(th, 17, (x) => bossOf(x) === b);
+        expect(id.startsWith(`boss:${th}:`)).toBe(true);
+        expect(bossOf(id)).toBe(b);
+        expect(isBossTest(id)).toBe(true);
+      }
+    for (let h = 0; h < 5000; h++) expect(isBossTest(randomArenaId(h * 7919))).toBe(false);
   });
 });

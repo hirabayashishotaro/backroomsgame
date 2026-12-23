@@ -28,6 +28,7 @@ import { ENDING_LEVEL, EscapeProgress, LECTURE_LEVEL, isEndingLevel, type Escape
 import { LECTURE_T, LectureEnding, type Slide } from './world/lectureEnding';
 import { ModelViewer } from './ui/modelViewer';
 import { bossKey, bossOf } from './entities/bossDefs';
+import type { Boss } from './entities/bossSystem';
 import { creatureMesh } from './entities/creature';
 import { disposeEntityMesh } from './entities/models';
 import { Crowd } from './world/crowd';
@@ -42,7 +43,7 @@ import { EntitySystem } from './entities/entitySystem';
 import { CHIMERA_HAND_WEIGHT, Director, entityTableFor, giantAllowed, isHandTable } from './entities/director';
 import { chimeraGenome, chimeraSpecies, type ChimeraGenome } from './entities/chimera';
 import { ALL_ENTITIES, ENTITIES, type EntityKind } from './entities/entityDefs';
-import { arenaSlots, isBossLevel } from './levels/hand/bossArena';
+import { ARENA_THEMES, arenaSlots, bossTestArena, isBossLevel, isBossTest } from './levels/hand/bossArena';
 import { augmentLoot } from './items/weaponLoot';
 import { isWeapon } from './items/itemDefs';
 import { buildAvatar, handMaterials, holdAngleFor, holdInHand, poseAvatar, type Skin } from './player/avatar';
@@ -328,6 +329,7 @@ export class Game {
         this.hud.hurtFlash();
       },
       onSeen: (kind, name, genome, boss) => {
+        if (this.bossTest) return; // a developer's fight leaves no record
         // The journal remembers it for this level, and the bestiary keeps its model.
         const key = boss ? bossKey(boss) : genome ? 'chimera:' + genome.seed : kind;
         const c = { key, kind, name: name ?? ENTITIES[kind].name, genome };
@@ -337,6 +339,7 @@ export class Game {
       onKilled: (kind, at, name, genome, boss) => {
         this.hud.message(t('entity.killed', { name: name ?? ENTITIES[kind].name }), 2);
         if (kind === 'boss') this.onBossDown(name ?? ENTITIES.boss.name);
+        if (this.bossTest) return;
         // Defeated without having been looked at: it still goes into the bestiary.
         const key = boss ? bossKey(boss) : genome ? 'chimera:' + genome.seed : kind;
         const c = { key, kind, name: name ?? ENTITIES[kind].name, genome };
@@ -373,6 +376,8 @@ export class Game {
     this.levelSelect = new LevelSelect(container, (id) => this.devJump(id));
     this.lab = new CombatLab(container, {
       inArena: () => this.started && this.level.id === ARENA_ID,
+      inBossTest: () => this.started && this.bossTest,
+      startBoss: () => this.startBossTest(),
       enterArena: () => this.enterArena(),
       spawn: (kind) => this.labSpawn(kind),
       clearEntities: () => this.ents.clear(),
@@ -388,8 +393,8 @@ export class Game {
             this.labRefillT = 0;
           }
         }
-        this.ents.aiStopped = this.started && this.inArena && o.aiStopped;
-        if (o.god && this.inArena) this.stats.health = 100;
+        this.ents.aiStopped = this.started && (this.inArena || this.bossTest) && o.aiStopped;
+        if (this.labGod) this.stats.health = 100;
       },
     });
     this.bestiary.load();
@@ -631,7 +636,7 @@ export class Game {
 
   /** Write the current run to its slot (autosave). */
   saveNow(showMessage = false): void {
-    if (this.slot === null || this.inArena || !this.started || this.deadTimer > 0 || this.transition) return;
+    if (this.slot === null || this.inArena || this.bossTest || !this.started || this.deadTimer > 0 || this.transition) return;
     writeSlot(this.slot, this.snapshot());
     this.autosaveTimer = 0;
     if (showMessage) this.hud.message(t('menu.saved'), 1.5);
@@ -737,7 +742,7 @@ export class Game {
   /** Journal: note arriving in the current level, and celebrate milestones (SPEC §12). */
   private recordVisit(): void {
     const L = this.level;
-    if (L.id === ARENA_ID) return;
+    if (L.id === ARENA_ID || this.bossTest) return;
     const isNew = this.journal.visit({ id: L.id, title: L.title, name: L.subtitle ?? L.name, threat: L.threatClass, kind: L.kindLabel ?? '' });
     if (!isNew) return;
     const m = this.journal.milestone();
@@ -843,6 +848,37 @@ export class Game {
     this.hud.showBanner(t('escape.bugBanner'), t('escape.bugSub'));
   }
 
+  /** In a developer's boss fight: no saves, no records, no way on. */
+  private get bossTest(): boolean {
+    return isBossTest(this.level.id);
+  }
+
+  private get labGod(): boolean {
+    return (this.inArena && this.lab.options.god) || (this.bossTest && this.lab.options.bossGod);
+  }
+
+  /** Developer: fight the chosen boss at once, armed. */
+  private startBossTest(): void {
+    const o = this.lab.options;
+    const theme = o.bossTheme ?? this.rng.pick(ARENA_THEMES);
+    this.arenaWon = null;
+    this.deadTimer = 0;
+    this.hud.hideDeath();
+    this.devJump(bossTestArena(theme, this.rng.int(0, 99999), (id) => bossOf(id) === o.boss));
+    this.bossTestReady();
+  }
+
+  /** Full health, every weapon but the kunai (one slot stays for almond water). */
+  private bossTestReady(): void {
+    const k = this.inventory.slots.indexOf('kunai');
+    if (k >= 0) this.inventory.take(k);
+    this.labRefill();
+    if (!this.inventory.has('almond_water')) this.inventory.add('almond_water');
+    this.stats.health = 100;
+    this.stats.stamina = 100;
+    this.player.kx = this.player.kz = 0;
+  }
+
   private enterArena(): void {
     this.devJump(ARENA_ID);
     this.ents.clear();
@@ -856,6 +892,7 @@ export class Game {
   /** Every weapon with a full magazine and full reserves; hold the pistol. */
   private labRefill(): void {
     for (const id of ['pistol', 'magnum', 'shotgun', 'kunai', 'rocket', 'staff', 'laser', 'axe'] as const) {
+      if (id === 'kunai' && this.bossTest) continue;
       if (!this.inventory.has(id)) {
         // Eight weapons fill the bar: make room by putting the almond water away.
         if (this.inventory.full && this.inventory.has('almond_water')) this.inventory.take(this.inventory.slots.indexOf('almond_water'));
@@ -917,8 +954,10 @@ export class Game {
   }
 
   private updateLab(dt: number): void {
-    const on = this.started && this.inArena;
-    if (on && !this.paused) this.labEndless(dt);
+    const boss = this.started && this.bossTest;
+    const on = this.started && (this.inArena || boss);
+    if (on && !boss && !this.paused) this.labEndless(dt);
+    this.ents.bosses.only = boss ? this.lab.options.bossMove : null;
     this.ents.aiStopped = on && this.lab.options.aiStopped;
     if (on && this.lab.options.infiniteAmmo) for (const a of ['pistol', 'magnum', 'kunai', 'rocket', 'shotgun'] as const) this.arsenal.reserve[a] = AMMO_MAX[a];
     this.lab.updateInfo(
@@ -926,14 +965,20 @@ export class Game {
         ? this.ents.entities.map((e) => ({
             kind: e.kind,
             name: e.name,
-            mode: e.brain.mode,
+            mode: e.boss ? this.bossDoing(e.boss) : e.brain.mode,
             hp: e.brain.hp,
             maxHp: e.maxHp,
             dist: Math.hypot(e.body.x - this.player.x, e.body.z - this.player.z),
             alpha: e.brain.alpha,
           }))
         : null,
+      boss,
     );
+  }
+
+  /** The boss's phase and technique, for the developer's readout. */
+  private bossDoing(b: Boss): string {
+    return `${b.phase + 1}/3 ` + (b.move === 'roar' ? '咆哮' : (b.def.moves.find((m) => m.id === b.move)?.name ?? t('lab.bossWaiting')));
   }
 
   private showLevelTitle(): void {
@@ -1897,6 +1942,7 @@ export class Game {
   /** Seconds until the boss appears, and until something is laid out again along the edge. */
   private bossT = 0;
   private supplyT = SUPPLY_EVERY;
+  private rematchT = 0;
 
   /** In an arena whose boss still stands (or is about to appear). */
   private get bossAlive(): boolean {
@@ -1904,13 +1950,22 @@ export class Game {
   }
 
   private updateBoss(dt: number): void {
+    // A developer's fight: again, a few seconds after it fell.
+    if (this.bossTest && !this.bossAlive && this.lab.options.bossAgain) {
+      this.rematchT -= dt;
+      if (this.rematchT <= 0) {
+        this.arenaWon = null;
+        this.bossT = 0;
+        this.bossTestReady();
+      }
+    }
     if (!this.bossAlive) return;
     const boss = this.ents.entities.find((e) => e.kind === 'boss');
     if (!boss) {
       this.bossT -= dt;
       if (this.bossT > 0) return;
       this.bossT = 2.5;
-      this.ents.spawnBoss(bossOf(this.level.id), 0, 0);
+      this.ents.spawnBoss(bossOf(this.level.id), 0, 0, this.bossTest ? this.lab.options.bossHealth : 1);
       this.audio.entityVoice('roar', 0, 12);
       return;
     }
@@ -1937,6 +1992,11 @@ export class Game {
   private onBossDown(name: string): void {
     this.arenaWon = this.level.id;
     this.hud.bossBar(null);
+    if (this.bossTest) {
+      this.rematchT = 5;
+      this.hud.showBanner(t('boss.down', { name }), this.lab.options.bossAgain ? t('lab.bossRematch') : '');
+      return;
+    }
     // Not on top of you.
     const p = this.player;
     const d = Math.hypot(p.x, p.z);
@@ -1960,7 +2020,7 @@ export class Game {
       if (!this.ents.trySpawn(ev.kind, () => this.rng.float(), ev.kind === 'chimera' ? this.pickChimera() : undefined)) this.director.retrySoon();
     }
     // Escape mode: once the conditions are met, the Bug keeps turning up (one at a time).
-    if (this.mode === 'escape' && this.escape.stage === 'bug' && !this.transition && !this.inArena && !isBaseLevel(this.level.id) && !this.bossAlive) {
+    if (this.mode === 'escape' && this.escape.stage === 'bug' && !this.transition && !this.inArena && !this.bossTest && !isBaseLevel(this.level.id) && !this.bossAlive) {
       const bug = this.ents.entities.find((e) => e.kind === 'bug' && e.brain.hp > 0);
       if (bug) {
         // Stuck somewhere far off (a wall, another floor): it vanishes and turns up again close by.
@@ -2289,6 +2349,7 @@ export class Game {
       this.hud.bossBar(null);
       this.bossT = 2.5;
       this.restockArena(Infinity, true);
+      if (this.bossTest) this.bossTestReady();
     }
     this.hud.hideDeath();
     // ESC on the death screen released the mouse (and the pause menu was skipped then): show it now.
@@ -2463,7 +2524,7 @@ export class Game {
       this.player.landingSpeed = 0;
     }
 
-    if (this.started && this.inArena && this.lab.options.god) this.stats.health = 100;
+    if (this.started && this.labGod) this.stats.health = 100;
     if (!overlay) this.updateLab(dt);
     if (this.started && !overlay && this.deadTimer <= 0 && !this.transition) this.updateExits(realDt, moving, forward);
     if (this.started && !overlay && !ending && this.deadTimer <= 0 && !this.transition) {

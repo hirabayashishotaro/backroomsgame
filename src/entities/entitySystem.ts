@@ -8,7 +8,7 @@ import { PlayerController, type WorldQuery } from '../player/controller';
 import { groundHeight, rayBox, type WBox } from '../world/collision';
 import { ENTITIES, type EntityKind } from './entityDefs';
 import type { ChimeraGenome, ChimeraSound } from './chimera';
-import { BOSSES, type BossId } from './bossDefs';
+import { BOSSES, phaseOf, type BossId } from './bossDefs';
 import { BossSystem, type Boss } from './bossSystem';
 import { BLAST_KNOCK, BLOATER, BOMBER, BOULDER, FANMAN, GIANT, GUST, NAMAHAGE, NAMAHAGE_DASH, PEEKER, WITCH, inSlash, chimeraReach, hurt, newBrain, think, type BrainState } from './brain';
 import { animateEntity, buildBombMesh, buildBoulderMesh, buildChimeraMesh, buildEntityMesh, buildFxProjectile, buildWindMesh, buildRocketMesh, disposeEntityMesh, setEntityAlpha } from './models';
@@ -425,14 +425,16 @@ export class EntitySystem {
     this.entities.push({ kind, genome, name: genome?.name ?? ENTITIES[kind].name, maxHp: genome?.hp ?? ENTITIES[kind].hp, brain: newBrain(kind, genome), body, mesh, phase: 0, flash: 0, seen: false, voiceT: 2, stuck: 0, detour: 0, detourT: 0, lastStep: 0, tries: 0, freeT: 0, weave: Math.random() * 6.28, weaveF: 1.4 + Math.random() * 0.9 });
   }
 
-  spawnBoss(id: BossId, x: number, z: number): void {
+  /** `health` = share of its health it starts with (its phase follows). */
+  spawnBoss(id: BossId, x: number, z: number, health = 1): void {
     const body = new PlayerController();
     const boss = this.bosses.create(id, x, z);
     body.x = x;
     body.z = z;
     const def = BOSSES[id];
     const brain = newBrain('boss');
-    brain.hp = def.hp;
+    brain.hp = def.hp * health;
+    boss.phase = phaseOf(health);
     this.entities.push({ kind: 'boss', boss, name: def.name, maxHp: def.hp, brain, body, mesh: boss.mesh, phase: 0, flash: 0, seen: false, voiceT: 2, stuck: 0, detour: 0, detourT: 0, lastStep: 0, tries: 0, freeT: 0, weave: 0, weaveF: 1 });
   }
 

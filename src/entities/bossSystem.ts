@@ -204,6 +204,8 @@ export class BossSystem {
   /** Pull toward a point: seconds left, strength (m/s). */
   private pulls: Array<{ boss: Boss | null; x: number; z: number; t: number; v: number }> = [];
   private mercy = 0;
+  /** Developer: use only this technique (null = choose by the situation). */
+  only: string | null = null;
   /** How much faster it acts now (its phase): warnings shorten with the scripts, so they stay together. */
   private haste = 1;
 
@@ -283,7 +285,7 @@ export class BossSystem {
     }
     const p = this.host.player;
     const s: Situation = { dist, hp, edge: this.host.round() - Math.hypot(p.x, p.z), behind: Math.abs(wrap(face - b.yaw)) > 1.9, still: b.still, far: b.far };
-    const m = pickMove(b.def, s, b.recent, Math.random);
+    const m = b.def.moves.find((q) => q.id === this.only) ?? pickMove(b.def, s, b.recent, Math.random);
     b.recent.push(m.id);
     if (b.recent.length > 4) b.recent.shift();
     this.begin(b, m.id, MOVES[b.id][m.id](this, b));

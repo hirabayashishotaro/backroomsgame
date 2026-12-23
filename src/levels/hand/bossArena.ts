@@ -311,6 +311,16 @@ export function arenaGenome(id: string): ArenaGenome {
 }
 
 /** A random arena for a door, from a hash. */
+/** Arenas for the developer's boss fights: numbers no door ever leads to (see randomArenaId). */
+const TEST_FROM = 100000;
+export const isBossTest = (id: string) => isBossLevel(id) && Number(id.split(':')[2]) >= TEST_FROM;
+/** The first such arena from `start` on that satisfies `ok` (e.g. holds a certain boss). */
+export function bossTestArena(theme: ArenaTheme, start: number, ok: (id: string) => boolean): string {
+  let n = TEST_FROM + start;
+  while (!ok(`${BOSS_PREFIX}${theme}:${n}`)) n++;
+  return `${BOSS_PREFIX}${theme}:${n}`;
+}
+
 export function randomArenaId(h: number): string {
   return BOSS_PREFIX + ARENA_THEMES[(h >>> 0) % ARENA_THEMES.length] + ':' + (1 + (hashInts(h, 771) >>> 0) % 99999);
 }

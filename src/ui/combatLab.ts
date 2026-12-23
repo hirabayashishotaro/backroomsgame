@@ -4,6 +4,8 @@
  * every entity's state while in the hall.
  */
 import { ALL_ENTITIES, ENTITIES, type EntityKind } from '../entities/entityDefs';
+import { BOSSES, BOSS_IDS, type BossId } from '../entities/bossDefs';
+import { ARENA_THEMES, type ArenaTheme } from '../levels/hand/bossArena';
 import { t } from './i18n';
 
 export interface LabOptions {
@@ -16,10 +18,21 @@ export interface LabOptions {
   endless: number;
   /** Which kind the endless mode spawns (null = random). */
   endlessKind: EntityKind | null;
+  /** Boss fights: which one, where (null = any), its health at the start (0..1), only one technique (null = all). */
+  boss: BossId;
+  bossTheme: ArenaTheme | null;
+  bossHealth: number;
+  bossMove: string | null;
+  bossGod: boolean;
+  /** It comes back a few seconds after it falls. */
+  bossAgain: boolean;
 }
 
 export interface LabCallbacks {
   inArena: () => boolean;
+  /** In one of the developer's boss fights. */
+  inBossTest: () => boolean;
+  startBoss: () => void;
   enterArena: () => void;
   spawn: (kind: EntityKind) => void;
   clearEntities: () => void;
@@ -32,6 +45,7 @@ export interface LabEntityInfo {
   kind: EntityKind;
   /** A random entity's own name. */
   name?: string;
+  /** What it is doing, when that is not one of the common modes. */
   mode: string;
   hp: number;
   maxHp: number;
@@ -70,7 +84,7 @@ const MODE_LABEL: Record<string, string> = {
 };
 
 export class CombatLab {
-  readonly options: LabOptions = { god: true, infiniteAmmo: true, aiStopped: false, distance: 20, endless: 3, endlessKind: null };
+  readonly options: LabOptions = { god: true, infiniteAmmo: true, aiStopped: false, distance: 20, endless: 3, endlessKind: null, boss: 'saint', bossTheme: null, bossHealth: 1, bossMove: null, bossGod: false, bossAgain: true };
   private root: HTMLDivElement;
   private panel: HTMLDivElement;
   private info: HTMLDivElement;
@@ -137,6 +151,8 @@ export class CombatLab {
         });
       p.appendChild(row);
     }
+
+    this.renderBoss();
 
     this.heading(t('lab.endless'));
     const erow = document.createElement('div');
@@ -213,7 +229,7 @@ export class CombatLab {
     close.className = 'lab-row';
     close.style.marginTop = '18px';
     this.btn(close, t('lab.close'), '', () => this.hide());
-    if (inArena)
+    if (inArena || this.cb.inBossTest())
       this.btn(close, t('lab.resume'), '', () => {
         this.hide();
         this.cb.resume();
@@ -221,9 +237,70 @@ export class CombatLab {
     p.appendChild(close);
   }
 
+  /** Boss fights: pick one and start; the choices below also change a fight under way. */
+  private renderBoss(): void {
+    const o = this.options;
+    const row = (label: string): HTMLDivElement => {
+      const wrap = document.createElement('div');
+      wrap.className = 'lab-row';
+      wrap.style.cssText = 'margin-top:8px;align-items:center';
+      const s = document.createElement('span');
+      s.className = 'lab-note';
+      s.style.minWidth = '92px';
+      s.textContent = label;
+      wrap.appendChild(s);
+      this.panel.appendChild(wrap);
+      return wrap;
+    };
+    const start = () => {
+      this.hide();
+      this.cb.startBoss();
+    };
+    this.heading(t('lab.boss'));
+    const grid = document.createElement('div');
+    grid.className = 'lab-grid';
+    for (const id of BOSS_IDS)
+      this.btn(grid, BOSSES[id].name, t('lab.bossSub', { hp: BOSSES[id].hp }), () => {
+        if (o.boss !== id) o.bossMove = null;
+        o.boss = id;
+        this.changed();
+      }, o.boss === id);
+    this.panel.appendChild(grid);
+
+    const go = document.createElement('div');
+    go.className = 'lab-row';
+    go.style.marginTop = '8px';
+    this.panel.appendChild(go);
+    this.btn(go, t('lab.bossGo', { name: BOSSES[o.boss].name }), t('lab.bossGoSub'), start, true);
+    if (this.cb.inBossTest())
+      this.btn(go, t('lab.resume'), t('lab.bossResumeSub'), () => {
+        this.hide();
+        this.cb.resume();
+      });
+
+    const moves = row(t('lab.bossMove'));
+    const pick = (parent: HTMLElement, label: string, on: boolean, set: () => void) =>
+      this.btn(parent, label, '', () => {
+        set();
+        this.changed();
+      }, on);
+    pick(moves, t('lab.bossAll'), o.bossMove === null, () => (o.bossMove = null));
+    for (const m of BOSSES[o.boss].moves) pick(moves, m.name, o.bossMove === m.id, () => (o.bossMove = m.id));
+    const hp = row(t('lab.bossHealth'));
+    for (const [k, n] of [[1, 1], [0.6, 2], [0.3, 3]]) pick(hp, t('lab.bossPhase', { p: Math.round(k * 100), n }), o.bossHealth === k, () => (o.bossHealth = k));
+    const where = row(t('lab.bossWhere'));
+    pick(where, t('lab.random'), o.bossTheme === null, () => (o.bossTheme = null));
+    for (const th of ARENA_THEMES) pick(where, t('lab.arena.' + th), o.bossTheme === th, () => (o.bossTheme = th));
+    const opt = row(t('lab.bossOpt'));
+    pick(opt, `${t('lab.god')}: ${o.bossGod ? 'ON' : 'OFF'}`, o.bossGod, () => (o.bossGod = !o.bossGod));
+    pick(opt, `${t('lab.bossAgain')}: ${o.bossAgain ? 'ON' : 'OFF'}`, o.bossAgain, () => (o.bossAgain = !o.bossAgain));
+  }
+
   private changed(): void {
     this.cb.optionsChanged(this.options);
+    const y = this.panel.scrollTop;
     this.render();
+    this.panel.scrollTop = y;
   }
 
   show(): void {
@@ -236,21 +313,22 @@ export class CombatLab {
   }
 
   /** Live readout (call every frame; pass null outside the arena). */
-  updateInfo(list: LabEntityInfo[] | null): void {
+  updateInfo(list: LabEntityInfo[] | null, boss = false): void {
     if (!list) {
       if (this.info.style.display !== 'none') this.info.style.display = 'none';
       return;
     }
     this.info.style.display = 'block';
-    const lines = [t('lab.infoHead')];
+    this.info.style.top = boss ? '72px' : '12px'; // below the boss's health bar
+    const lines = [t(boss ? 'lab.bossInfo' : 'lab.infoHead')];
     if (!list.length) lines.push(t('lab.none'));
     for (const e of list) {
       const name = (e.name ?? ENTITIES[e.kind].name).padEnd(9, '　').slice(0, e.name && e.name.length > 9 ? 16 : 9);
       lines.push(`${name} ${(MODE_LABEL[e.mode] ?? e.mode).padEnd(5, '　')} HP ${String(Math.max(0, Math.round(e.hp))).padStart(3)}/${e.maxHp}  ${e.dist.toFixed(1).padStart(5)}m  ${Math.round(e.alpha * 100)}%`);
     }
     const opts = [
-      this.options.endless > 0 ? t('lab.endlessN', { n: this.options.endless }) + '(' + (this.options.endlessKind ? ENTITIES[this.options.endlessKind].name : t('lab.random')) + ')' : '',
-      this.options.god ? t('lab.god') : '', this.options.infiniteAmmo ? t('lab.ammo') : '', this.options.aiStopped ? t('lab.stop') : ''].filter(Boolean);
+      !boss && this.options.endless > 0 ? t('lab.endlessN', { n: this.options.endless }) + '(' + (this.options.endlessKind ? ENTITIES[this.options.endlessKind].name : t('lab.random')) + ')' : '',
+      (boss ? this.options.bossGod : this.options.god) ? t('lab.god') : '', this.options.infiniteAmmo ? t('lab.ammo') : '', this.options.aiStopped ? t('lab.stop') : ''].filter(Boolean);
     if (opts.length) lines.push('[' + opts.join(' / ') + ']');
     const text = lines.join('\n');
     if (this.info.textContent !== text) this.info.textContent = text;

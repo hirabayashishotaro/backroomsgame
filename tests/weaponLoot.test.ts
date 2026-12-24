@@ -28,8 +28,8 @@ describe('weapon loot', () => {
           if (['pistol', 'magnum', 'kunai', 'axe'].includes(it.id)) weapons.add(it.id);
         }
       }
-    expect(corpses / chunks).toBeGreaterThan(0.01);
-    expect(corpses / chunks).toBeLessThan(0.14);
+    expect(corpses / chunks).toBeGreaterThan(0.17);
+    expect(corpses / chunks).toBeLessThan(0.27);
     // Most spots still hold their water.
     expect(kept / spots).toBeGreaterThan(0.8);
     expect(weapons.size).toBeGreaterThanOrEqual(3);

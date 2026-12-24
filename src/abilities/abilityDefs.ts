@@ -20,38 +20,37 @@ export interface AbilityDef {
   desc: string;
   /** Seconds until it can be used again. */
   cd: number;
-  /** One character and a colour: its emblem. */
-  glyph: string;
+  /** Of its emblem (abilityIcons.ts). */
   color: number;
   from: 'entity' | 'scroll' | 'boss';
 }
 
-const e = (name: string, glyph: string, color: number, cd: number, desc: string, from: AbilityDef['from'] = 'entity') => ({ name, glyph, color, cd, desc, from });
+const e = (name: string, color: number, cd: number, desc: string, from: AbilityDef['from'] = 'entity') => ({ name, color, cd, desc, from });
 
 const BASE: Record<BaseAbility, Omit<AbilityDef, 'id'>> = {
-  dashcut: e('風切り', '斬', 0xd8f0f4, 5, '小刀を抜き、向いている方へ風のように斬り抜けて、その先へ風の刃も飛ばす。上にも飛べる。その間は傷つかない。'),
-  bomb: e('爆弾投げ', '爆', 0xff8a4a, 6, '爆弾を放り投げる。当たった所で爆発する(自分は傷つかない)。'),
-  lightning: e('落雷', '雷', 0xa8d8ff, 6, '見ている地面に雷を落とし、1秒しびれさせる。'),
-  quickshot: e('早撃ち', '撃', 0xffd080, 5, '拳銃を抜いて、6発を一気に撃つ。'),
-  snipe: e('狙撃', '狙', 0xff6a6a, 7, '長い銃で、体を貫く重い一発を撃つ。頭なら2倍。'),
-  gale: e('風玉', '風', 0xd8f4ff, 5, '風の玉を飛ばし、敵の群れを遠くへ吹き飛ばす。'),
-  cyclone: e('つむじ風', '旋', 0xb8f0e0, 7, 'まわりの敵をまとめて吹き上げる。'),
-  quake: e('地鳴らし', '震', 0xc8b088, 8, '足を踏み鳴らし、まわりの地面を大きく揺らす。'),
-  boulder: e('大岩投げ', '岩', 0xa89880, 9, '大岩を頭上から投げつける。遅いが、とても重い。'),
-  blast: e('はじけ花', '裂', 0xc8e070, 10, '自分を中心に大きな爆発を起こす(自分は傷つかない)。'),
-  pounce: e('跳びかかり', '跳', 0xd8b070, 5, '前へ大きく跳び、着地した所の敵に噛みつく。'),
-  grin: e('すくみ笑い', '笑', 0xf4f0c0, 9, '目の前の敵を2.5秒すくませる(ボスには傷だけ)。'),
-  veil: e('気配断ち', '隠', 0x9898b8, 16, '5秒間、敵に見つからない。攻撃すると解ける(ボスには効かない)。'),
-  thread: e('糸の跳躍', '糸', 0xe8e8e8, 5, '糸を飛ばし、見ている所まで一気に飛んでいく(25mまで)。'),
-  siphon: e('吸い取り', '吸', 0xc878a8, 9, 'ねらった敵の力を吸い、体力を25回復する。'),
-  blink: e('瞬歩', '瞬', 0xb8a0ff, 5, '見ている方へ8m、一瞬で移動する。壁は抜けられない。', 'scroll'),
-  might: e('剛力', '力', 0xff7050, 20, '8秒間、すべての攻撃の威力が1.6倍になる。', 'scroll'),
-  haste: e('韋駄天', '速', 0x80e8a0, 16, '7秒間、1.5倍の速さで動ける。', 'scroll'),
-  ward: e('光の殻', '守', 0xffe890, 18, '3秒間、エンティティの攻撃をすべて防ぐ。', 'scroll'),
-  mend: e('手当て', '癒', 0x90f0a0, 30, '体力を40回復する。', 'scroll'),
-  stasis: e('淀み', '淀', 0x90c0e8, 18, 'まわり30mの敵の時間を5秒間遅くする。', 'scroll'),
-  skystep: e('天駆け', '翔', 0xa0e0ff, 6, '真上へ5mほど跳び上がる。空中でも使え、落ちても傷つかない。', 'scroll'),
-  starfall: e('星降り', '星', 0xffc8f0, 14, '見ている所のまわりに、七つの光を次々に落とす。', 'scroll'),
+  dashcut: e('風切り', 0xd8f0f4, 5, '小刀を抜き、向いている方へ風のように斬り抜けて、その先へ風の刃も飛ばす。上にも飛べる。その間は傷つかない。'),
+  bomb: e('爆弾投げ', 0xff8a4a, 6, '爆弾を放り投げる。当たった所で爆発する(自分は傷つかない)。'),
+  lightning: e('落雷', 0xa8d8ff, 6, '見ている地面に雷を落とし、1秒しびれさせる。'),
+  quickshot: e('早撃ち', 0xffd080, 5, '拳銃を抜いて、6発を一気に撃つ。'),
+  snipe: e('狙撃', 0xff6a6a, 7, '長い銃で、体を貫く重い一発を撃つ。頭なら2倍。'),
+  gale: e('風玉', 0xd8f4ff, 5, '風の玉を飛ばし、敵の群れを遠くへ吹き飛ばす。'),
+  cyclone: e('つむじ風', 0xb8f0e0, 7, 'まわりの敵をまとめて吹き上げる。'),
+  quake: e('地鳴らし', 0xc8b088, 8, '足を踏み鳴らし、まわりの地面を大きく揺らす。'),
+  boulder: e('大岩投げ', 0xa89880, 9, '大岩を頭上から投げつける。遅いが、とても重い。'),
+  blast: e('はじけ花', 0xc8e070, 10, '自分を中心に大きな爆発を起こす(自分は傷つかない)。'),
+  pounce: e('跳びかかり', 0xd8b070, 5, '前へ大きく跳び、着地した所の敵に噛みつく。'),
+  grin: e('すくみ笑い', 0xf4f0c0, 9, '目の前の敵を2.5秒すくませる(ボスには傷だけ)。'),
+  veil: e('気配断ち', 0x9898b8, 16, '5秒間、敵に見つからない。攻撃すると解ける(ボスには効かない)。'),
+  thread: e('糸の跳躍', 0xe8e8e8, 5, '糸を飛ばし、見ている所まで一気に飛んでいく(25mまで)。'),
+  siphon: e('吸い取り', 0xc878a8, 9, 'ねらった敵の力を吸い、体力を25回復する。'),
+  blink: e('瞬歩', 0xb8a0ff, 5, '見ている方へ8m、一瞬で移動する。壁は抜けられない。', 'scroll'),
+  might: e('剛力', 0xff7050, 20, '8秒間、すべての攻撃の威力が1.6倍になる。', 'scroll'),
+  haste: e('韋駄天', 0x80e8a0, 16, '7秒間、1.5倍の速さで動ける。', 'scroll'),
+  ward: e('光の殻', 0xffe890, 18, '3秒間、エンティティの攻撃をすべて防ぐ。', 'scroll'),
+  mend: e('手当て', 0x90f0a0, 30, '体力を40回復する。', 'scroll'),
+  stasis: e('淀み', 0x90c0e8, 18, 'まわり30mの敵の時間を5秒間遅くする。', 'scroll'),
+  skystep: e('天駆け', 0xa0e0ff, 6, '真上へ5mほど跳び上がる。空中でも使え、落ちても傷つかない。', 'scroll'),
+  starfall: e('星降り', 0xffc8f0, 14, '見ている所のまわりに、七つの光を次々に落とす。', 'scroll'),
 };
 
 export const BASE_ABILITIES = Object.keys(BASE) as BaseAbility[];
@@ -74,9 +73,7 @@ export function abilityOf(id: AbilityId): AbilityDef | null {
   if (!b) return null;
   const def = bossDef(b.boss);
   const name = def.moves.find((m) => m.id === b.move)?.name ?? b.move;
-  // The first character that says something.
-  const glyph = [...name].find((c) => /[\u4e00-\u9fff]/.test(c)) ?? [...name][0];
-  return { id, name, glyph, color: relicInfo(b.relic)!.glow, cd: BOSS_CD, from: 'boss', desc: `${def.name}の幻を呼び、「${name}」をまねさせる。` };
+  return { id, name, color: relicInfo(b.relic)!.glow, cd: BOSS_CD, from: 'boss', desc: `${def.name}の幻を呼び、「${name}」をまねさせる。` };
 }
 
 export const isAbility = (id: unknown): id is AbilityId => typeof id === 'string' && abilityOf(id as AbilityId) !== null;

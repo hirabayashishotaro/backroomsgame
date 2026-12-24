@@ -7,6 +7,7 @@ import { weaponGenome } from '../src/weapons/weaponGenome';
 import type { WeaponId } from '../src/weapons/weaponDefs';
 import { relicMoves } from '../src/weapons/relicDefs';
 import { Stats } from '../src/player/stats';
+import { abilityIcon, iconArt } from '../src/abilities/abilityIcons';
 import { Profile } from '../src/systems/profile';
 import { PlayerController, WALK } from '../src/player/controller';
 
@@ -109,11 +110,28 @@ describe('melee moves', () => {
       expect(a.some((x) => x.k === 'short')).toBe(true);
       expect(starts(a)).toEqual(['']);
     }
-    // Running always leaves enough for one.
+    expect(new Stats().spend(200)).toBe(false);
+  });
+  it('holding forward: you run until the gauge is empty, walk until it is half full, and can insist before that', () => {
     const s = new Stats();
-    for (let t = 0; t < 60; t += 0.1) s.update(0.1, { running: s.canRun, drainMul: 0, difficulty: 'normal' });
-    expect(s.stamina).toBeGreaterThanOrEqual(Math.max(COST.rise, COST.dash));
-    expect(s.spend(200)).toBe(false);
+    const go = () => s.update(0.05, { running: s.canRun, drainMul: 0, difficulty: 'normal' });
+    while (s.canRun) go();
+    expect(s.stamina).toBe(0);
+    s.push(); // nothing to run on
+    expect(s.canRun).toBe(false);
+    while (!s.canRun) {
+      expect(s.stamina).toBeLessThan(50);
+      go();
+    }
+    expect(s.stamina).toBeGreaterThanOrEqual(50);
+    while (s.canRun) go();
+    while (s.stamina < 20) go();
+    expect(s.canRun).toBe(false);
+    s.push();
+    expect(s.canRun).toBe(true);
+    for (let i = 0; i < 10; i++) go();
+    expect(s.canRun).toBe(true);
+    expect(s.stamina).toBeLessThan(20);
   });
   it('attack while guarding lets a blade of light go; bare hands have none', () => {
     const f = new Fighter();
@@ -146,7 +164,7 @@ describe('abilities', () => {
   it('every ability is described, and boss techniques resolve', () => {
     for (const id of BASE_ABILITIES) {
       const a = abilityOf(id)!;
-      expect(a.name && a.desc && [...a.glyph].length === 1 && a.cd > 0, id).toBeTruthy();
+      expect(a.name && a.desc && iconArt(id as never) && a.cd > 0, id).toBeTruthy();
     }
     expect(isAbility('boss:nobody:nothing')).toBe(false);
     expect(isAbility('toString')).toBe(false);
@@ -155,6 +173,14 @@ describe('abilities', () => {
   });
   it('the developer can choose everything, random bosses\' techniques included', () => {
     const all = allAbilities();
+    // Every one has a drawing of its own (random bosses share theirs), without any writing.
+    const art = all.filter((id) => !id.startsWith('boss:rnd')).map((id) => iconArt(id));
+    expect(art.every(Boolean)).toBe(true);
+    expect(new Set(art).size).toBe(art.length);
+    for (const id of all) {
+      expect(iconArt(id), id).toBeTruthy();
+      expect(abilityIcon(id)).not.toMatch(/<text|NaN|undefined|[^\x00-\x7f]/);
+    }
     expect(new Set(all).size).toBe(all.length);
     for (const id of all) expect(isAbility(id), id).toBe(true);
     const kinds = new Set(all.filter((id) => id.startsWith('boss:rnd')).map((id) => id.split(':')[2]));

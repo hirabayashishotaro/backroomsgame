@@ -2462,7 +2462,7 @@ export class Game {
         const a = aid && abilityOf(aid);
         if (!a) return null;
         const on = this.abilities.on;
-        return { glyph: a.glyph, color: hex(a.color), key: this.keyOf(i ? 'ability2' : 'ability1'), left: this.abilities.left(aid), cd: a.cd, lit: aid === 'veil' ? this.ents.hidden > 0 : aid === 'might' || aid === 'haste' || aid === 'ward' ? on[aid] > 0 : false };
+        return { id: a.id, color: hex(a.color), key: this.keyOf(i ? 'ability2' : 'ability1'), left: this.abilities.left(aid), cd: a.cd, lit: aid === 'veil' ? this.ents.hidden > 0 : aid === 'might' || aid === 'haste' || aid === 'ward' ? on[aid] > 0 : false };
       }),
     );
     // The bare fist wears the outfit's hand and sleeve.
@@ -3172,10 +3172,16 @@ export class Game {
       if (s.crouchToggle && this.input.wasPressed('crouch')) this.crouchLatched = !this.crouchLatched;
       // Forward twice, quickly (or the key for it): ready to charge until you let go.
       if (this.input.wasPressed('forward')) {
-        if (this.time - this.tapT < 0.35) this.dashing = true;
+        if (this.time - this.tapT < 0.35) {
+          this.dashing = true;
+          this.stats.push(); // out of breath or not
+        }
         this.tapT = this.time;
       }
-      if (this.input.wasPressed('sprint')) this.dashing = true;
+      if (this.input.wasPressed('sprint')) {
+        this.dashing = true;
+        this.stats.push();
+      }
       if (forward <= 0.05) this.dashing = false;
       const crouch = s.crouchToggle ? this.crouchLatched : this.input.isDown('crouch');
       // You run whenever you go forward and have the breath for it (not crouched, guarding or aiming).

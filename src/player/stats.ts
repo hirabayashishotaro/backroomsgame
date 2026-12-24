@@ -21,12 +21,13 @@ export type DeathCause = 'exhaustion' | 'entity' | 'fall';
 export const BASE_DRAIN = 0.185;
 
 /**
- * You run whenever you go forward (user design), so running eases off at
- * RUN_KEEP (a move's worth stays for the moves) and picks up again at RUN_AGAIN.
+ * You run whenever you go forward (user design), until the gauge is empty; then
+ * you walk until it is back at RUN_AGAIN, or until you insist (push).
  */
 export const RUN_DRAIN = 12;
-export const RUN_KEEP = 30;
-export const RUN_AGAIN = 60;
+export const RUN_AGAIN = 50;
+/** The least there must be to insist. */
+export const RUN_PUSH = 5;
 
 export class Stats {
   health = 100;
@@ -40,6 +41,7 @@ export class Stats {
 
   /** Pay for a move out of the dash gauge. False (and nothing paid) if there is too little. */
   spend(n: number): boolean {
+    if (n <= 0) return true;
     if (this.stamina < n) return false;
     this.stamina -= n;
     this.sinceRun = 0;
@@ -47,8 +49,13 @@ export class Stats {
     return true;
   }
 
+  /** Forward tapped twice: run on, with whatever there is. */
+  push(): void {
+    if (this.stamina >= RUN_PUSH) this.winded = false;
+  }
+
   private breath(): void {
-    if (this.stamina <= RUN_KEEP) this.winded = true;
+    if (this.stamina <= 0) this.winded = true;
     else if (this.stamina >= RUN_AGAIN) this.winded = false;
   }
 

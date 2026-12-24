@@ -1,5 +1,6 @@
 /** Your state and your abilities (from the ESC menu): pick one of the two places, then what goes into it. */
 import { abilityOf, BASE_ABILITIES, type AbilityId } from '../abilities/abilityDefs';
+import { abilityIcon } from '../abilities/abilityIcons';
 import type { Profile } from '../systems/profile';
 import { t } from './i18n';
 
@@ -24,7 +25,7 @@ const CSS = `
 .sx-ab:disabled { opacity: 0.4; cursor: default; }
 .sx-ab b { font-weight: 400; font-size: 14px; }
 .sx-ab small { display: block; font-size: 11px; opacity: 0.65; line-height: 1.5; margin-top: 1px; }
-.sx-em { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 2px solid; display: flex; align-items: center; justify-content: center; font-size: 20px; background: rgba(0,0,0,0.5); }
+.sx-em { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 2px solid; display: flex; align-items: center; justify-content: center; font-size: 20px; background: rgba(0,0,0,0.5); padding: 5px; box-sizing: border-box; }
 .sx-foot { display: flex; gap: 8px; margin-top: 12px; }
 .sx-foot button { padding: 9px 18px; background: #c8b35c; color: #1a1606; border: none; }
 .sx-foot button.quiet { background: #1d1a0c; color: #e9dfae; border: 1px solid #4d4420; }
@@ -85,7 +86,8 @@ export class StatusScreen {
 
   private emblem(id: AbilityId | null): HTMLElement {
     const a = id && abilityOf(id);
-    const e = this.el('div', 'sx-em', a ? a.glyph : id === null ? '' : '？');
+    const e = this.el('div', 'sx-em', a || id === null ? '' : '?');
+    if (a) e.innerHTML = abilityIcon(id!);
     e.style.borderColor = e.style.color = a ? hex(a.color) : '#5a5030';
     return e;
   }

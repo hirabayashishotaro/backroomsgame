@@ -1,4 +1,6 @@
 /** HUD (SPEC §17): health + dash bars, 4-slot item bar, level title card, prompts, fades. */
+import { abilityIcon } from '../abilities/abilityIcons';
+import type { AbilityId } from '../abilities/abilityDefs';
 import { itemOf } from '../items/itemDefs';
 import { SLOTS, type Inventory } from '../player/inventory';
 import type { Stats } from '../player/stats';
@@ -12,6 +14,9 @@ const CSS = `
 .hud-bar-row span { font-size: 12px; letter-spacing: 0.15em; opacity: 0.85; }
 .hud-bar { height: 9px; margin-top: 3px; background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.18); }
 .hud-bar > i { display: block; height: 100%; transition: width 0.15s linear; }
+.hud-bar.tired { position: relative; }
+.hud-bar.tired > i { opacity: 0.45; }
+.hud-bar.tired::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: #fff3b0; }
 .hud-bar.low > i { animation: hudpulse 1s ease-in-out infinite; }
 @keyframes hudpulse { 50% { opacity: 0.4; } }
 .hud-slots { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 6px; }
@@ -34,7 +39,8 @@ const CSS = `
 .hud-ab { position: absolute; right: 22px; bottom: 18px; display: flex; gap: 10px; }
 .hud-ab > div { position: relative; width: 58px; height: 58px; border-radius: 50%; }
 .hud-ab .ring { position: absolute; inset: 0; border-radius: 50%; -webkit-mask: radial-gradient(circle, transparent 25px, #000 26px); mask: radial-gradient(circle, transparent 25px, #000 26px); }
-.hud-ab .g { position: absolute; inset: 5px; border-radius: 50%; background: rgba(10,9,4,0.65); display: flex; align-items: center; justify-content: center; font-size: 23px; }
+.hud-ab .g { position: absolute; inset: 5px; border-radius: 50%; background: rgba(10,9,4,0.65); display: flex; align-items: center; justify-content: center; font-size: 21px; padding: 6px; box-sizing: border-box; }
+.hud-ab .g b { position: absolute; font-weight: 400; color: #fff; text-shadow: 0 0 4px #000; }
 .hud-ab .key { position: absolute; left: 50%; top: -15px; transform: translateX(-50%); font-size: 11px; opacity: 0.75; white-space: nowrap; }
 .hud-boss { position: absolute; left: 50%; top: 26px; transform: translateX(-50%); width: min(620px, 60vw); display: none; text-align: center; }
 .hud-boss span { font-size: 15px; letter-spacing: 0.4em; }
@@ -264,7 +270,7 @@ export class Hud {
 
   private abil: HTMLElement[] = [];
   /** The two abilities: emblem, key, and the ring that fills until each is ready (`lit`: at work now). */
-  setAbilities(list: Array<{ glyph: string; color: string; key: string; left: number; cd: number; lit: boolean } | null>): void {
+  setAbilities(list: Array<{ id: AbilityId; color: string; key: string; left: number; cd: number; lit: boolean } | null>): void {
     if (!this.abil.length) {
       const row = this.div('hud-ab');
       for (let i = 0; i < 2; i++) {
@@ -282,9 +288,16 @@ export class Hud {
       const deg = Math.round((1 - a.left / a.cd) * 360);
       ring.style.background = a.left <= 0 ? a.color : `conic-gradient(${a.color} ${deg}deg, rgba(255,255,255,0.18) ${deg}deg)`;
       this.abil[i].style.filter = a.lit ? `drop-shadow(0 0 9px ${a.color}) brightness(1.4)` : '';
-      const txt = a.left > 0 ? String(Math.ceil(a.left)) : a.glyph;
-      if (g.textContent !== txt) g.textContent = txt;
-      g.style.color = a.left > 0 ? 'rgba(255,255,255,0.65)' : a.color;
+      // The drawing stays, dimmed, under the seconds left.
+      if (g.dataset.id !== a.id) {
+        g.dataset.id = a.id;
+        g.innerHTML = abilityIcon(a.id) + '<b></b>';
+      }
+      const b = g.lastElementChild as HTMLElement;
+      const txt = a.left > 0 ? String(Math.ceil(a.left)) : '';
+      if (b.textContent !== txt) b.textContent = txt;
+      g.style.color = a.color;
+      (g.firstElementChild as HTMLElement).style.opacity = a.left > 0 ? '0.28' : '1';
       if (key.textContent !== a.key) key.textContent = a.key;
     });
   }
@@ -458,6 +471,8 @@ export class Hud {
   update(dt: number, stats: Stats): void {
     (this.healthBar.firstChild as HTMLElement).style.width = stats.health.toFixed(1) + '%';
     (this.dashBar.firstChild as HTMLElement).style.width = stats.stamina.toFixed(1) + '%';
+    // Out of breath: dim, with a mark where running comes back.
+    this.dashBar.classList.toggle('tired', !stats.canRun);
     this.healthBar.classList.toggle('low', stats.health < 25);
 
     const key = this.inv.slots.join(',');

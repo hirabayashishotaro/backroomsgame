@@ -1,5 +1,5 @@
 /**
- * Rare weapon finds (pure, deterministic): now and then a chunk holds the body
+ * Weapon finds (pure, deterministic): now and then a chunk holds the body
  * of a fallen survey-team member with a weapon beside it. Placed on existing item
  * spots, so everything lands on walkable ground in every kind of level.
  */
@@ -16,8 +16,10 @@ export interface Corpse {
   rot: number;
 }
 
-/** Chance per chunk of a corpse with a weapon, and of an item spot that lies empty (loose ammunition used to lie there). */
-export const CORPSE_P = 0.09; // 1.5x, then up again with the random weapons (user requests)
+/** One roll per chunk, and one more for every so many item spots (small levels are a single chunk with many). */
+const CORPSE_EVERY = 4;
+/** Chance per roll of a corpse with a weapon, and of an item spot that lies empty (loose ammunition used to lie there). */
+export const CORPSE_P = 0.22; // raised three times now (user requests)
 export const EMPTY_P = 0.12;
 /** Chance per chunk that a scroll lies in place of a bottle. */
 export const SCROLL_P = 0.03;
@@ -51,11 +53,11 @@ export function augmentLoot(data: ChunkData, levelSeed: number, safeLevel: boole
   const corpses: Corpse[] = [];
   data.items = data.items.filter((it, k) => {
     if (it.id !== 'almond_water') return true;
-    if (k === 0 && hash01(levelSeed, 1301, key) < CORPSE_P) {
+    if (k % CORPSE_EVERY === 0 && hash01(levelSeed, 1301, key, k) < CORPSE_P) {
       // The body lies next to the spot; the weapon lies on it.
-      const rot = hash01(levelSeed, 1302, key) * Math.PI * 2;
+      const rot = hash01(levelSeed, 1302, key, k) * Math.PI * 2;
       corpses.push({ uid: 'corpse', x: it.x, y: it.y, z: it.z, rot });
-      it.id = hash01(levelSeed, 1305, key) < GUN_SHARE ? gunFrom(hashInts(levelSeed, 1306, key)) : pick(hash01(levelSeed, 1303, key));
+      it.id = hash01(levelSeed, 1305, key, k) < GUN_SHARE ? gunFrom(hashInts(levelSeed, 1306, key, k)) : pick(hash01(levelSeed, 1303, key, k));
       return true;
     }
     return hash01(levelSeed, 1304, key, k) >= EMPTY_P;

@@ -4,7 +4,7 @@ import type { Profile } from '../systems/profile';
 import { t } from './i18n';
 
 const CSS = `
-.sx { position: fixed; inset: 0; z-index: 44; display: none; align-items: center; justify-content: center; background: rgba(10,9,4,0.96); color: #e9dfae; }
+.sx { position: fixed; inset: 0; z-index: 46; display: none; align-items: center; justify-content: center; background: rgba(10,9,4,0.96); color: #e9dfae; }
 .sx-panel { width: min(980px, calc(100vw - 24px)); max-height: calc(100vh - 24px); display: flex; flex-direction: column; padding: 20px; box-sizing: border-box; }
 .sx h2 { margin: 0 0 10px; font-weight: 300; letter-spacing: 0.14em; }
 .sx h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 400; opacity: 0.7; letter-spacing: 0.1em; }

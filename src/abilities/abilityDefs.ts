@@ -3,9 +3,9 @@
  * bosses do, or read from scrolls found in the levels. Two can be ready at a
  * time. Pure data; cast.ts carries them out.
  */
-import { bossDef, type BossId } from '../entities/bossDefs';
+import { BOSS_IDS, bossDef, type BossId } from '../entities/bossDefs';
 import type { EntityKind } from '../entities/entityDefs';
-import { relicInfo } from '../weapons/relicDefs';
+import { relicInfo, relicMoves } from '../weapons/relicDefs';
 import { hash01, hashInts } from '../core/rng';
 
 export type BaseAbility =
@@ -80,6 +80,16 @@ export function abilityOf(id: AbilityId): AbilityDef | null {
 }
 
 export const isAbility = (id: unknown): id is AbilityId => typeof id === 'string' && abilityOf(id as AbilityId) !== null;
+
+let every: AbilityId[] | null = null;
+/** Everything there is (for the developer): each boss's techniques, and each a random boss can have, once. */
+export function allAbilities(): AbilityId[] {
+  if (every) return every;
+  const of = (b: BossId) => relicMoves(b).map((m) => ({ id: m.id, ability: `boss:${b}:${m.id}` as AbilityId }));
+  const random = new Map<string, AbilityId>();
+  for (let n = 1; n <= 150; n++) for (const m of of(`rnd${n}`)) if (!random.has(m.id)) random.set(m.id, m.ability);
+  return (every = [...BASE_ABILITIES, ...BOSS_IDS.flatMap((b) => of(b).map((m) => m.ability)), ...random.values()]);
+}
 
 /** What an entity was seen doing. */
 export type Deed = 'dash' | 'slash' | 'toss' | 'cast' | 'fire' | 'snipe' | 'blow' | 'gust' | 'stomp' | 'hurl' | 'explode' | 'hop' | 'chase';

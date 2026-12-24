@@ -44,7 +44,7 @@ import { Arsenal } from './weapons/weaponLogic';
 import { WEAPONS, type RelicId, type WeaponDef, type WeaponId } from './weapons/weaponDefs';
 import { isGun, isRelic, weaponOf } from './weapons/weaponIndex';
 import { gunFrom } from './weapons/weaponGenome';
-import { relicMoves, relicOf } from './weapons/relicDefs';
+import { relicOf } from './weapons/relicDefs';
 import { ViewModel } from './weapons/viewmodel';
 import { EntitySystem } from './entities/entitySystem';
 import { CHIMERA_HAND_WEIGHT, Director, entityTableFor, giantAllowed, isHandTable } from './entities/director';
@@ -52,7 +52,7 @@ import { chimeraGenome, chimeraSpecies, type ChimeraGenome } from './entities/ch
 import { ALL_ENTITIES, ENTITIES, type EntityKind } from './entities/entityDefs';
 import { ARENA_THEMES, arenaSlots, bossTestArena, isBossLevel, isBossTest } from './levels/hand/bossArena';
 import { Abilities } from './abilities/cast';
-import { abilityOf, BASE_ABILITIES, bossPart, isAbility, LEARN_P, scrollAbility, seenAbility, type AbilityId } from './abilities/abilityDefs';
+import { abilityOf, allAbilities, bossPart, isAbility, LEARN_P, scrollAbility, seenAbility, type AbilityId } from './abilities/abilityDefs';
 import { bladeOf, Fighter, GUARD, meleeClass, STYLES, type Act } from './weapons/meleeMoves';
 import { StatusScreen, hex } from './ui/statusScreen';
 import { augmentLoot } from './items/weaponLoot';
@@ -442,6 +442,7 @@ export class Game {
       refillWeapons: () => this.labRefill(),
       randomGuns: () => this.labRandomGuns(),
       give: (id) => this.labGive(id),
+      abilities: () => this.statusScreen.show(() => this.readyAbilities()),
       resume: () => this.start(),
       optionsChanged: (o) => {
         // A new endless setup replaces the current enemies right away.
@@ -1542,8 +1543,8 @@ export class Game {
   /** What may be put at the ready: everything learnt (with the developer passphrase: everything there is). */
   private ownedAbilities(): AbilityId[] {
     const mine = this.profile.data.abilities;
-    if (!isDevUnlocked()) return mine;
-    const all: AbilityId[] = [...BASE_ABILITIES, ...BOSS_IDS.flatMap((b) => relicMoves(b).map((m): AbilityId => `boss:${b}:${m.id}`))];
+    if (!isDevUnlocked() && !this.inArena && !this.bossTest) return mine;
+    const all = allAbilities();
     return [...all, ...mine.filter((id) => !all.includes(id))];
   }
 

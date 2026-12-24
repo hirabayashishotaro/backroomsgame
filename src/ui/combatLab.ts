@@ -41,6 +41,8 @@ export interface LabCallbacks {
   /** Eight new random weapons; one boss's keepsake. */
   randomGuns: () => void;
   give: (id: RelicId) => void;
+  /** Choose the two abilities (every one of them). */
+  abilities: () => void;
   resume: () => void;
   optionsChanged: (o: LabOptions) => void;
 }
@@ -137,6 +139,11 @@ export class CombatLab {
     note.className = 'lab-note';
     note.textContent = t('lab.help');
     p.append(h, note);
+    const ab = document.createElement('div');
+    ab.className = 'lab-row';
+    ab.style.marginTop = '10px';
+    this.btn(ab, t('lab.abilities'), t('lab.abilitiesSub'), () => this.cb.abilities());
+    p.appendChild(ab);
 
     const inArena = this.cb.inArena();
     {

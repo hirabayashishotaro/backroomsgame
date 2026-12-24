@@ -103,6 +103,8 @@
   "lab.tools": "道具・設定",
   "lab.refill": "武器を補充",
   "lab.refillSub": "全部の武器(レーザーガンを含む)を弾倉満タンで",
+  "lab.abilities": "アビリティを選ぶ",
+  "lab.abilitiesSub": "すべてのアビリティとボスの技から、2つを選べます",
   "lab.guns": "ランダム武器を8本持つ",
   "lab.gunsSub": "押すたびに新しい8本。持ち物は入れ替わります",
   "lab.relic": "形見の武器",

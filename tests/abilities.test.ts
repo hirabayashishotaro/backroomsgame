@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { abilityOf, BASE_ABILITIES, bossPart, isAbility, scrollAbility, SCROLL_ABILITIES, seenAbility, type AbilityId } from '../src/abilities/abilityDefs';
+import { abilityOf, allAbilities, BASE_ABILITIES, bossPart, isAbility, scrollAbility, SCROLL_ABILITIES, seenAbility, type AbilityId } from '../src/abilities/abilityDefs';
 import { DEFAULT_SETTINGS, findConflict, sanitizeSettings } from '../src/core/settings';
 import { bladeOf, Fighter, GUARD, meleeClass, STYLES, type Act, type FightInput, type MeleeClass } from '../src/weapons/meleeMoves';
 import { weaponOf } from '../src/weapons/weaponIndex';
 import { weaponGenome } from '../src/weapons/weaponGenome';
 import type { WeaponId } from '../src/weapons/weaponDefs';
+import { relicMoves } from '../src/weapons/relicDefs';
 import { Profile } from '../src/systems/profile';
 import { PlayerController, WALK } from '../src/player/controller';
 
@@ -104,6 +105,13 @@ describe('abilities', () => {
     expect(isAbility('toString')).toBe(false);
     expect(bossPart('dashcut')).toBeNull();
     expect(seenAbility('dash', 'namahage')).toBe('dashcut');
+  });
+  it('the developer can choose everything, random bosses\' techniques included', () => {
+    const all = allAbilities();
+    expect(new Set(all).size).toBe(all.length);
+    for (const id of all) expect(isAbility(id), id).toBe(true);
+    const kinds = new Set(all.filter((id) => id.startsWith('boss:rnd')).map((id) => id.split(':')[2]));
+    for (let n = 5000; n < 5300; n++) for (const m of relicMoves(`rnd${n}`)) expect(kinds.has(m.id), m.id).toBe(true);
   });
   it('a scroll teaches something new, the same for the same scroll, until nothing is left', () => {
     const known: AbilityId[] = [];

@@ -7,12 +7,13 @@
  */
 import { GRAINS, LENGTHS } from './parryGrains';
 
-/** Everything this much higher than measured (user design); the timing stays. */
-export const PARRY_PITCH = 1.2;
-export const PARRY_LEN = 1.1;
+/** Everything this much higher than measured (user design), and this much quicker. */
+export const PARRY_PITCH = 1.4;
+const PACE = 0.8;
+export const PARRY_LEN = 0.85;
 /** The ring takes over between these times (s). */
-const RING_IN = 0.23;
-const RING_FULL = 0.295;
+const RING_IN = 0.23 * PACE;
+const RING_FULL = 0.295 * PACE;
 /** How many partials ring, above which pitch (Hz), how loud. */
 const RING_COUNT = 70;
 const RING_FROM = 900;
@@ -39,13 +40,14 @@ export function parrySamples(rate: number): Float32Array {
   const ring: Array<{ w: number; start: number; phase: number; amp: number }> = [];
   for (let k = 0; k < GRAINS.length; k += 11) {
     const w = 2 * Math.PI * num(k, 3) * PARRY_PITCH;
-    const start = num(k + 3, 3) / 10000;
-    const len = LENGTHS[num(k + 6, 1)];
-    const amp = 10 ** ((num(k + 7, 2) / 1295 - 1) * 3);
+    const start = (num(k + 3, 3) / 10000) * PACE;
+    const len = LENGTHS[num(k + 6, 1)] * PACE;
+    // (The very top is held back: higher, but not shrill.)
+    const amp = 10 ** ((num(k + 7, 2) / 1295 - 1) * 3) / (1 + (w / (2 * Math.PI * 9000)) ** 4);
     const phase = (num(k + 9, 2) / 1295) * 2 * Math.PI;
     if (w > Math.PI * rate * 0.95) continue; // above what this rate can hold
     // Long grains sounding near the end carry the metal's own pitches.
-    if (w > 2 * Math.PI * RING_FROM * PARRY_PITCH && len >= 0.05 && start + len / 2 > 0.15 && start + len / 2 < 0.29) ring.push({ w, start, phase, amp });
+    if (w > 2 * Math.PI * RING_FROM * PARRY_PITCH && len >= 0.05 * PACE && start + len / 2 > 0.15 * PACE && start + len / 2 < 0.29 * PACE) ring.push({ w, start, phase, amp });
     const end = Math.min(n, Math.floor((start + len) * rate));
     const i0 = Math.ceil(start * rate);
     const tone = turning(w / rate, w * (i0 / rate - start) + phase);
@@ -55,7 +57,7 @@ export function parrySamples(rate: number): Float32Array {
   ring.sort((a, b) => b.amp - a.amp);
   for (const { w, start, phase, amp } of ring.slice(0, RING_COUNT)) {
     // The higher, the sooner gone: it ends round, not hissing.
-    const fade = 0.27 / (1 + w / (2 * Math.PI * 5000 * PARRY_PITCH));
+    const fade = 0.2 / (1 + w / (2 * Math.PI * 5000 * PARRY_PITCH));
     const i0 = Math.ceil(RING_IN * rate);
     const tone = turning(w / rate, w * (i0 / rate - start) + phase);
     const less = Math.exp(-1 / rate / fade);

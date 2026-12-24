@@ -209,7 +209,10 @@ export function readLaunchOptions(): LaunchOptions {
 /** Chance that a defeated witch drops its staff. */
 const STAFF_DROP_P = 0.3;
 /** Boss arenas: seconds between things being laid out again along the edge. */
-const SUPPLY_EVERY = 25;
+const SUPPLY_EVERY = 15;
+/** The first one comes sooner; and no more than this many lie waiting. */
+const SUPPLY_FIRST = 8;
+const SUPPLY_MAX = 3;
 const SLOT_ACTIONS: Action[] = ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7', 'slot8'];
 
 export class Game {
@@ -1146,7 +1149,9 @@ export class Game {
     if (isBossLevel(id) && this.arenaWon !== id) delete this.deltas.data[id];
     this.hud.bossBar(null);
     this.bossT = 2.5;
-    this.supplyT = SUPPLY_EVERY;
+    this.supplyT = SUPPLY_FIRST;
+    for (const s of this.springs) disposeObject(s.light);
+    this.springs = [];
     this.ctx = makeGenContext(this.worldSeed, this.level);
     this.crowd?.dispose();
     this.crowd = null;
@@ -2558,7 +2563,7 @@ export class Game {
   private arenaWon: string | null = null;
   /** Seconds until the boss appears, and until something is laid out again along the edge. */
   private bossT = 0;
-  private supplyT = SUPPLY_EVERY;
+  private supplyT = SUPPLY_FIRST;
   private rematchT = 0;
 
   /** In an arena whose boss still stands (or is about to appear). */
@@ -2591,8 +2596,61 @@ export class Game {
     this.supplyT -= dt;
     if (this.supplyT <= 0) {
       this.supplyT = SUPPLY_EVERY;
-      this.restockArena(1, false);
+      this.springWater();
     }
+  }
+
+  /** Bottles that have welled up during a fight, each under a pale shaft of light until it is taken. */
+  private springs: Array<{ uid: string; x: number; y: number; z: number; light: THREE.Mesh; age: number }> = [];
+
+  /** Almond water wells up in the open, a few steps from the player. */
+  private springWater(): void {
+    if (this.springs.length >= SUPPLY_MAX) return;
+    const R = (this.level.arena?.radius ?? 20) - 2.5;
+    const p = this.player;
+    for (let k = 0; k < 60; k++) {
+      const a = this.rng.float() * Math.PI * 2;
+      const d = 5 + this.rng.float() * 7;
+      const x = p.x + Math.cos(a) * d;
+      const z = p.z + Math.sin(a) * d;
+      if (Math.hypot(x, z) > R || this.springs.some((s) => Math.hypot(s.x - x, s.z - z) < 3)) continue;
+      const g = groundHeight(x, z, 0.2, 0.6, this.floorsNear(x, z), this.boxesNear(x, z));
+      if (!(g > -0.5)) continue;
+      let clear = true;
+      for (const b of this.boxesNear(x, z)) if (b.maxY > g + 0.1 && b.minY < g + 2 && x > b.minX - 0.6 && x < b.maxX + 0.6 && z > b.minZ - 0.6 && z < b.maxZ + 0.6) clear = false;
+      if (!clear) continue;
+      const y = g + 0.04;
+      const uid = this.spawnItemAt('almond_water', x, y, z, false);
+      if (!uid) continue;
+      const light = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.3, 2.6, 16, 1, true).translate(0, 1.3, 0),
+        new THREE.MeshBasicMaterial({ color: 0x9fdcff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+      );
+      this.fxRoot.add(light);
+      this.springs.push({ uid, x, y, z, light, age: 0 });
+      this.audio.bossNote('bell', 523, 0.9, 0, 6);
+      this.audio.bossNote('bell', 784, 0.7, 0, 12);
+      return;
+    }
+    this.restockArena(1, false); // nowhere open: along the edge
+  }
+
+  private updateSprings(dt: number): void {
+    if (!this.springs.length) return;
+    const lying = new Set([...this.chunks.chunks.values()].flatMap((c) => [...c.handle.items.keys()]));
+    this.springs = this.springs.filter((s) => {
+      s.age += dt;
+      if (!lying.has(s.uid)) {
+        disposeObject(s.light);
+        return false;
+      }
+      s.light.position.set(this.origin.toRenderX(s.x), s.y, this.origin.toRenderZ(s.z));
+      // A bright rise, then a faint shaft you can find again.
+      const rise = Math.min(1, s.age / 0.5);
+      s.light.scale.set(1, rise, 1);
+      (s.light.material as THREE.MeshBasicMaterial).opacity = rise * (0.12 + 0.2 * Math.exp(-s.age * 1.2) + 0.04 * Math.sin(s.age * 3));
+      return true;
+    });
   }
 
   /** Lay things out again in empty places along the edge (`all`: weapons too). */
@@ -2691,6 +2749,7 @@ export class Game {
       }
     }
     this.updateBoss(dt);
+    this.updateSprings(dt);
     this.ents.update(dt);
   }
 

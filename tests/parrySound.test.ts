@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { PARRY_LEN, parrySamples } from '../src/systems/parrySound';
+import { PARRY_LEN, PARRY_PITCH, parrySamples } from '../src/systems/parrySound';
 
 it('the perfect guard is one clash that rings on and dies away smoothly, without the voice that was over it', () => {
   const rate = 24000;
@@ -20,6 +20,6 @@ it('the perfect guard is one clash that rings on and dies away smoothly, without
   for (let i = 3; i < steps.length; i++) expect(steps[i]).toBeLessThan(steps[i - 1]);
   expect(steps[3]).toBeGreaterThan(0.02);
   expect(steps[7]).toBeLessThan(0.01);
-  expect(level(447, 0.06, 0.12)).toBeLessThan(level(200, 0, 0.06) * 0.35);
+  expect(level(447 * PARRY_PITCH, 0.06, 0.12)).toBeLessThan(level(200 * PARRY_PITCH, 0, 0.06) * 0.35);
   expect(parrySamples(rate)).toEqual(s);
 });

@@ -785,7 +785,7 @@ export class AudioSystem {
     const src = ctx.createBufferSource();
     src.buffer = this.parryBuffer;
     const g = ctx.createGain();
-    g.gain.value = 0.7;
+    g.gain.value = 0.48;
     src.connect(g).connect(this.sfxBus);
     src.start();
   }

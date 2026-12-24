@@ -15,6 +15,7 @@ import { dive } from './bossGunnerMoves';
 import { buildSaucer } from './bossGunner';
 import { enterElder, turnElder } from './bossElderMoves';
 import { formOf, setForm } from './bossElder';
+import { enterEmperor, turnEmperor } from './bossEmperorMoves';
 import { enterGriffin, turnGriffin } from './bossGriffinMoves';
 import { enterShade, shadeAtEase, turnShade } from './bossShadeMoves';
 import { enterSage } from './bossSageMoves';
@@ -105,6 +106,8 @@ export interface Boss {
   hopT: number;
   /** Seconds left of a body of gold: hardly anything hurts it. */
   guard: number;
+  /** How often it has been wounded (for a stance that answers). */
+  struck?: number;
   /** How it moved since the last frame, in its own frame (right, forward; m/s). */
   dir: [number, number];
   ox: number;
@@ -240,6 +243,8 @@ interface Fade {
   z: number;
   t: number;
   life: number;
+  /** Stays whole until so many seconds are left. */
+  last: number;
 }
 
 /** A closing ring of fire: burns whoever stands in the flames (they can be jumped). */
@@ -365,6 +370,9 @@ export class BossSystem {
   /** How much faster it acts now (its phase): warnings shorten with the scripts, so they stay together. */
   protected haste = 1;
 
+  /** The boss itself, not an echo of it in your hand (relicCast.ts). */
+  readonly real: boolean = true;
+
   constructor(readonly host: BossHost) {}
 
   private readonly you: Mark = { x: 0, y: 0, z: 0, r: 0, h: 1.8, grounded: true };
@@ -401,6 +409,7 @@ export class BossSystem {
     } else if (id === 'sage') this.begin(b, 'enter', enterSage(this, b));
     else if (id === 'shade') this.begin(b, 'enter', enterShade(this, b));
     else if (id === 'griffin') this.begin(b, 'enter', enterGriffin(this, b));
+    else if (id === 'emperor') this.begin(b, 'enter', enterEmperor(this, b));
     else if (id === 'elder') {
       setForm(mesh, 0);
       this.begin(b, 'enter', enterElder(this, b));
@@ -485,7 +494,7 @@ export class BossSystem {
     const next = phaseOf(hp, b.def.pace?.at);
     if (next > b.phase) {
       b.phase++;
-      this.begin(b, 'roar', b.saucer ? regroup(this, b) : b.id === 'elder' && !formOf(b.mesh) ? turnElder(this, b) : b.id === 'shade' && next === 1 ? turnShade(this, b) : b.id === 'griffin' ? turnGriffin(this, b) : roar(this, b));
+      this.begin(b, 'roar', b.saucer ? regroup(this, b) : b.id === 'elder' && !formOf(b.mesh) ? turnElder(this, b) : b.id === 'shade' && next === 1 ? turnShade(this, b) : b.id === 'griffin' ? turnGriffin(this, b) : b.id === 'emperor' ? turnEmperor(this, b) : roar(this, b));
       return;
     }
     const p = this.host.player;
@@ -636,7 +645,7 @@ export class BossSystem {
     b.x -= Math.sin(yaw) * v * dt;
     b.z -= Math.cos(yaw) * v * dt;
     b.speed = Math.max(b.speed, v);
-    b.walk += v * dt * (b.id === 'sage' ? 1.05 : b.id === 'griffin' ? 0.9 : b.id === 'elder' ? 0.95 : b.def.agile ? 2.3 : b.id === 'clown' ? 1.5 : 1.15);
+    b.walk += v * dt * (b.id === 'sage' ? 1.05 : b.id === 'griffin' ? 0.9 : b.id === 'emperor' ? 1 : b.id === 'elder' ? 0.95 : b.def.agile ? 2.3 : b.id === 'clown' ? 1.5 : 1.15);
   }
 
   protected turn(b: Boss, to: number, rate: number, dt: number): void {
@@ -824,9 +833,9 @@ export class BossSystem {
     this.fade(g, x, Y - 0.03 + Math.random() * 0.02, z, life);
   }
 
-  fade(mesh: THREE.Object3D, x: number, y: number, z: number, life: number): void {
+  fade(mesh: THREE.Object3D, x: number, y: number, z: number, life: number, last = life): void {
     this.host.fx.add(mesh);
-    this.fades.push({ mesh, x, y, z, t: 0, life });
+    this.fades.push({ mesh, x, y, z, t: 0, life, last });
   }
 
   zone(o: ZoneOpts): void {
@@ -960,9 +969,21 @@ export class BossSystem {
   hit(dmg: number, kx = 0, kz = 0, knock = 0, up = 0): boolean {
     if (this.mercy > 0) return false;
     this.mercy = MERCY;
-    this.host.hurt(Math.min(MAX_HIT, dmg * this.power));
+    // (What is meant to do more than any other hit does just that.)
+    this.host.hurt(dmg > MAX_HIT ? dmg : Math.min(MAX_HIT, dmg * this.power));
     if (knock) this.host.player.knock(kx || 0.01, kz, knock, up);
     return true;
+  }
+
+  /** Strikes you wherever you are, however soon after the last hit: only a guard helps. */
+  smite(dmg: number, kx = 0, kz = 0, knock = 0, up = 0): void {
+    this.mercy = 0;
+    this.hit(dmg, kx, kz, knock, up);
+  }
+
+  /** How much faster than at the start its scripts run now. */
+  pace(b: Boss): number {
+    return hasteOf(b);
   }
 
   // ----------------------------------------------------------- everything --
@@ -997,7 +1018,7 @@ export class BossSystem {
       f.t += dt;
       const [rx, rz] = this.host.toRender(f.x, f.z);
       f.mesh.position.set(rx, f.y, rz);
-      fadeTree(f.mesh, Math.max(0, 1 - f.t / f.life));
+      fadeTree(f.mesh, Math.max(0, Math.min(1, (f.life - f.t) / f.last)));
       if (f.t >= f.life) {
         disposeTree(f.mesh);
         this.fades.splice(i, 1);

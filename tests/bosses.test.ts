@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { BOOST, BOSSES, MAX_HIT, BOSS_IDS, bossDef, bossFromKey, bossKey, inZone, LOW, phaseOf, pickMove, SKY, struckBy, touches, type BossId, type Situation } from '../src/entities/bossDefs';
+import { BOOST, BOSSES, DEADLY, FATAL, MAX_HIT, MIGHTY, BOSS_IDS, bossDef, bossFromKey, bossKey, inZone, LOW, phaseOf, pickMove, SKY, struckBy, touches, type BossId, type Situation } from '../src/entities/bossDefs';
 import { bossGenome, TECHS } from '../src/entities/bossGenome';
 import { MOVES, movesOf } from '../src/entities/bossMoves';
 import { applyPose, buildBossMesh, posesOf } from '../src/entities/bossModels';
@@ -70,9 +70,9 @@ describe('the bosses', () => {
       const near = count({ ...calm, dist: 3 });
       const far = count({ ...calm, dist: 25, far: 8 });
       const low = count({ ...calm, hp: 0.2 });
-      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback', gunner: 'flank', sage: 'chain', elder: 'buck', shade: 'shotgun', griffin: 'talons' }[id];
+      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback', gunner: 'flank', sage: 'chain', elder: 'buck', shade: 'shotgun', griffin: 'talons', emperor: 'palms' }[id];
       expect(near[melee]).toBeGreaterThan((far[melee] ?? 0) + 100);
-      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs', gunner: 'strafe', sage: 'golden', elder: 'thousand', shade: 'onslaught', griffin: 'coronation' }[id];
+      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs', gunner: 'strafe', sage: 'golden', elder: 'thousand', shade: 'onslaught', griffin: 'coronation', emperor: 'mandate' }[id];
       expect(low[late]).toBeGreaterThan(40);
       expect(count(calm)[late] ?? 0).toBe(0);
       expect(new Set([near, far, low].flatMap(Object.keys)).size).toBe(d.moves.length);
@@ -134,7 +134,8 @@ describe('the bosses', () => {
           expect(busy(sys), id + m.id).toBe(0);
           expect(fx.children).toEqual([boss.mesh]);
           if (!hits.length) harmless.push(id + ':' + m.id + ':' + phase);
-          for (const h of hits) expect(h).toBeLessThan(40);
+          // (A fist that takes two turns, and a rare blow that kills, are meant to do more.)
+          for (const h of hits) if (!(id === 'emperor' && (h === DEADLY || (m.id === 'fist' && h === MIGHTY)))) expect(h, id + m.id).toBeLessThan(40);
         }
     expect(harmless).toEqual([]);
   }, 20000);
@@ -246,6 +247,7 @@ describe('the bosses', () => {
       elder: ['skyrun', 'gallop'],
       shade: ['pistol', 'rocket', 'staff', 'dashcut', 'blades', 'skystep'],
       griffin: ['fireball', 'breath', 'feathers', 'skyfire', 'stoop', 'coronation'],
+      emperor: ['counter', 'blackbolt', 'beads', 'fret', 'mandate'],
     };
     for (const [id, moves] of Object.entries(sky)) for (const move of moves ?? []) expect(hang(id as BossId, move, 9), `${id} ${move}`).toBeGreaterThan(0);
   }, 20000);
@@ -513,4 +515,76 @@ describe('the bosses', () => {
       expect(boss.y, move).toBeLessThan(0.01);
     }
   }, 20000);
+
+  it('the emperor: his stance answers a blow, and only a blow, wherever you are', () => {
+    const run = (at: number | null, dist = 28) => {
+      const { sys, boss, hits, player } = setup('emperor', { pz: dist });
+      sys.begin(boss, 'counter', MOVES.emperor.counter(sys, boss));
+      let guarded = 0;
+      let soon = 0;
+      for (let t = 0; t < 14 && boss.move === 'counter'; t += 1 / 30) {
+        if (at !== null && Math.abs(t - at) < 1 / 60) boss.struck = (boss.struck ?? 0) + 1;
+        // (Leaping about does not help.)
+        player.x = Math.sin(t * 5) * 9;
+        player.y = 7;
+        player.grounded = false;
+        step(sys, boss);
+        if (boss.guard > 0) guarded += 1 / 30;
+        if (at !== null && t < at + 2.4) soon = hits.length;
+      }
+      expect(guarded).toBeGreaterThan(1);
+      expect(boss.guard).toBe(0);
+      expect(boss.y).toBeLessThan(0.01);
+      return soon;
+    };
+    expect(run(1.4)).toBeGreaterThanOrEqual(3);
+    expect(run(1.4, 6)).toBeGreaterThanOrEqual(3);
+    // Struck by what was already on its way as he took the stance: no answer.
+    expect(run(0.2)).toBe(0);
+  });
+
+  it('the emperor: the two-turn fist guards first and strikes harder than anything; the killing blow is rare and can be left', () => {
+    const { sys, boss, hits } = setup('emperor', { pz: 7 });
+    sys.begin(boss, 'fist', MOVES.emperor.fist(sys, boss));
+    let first = 0;
+    for (let t = 0; t < 14 && boss.move === 'fist'; t += 1 / 30) {
+      if (!hits.length) expect(boss.guard).toBeGreaterThan(t < 0.05 ? -1 : 0);
+      step(sys, boss);
+      if (hits.length && !first) first = t;
+    }
+    expect(first).toBeGreaterThan(3);
+    expect(hits[0]).toBe(MIGHTY);
+    expect(MIGHTY).toBeGreaterThan(MAX_HIT);
+    expect(boss.guard).toBe(0);
+    // Out of 3 x 160 forms of the open hand about one in eight kills whoever stays.
+    const rnd = Math.random;
+    const g = new Rng(77);
+    Math.random = () => g.float();
+    try {
+      let [deaths, walked] = [0, 0];
+      for (const move of ['palms', 'gates', 'blackbolt']) for (let i = 0; i < 160; i++) for (const walk of i % 4 ? [false] : [false, true]) {
+        const a = setup('emperor', { pz: 6 });
+        a.sys.begin(a.boss, move, MOVES.emperor[move](a.sys, a.boss));
+        for (let t = 0; t < 12 && a.boss.move === move; t += 1 / 20) {
+          step(a.sys, a.boss, 1, 1 / 20);
+          const z = a.sys.zones.find((q) => q.dmg === DEADLY && !q.struck);
+          // Straight out of the mark, at a walk.
+          if (walk && z) {
+            const side = z.shape === 'line' ? [Math.cos(z.yaw), -Math.sin(z.yaw)] : [1, 0];
+            a.player.x += side[0] * 0.24;
+            a.player.z += side[1] * 0.24;
+          }
+          if (!z) a.player.x = 0;
+        }
+        const dead = a.hits.includes(DEADLY);
+        if (walk) walked += dead ? 1 : 0;
+        else deaths += dead ? 1 : 0;
+      }
+      expect(deaths / 480).toBeGreaterThan(FATAL * 0.55);
+      expect(deaths / 480).toBeLessThan(FATAL * 1.45);
+      expect(walked).toBe(0);
+    } finally {
+      Math.random = rnd;
+    }
+  }, 60000);
 });

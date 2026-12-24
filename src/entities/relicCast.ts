@@ -65,6 +65,7 @@ interface Aimed<F> extends Mark {
 
 export class RelicCast<F extends object> extends BossSystem {
   readonly echo: Boss;
+  override readonly real = false;
   /** What it has done in all (tests). */
   dealt = 0;
   private marks = new Map<F, Aimed<F>>();
@@ -183,7 +184,7 @@ export class RelicCast<F extends object> extends BossSystem {
     const m = mark as Aimed<F>;
     if (m.again > 0) return;
     m.again = AGAIN;
-    const d = dmg * RELIC_POWER * this.o.power * Math.max(0.3, Math.pow(TIRE, m.n++));
+    const d = Math.min(dmg, 80) * RELIC_POWER * this.o.power * Math.max(0.3, Math.pow(TIRE, m.n++));
     this.dealt += d;
     const [ox, oy, oz] = this.at;
     this.c.hurt(m.foe, d, [m.x + ox, m.y + oy + Math.min(1.1, m.h * 0.6), m.z + oz], kx, kz, Math.min(12, knock), Math.min(5, up));

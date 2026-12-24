@@ -449,6 +449,22 @@ const EMBLEMS: Record<string, (c: CanvasRenderingContext2D) => void> = {
     for (const [x, y, r] of [[-18, 34, 9], [-4, 30, 12], [12, 32, 10], [24, 36, 7]]) c.moveTo(x + r, y), c.arc(x, y, r, 0, 7);
     c.fill();
   },
+  // A flat crown with strings of beads, and the cloth with its thunder fret.
+  emperor(c) {
+    c.fillRect(-42, -38, 84, 8);
+    c.fillRect(-15, -30, 30, 8);
+    for (const x of [-37, -28, 28, 37]) for (let i = 0; i < 4; i++) {
+      c.beginPath();
+      c.arc(x, -23 + i * 9, 3.2, 0, 7);
+      c.fill();
+    }
+    c.fillRect(-19, -20, 38, 60);
+    c.lineWidth = 4;
+    c.strokeStyle = '#2a0c10';
+    c.beginPath();
+    for (const [x, y] of [[11, 30], [-12, 30], [-12, -10], [12, -10], [12, 20], [-3, 20], [-3, 0], [4, 0], [4, 11]]) c.lineTo(x, y);
+    c.stroke();
+  },
   // An eagle's crowned head between two raised wings, a flame over it.
   griffin(c) {
     for (const s of [-1, 1]) for (let i = 0; i < 5; i++) {

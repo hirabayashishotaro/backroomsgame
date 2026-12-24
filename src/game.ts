@@ -28,7 +28,7 @@ import { ENDING_LEVEL, EscapeProgress, LECTURE_LEVEL, SAFE_LEVEL, isEndingLevel,
 import { LECTURE_T, LectureEnding, type Slide } from './world/lectureEnding';
 import { ModelViewer } from './ui/modelViewer';
 import { shadeLook } from './entities/bossShade';
-import { BOSS_IDS, bossDef, bossKey, bossOf, type BossId } from './entities/bossDefs';
+import { BOSS_IDS, bossDef, DEADLY, bossKey, bossOf, type BossId } from './entities/bossDefs';
 import type { Boss } from './entities/bossSystem';
 import { creatureMesh } from './entities/creature';
 import { disposeEntityMesh } from './entities/models';
@@ -1594,7 +1594,8 @@ export class Game {
     }
     if (dmg > 0) this.run.hurt++;
     const k = this.settings.difficulty === 'easy' ? 0.7 : this.settings.difficulty === 'hard' ? 1.3 : 1;
-    const loss = Math.min(this.stats.health, dmg * k * (held ? GUARD.share : 1));
+    // (A blow that kills leaves whoever guards with half of what they had.)
+    const loss = held && dmg >= DEADLY ? this.stats.health / 2 : Math.min(this.stats.health, dmg * k * (held ? GUARD.share : 1));
     this.stats.damage(loss);
     if (!held) return true;
     this.guardLoss = loss;

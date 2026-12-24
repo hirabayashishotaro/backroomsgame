@@ -9,6 +9,7 @@ import { bossDef, isRandomBoss, type BossId, type NamedBoss } from './bossDefs';
 import { bossGenome } from './bossGenome';
 import { buildGunner, GUNNER_POSES, poseGunner } from './bossGunner';
 import { buildElder, ELDER_POSES, poseElder } from './bossElder';
+import { buildEmperor, EMPEROR_POSES, poseEmperor } from './bossEmperor';
 import { buildGriffin, GRIFFIN_POSES, poseGriffin } from './bossGriffin';
 import { buildShade, poseShade, SHADE_POSES } from './bossShade';
 import { buildSage, poseSage, SAGE_POSES } from './bossSage';
@@ -553,7 +554,7 @@ function surfer(): THREE.Group {
 }
 
 export function buildBossMesh(id: BossId): THREE.Group {
-  const g = isRandomBoss(id) ? buildRandomBoss(bossGenome(id)) : { saint, drifter, clown, piper, surfer, gunner: buildGunner, sage: buildSage, elder: buildElder, shade: buildShade, griffin: buildGriffin }[id]();
+  const g = isRandomBoss(id) ? buildRandomBoss(bossGenome(id)) : { saint, drifter, clown, piper, surfer, gunner: buildGunner, sage: buildSage, elder: buildElder, shade: buildShade, griffin: buildGriffin, emperor: buildEmperor }[id]();
   g.name = 'boss:' + id;
   g.scale.setScalar(bossDef(id).scale);
   const j: Record<string, THREE.Object3D> = {};
@@ -576,6 +577,7 @@ export const POSES: Record<NamedBoss, Record<string, Pose>> = {
   elder: ELDER_POSES,
   shade: SHADE_POSES,
   griffin: GRIFFIN_POSES,
+  emperor: EMPEROR_POSES,
   saint: {
     rest: { 'armR.z': 0.75, 'armR.x': 0.25 },
     raise: { 'armR.z': 2.3, 'armR.x': 0.3, 'head.x': 0.18 },
@@ -649,6 +651,7 @@ export function applyPose(g: THREE.Group, id: BossId, p: Pose, t: number, walk: 
   if (id === 'sage') return poseSage(j, p, t, walk, speed, boosted, dir);
   if (id === 'elder') return poseElder(j, p, t, walk, speed);
   if (id === 'shade') return poseShade(j, p, t, walk, speed, dir);
+  if (id === 'emperor') return poseEmperor(j, p, t, walk, speed, dir, !!g.userData.dark);
   if (id === 'griffin') return poseGriffin(j, p, t, walk, speed, dir, (g.userData.heat as number) ?? 0);
   if (isRandomBoss(id)) return poseRandomBoss(j, bossGenome(id), p, t, walk, speed, boosted);
   const v = (n: string) => p[n] ?? 0;

@@ -88,6 +88,8 @@ interface Entity {
   genome?: ChimeraGenome;
   /** The boss's technique you last saw begin. */
   sawMove?: string | null;
+  /** A boss's health a frame ago, to tell when it is struck. */
+  hpWas?: number;
   /** Bosses: their own fight logic (bossSystem.ts). */
   boss?: Boss;
   /** Slowed by a cold weapon: seconds left. */
@@ -532,6 +534,8 @@ export class EntitySystem {
   private updateBossEntity(e: Entity, b: Boss, dt: number): boolean {
     b.flash = Math.max(b.flash, e.flash);
     e.flash = 0;
+    if (e.brain.hp < (e.hpWas ?? e.brain.hp)) b.struck = (b.struck ?? 0) + 1;
+    e.hpWas = e.brain.hp;
     const alive = this.bosses.update(b, Math.max(0, e.brain.hp / e.maxHp), dt, this.aiStopped);
     e.body.x = b.x;
     e.body.y = b.y;
@@ -977,7 +981,10 @@ export class EntitySystem {
     if (f.tick > 0) return;
     // (In steps, so that the brain is not told of a new wound every frame.)
     f.tick = 0.25;
+    const was = e.brain.hp;
     this.wound(e, f.dps * 0.25, true);
+    // (An old fire still smouldering is not a new blow.)
+    if (e.hpWas !== undefined) e.hpWas -= was - e.brain.hp;
     const w = e.boss ? e.boss.def.body : 0.4;
     this.spark(e.body.x + (Math.random() - 0.5) * w * 2, e.body.y + 0.4 + Math.random() * (e.boss ? 3.5 : 1.3), e.body.z + (Math.random() - 0.5) * w * 2, f.color, 3, 0.4);
   }

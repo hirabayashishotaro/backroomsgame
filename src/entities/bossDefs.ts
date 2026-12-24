@@ -7,11 +7,11 @@ import { hashString } from '../core/rng';
 import { bossGenome } from './bossGenome';
 
 /** The bosses made by hand. */
-export type NamedBoss = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer' | 'gunner' | 'sage' | 'elder' | 'shade' | 'griffin';
+export type NamedBoss = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer' | 'gunner' | 'sage' | 'elder' | 'shade' | 'griffin' | 'emperor';
 /** ... and the ones put together from a number (bossGenome.ts). */
 export type RandomBoss = `rnd${number}`;
 export type BossId = NamedBoss | RandomBoss;
-export const BOSS_IDS: NamedBoss[] = ['saint', 'drifter', 'clown', 'piper', 'surfer', 'gunner', 'sage', 'elder', 'shade', 'griffin'];
+export const BOSS_IDS: NamedBoss[] = ['saint', 'drifter', 'clown', 'piper', 'surfer', 'gunner', 'sage', 'elder', 'shade', 'griffin', 'emperor'];
 export const isRandomBoss = (id: string): id is RandomBoss => /^rnd\d+$/.test(id);
 
 /** What the boss can tell about the fight right now. */
@@ -87,6 +87,12 @@ export const HASTE = [1, 1.12, 1.25];
 export const BOOST = { power: 1.4, haste: 1.15, time: 14 };
 /** No single hit does more than this. */
 export const MAX_HIT = 48;
+/** ... but for the few that are written as more than that; and a blow of this strength kills whoever does not guard. */
+export const DEADLY = 999;
+/** The emperor: how often a form of the open hand ends in the blow that kills. */
+export const FATAL = 1 / 8;
+/** His fist that takes two turns: more than any other hit. */
+export const MIGHTY = 76;
 
 /** 1 inside [a, b], falling to 0 over `soft` metres outside. */
 export const band = (v: number, a: number, b: number, soft = 4) => Math.max(0, Math.min(1, 1 - Math.max(a - v, v - b, 0) / soft));
@@ -374,6 +380,37 @@ export const BOSSES: Record<NamedBoss, BossDef> = {
       { id: 'stoop', name: '急降下', fit: (s) => 1.0 + (s.far > 4 ? 1.0 : 0) },
       { id: 'flyby', name: '火の翼', fit: (s) => (s.hp <= PHASES[0] ? 1.4 : 0) },
       { id: 'coronation', name: '焔の戴冠', fit: (s) => (s.hp <= PHASES[1] ? 1.9 : 0) },
+    ],
+  },
+  // An emperor behind a cloth (bossEmperor.ts): fists, thunder, and a stance that answers whoever strikes it.
+  emperor: {
+    id: 'emperor',
+    name: '面帛の雷帝',
+    hint: '長い布で顔を隠した皇帝。その素顔を見た者はいない。両手を組んで雷をまとったら、決して攻撃しないこと。触れた者には、どこにいても雷が返ってくる。手に光か闇をためて歩いてきたら、逃げる支度を。拳法の途中で顔の布がめくれたら、その一打は命を奪う。',
+    hp: 11600,
+    scale: 2.42,
+    walk: 4.8,
+    keep: 8,
+    margin: 2,
+    body: 1.5,
+    agile: true,
+    dodges: 1,
+    pace: { at: [0.65, 0.33], haste: [1.05, 1.18, 1.32], rest: [1.4, 1.0, 0.65], keep: [9, 8, 7] },
+    hitboxes: [
+      { f: 0, y0: 0, y1: 1.55, r: 0.36, d: 0.3, head: false },
+      { f: 0, y0: 1.55, y1: 2.0, r: 0.18, d: 0.2, head: true },
+    ],
+    moves: [
+      { id: 'spear', name: '槍脚', fit: (s) => 1.4 * band(s.dist, 6, 40) + (s.far > 4 ? 0.8 : 0) },
+      { id: 'counter', name: '雷の構え', fit: () => 1.1 },
+      { id: 'fist', name: '天地の一拳', fit: (s) => 1.0 + (s.hp <= PHASES[0] ? 0.4 : 0) },
+      { id: 'palms', name: '影打ち掌', fit: (s) => 0.1 + 2.6 * band(s.dist, 0, 8, 3) },
+      { id: 'gates', name: '八方歩', fit: (s) => 1.1 * band(s.dist, 4, 30) },
+      { id: 'blackbolt', name: '黒雷落とし', fit: (s) => 1.1 * band(s.dist, 5, 40) + (s.still > 3 ? 0.6 : 0) },
+      { id: 'sleeves', name: '大袖の舞', fit: (s) => 1.2 * band(s.dist, 0, 12) + (s.behind ? 0.5 : 0) },
+      { id: 'beads', name: '珠すだれ', fit: (s) => 1.0 * band(s.dist, 6, 60) },
+      { id: 'fret', name: '雷文陣', fit: (s) => (s.hp <= PHASES[0] ? 1.4 : 0) + (s.hp <= PHASES[0] && s.still > 3 ? 0.8 : 0) },
+      { id: 'mandate', name: '玉座の裁き', fit: (s) => (s.hp <= PHASES[1] ? 1.9 : 0) },
     ],
   },
 };

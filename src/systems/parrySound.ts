@@ -7,7 +7,7 @@
  */
 import { GRAINS, LENGTHS } from './parryGrains';
 
-export const PARRY_LEN = 1.8;
+export const PARRY_LEN = 1.1;
 /** The ring takes over between these times (s). */
 const RING_IN = 0.23;
 const RING_FULL = 0.295;
@@ -53,7 +53,7 @@ export function parrySamples(rate: number): Float32Array {
   ring.sort((a, b) => b.amp - a.amp);
   for (const { w, start, phase, amp } of ring.slice(0, RING_COUNT)) {
     // The higher, the sooner gone: it ends round, not hissing.
-    const fade = 0.5 / (1 + w / (2 * Math.PI * 5000));
+    const fade = 0.27 / (1 + w / (2 * Math.PI * 5000));
     const i0 = Math.ceil(RING_IN * rate);
     const tone = turning(w / rate, w * (i0 / rate - start) + phase);
     const less = Math.exp(-1 / rate / fade);

@@ -15,10 +15,10 @@ it('the perfect guard is one clash that rings on and dies away smoothly, without
   expect(s.every((v) => Number.isFinite(v) && Math.abs(v) <= 1)).toBe(true);
   expect(rms(0, 0.05)).toBeGreaterThan(0.15);
   // No hole where the ring takes over, then steadily quieter to nothing.
-  const steps = [0.22, 0.27, 0.32, 0.45, 0.65, 0.9, 1.3, 1.7].map((t) => rms(t, t + 0.05));
+  const steps = [0.22, 0.27, 0.32, 0.45, 0.6, 0.75, 0.9, 1.04].map((t) => rms(t, t + 0.05));
   expect(steps[2]).toBeGreaterThan(steps[0] * 0.5);
   for (let i = 3; i < steps.length; i++) expect(steps[i]).toBeLessThan(steps[i - 1]);
-  expect(steps[4]).toBeGreaterThan(0.02);
+  expect(steps[3]).toBeGreaterThan(0.02);
   expect(steps[7]).toBeLessThan(0.01);
   expect(level(447, 0.06, 0.12)).toBeLessThan(level(200, 0, 0.06) * 0.35);
   expect(parrySamples(rate)).toEqual(s);

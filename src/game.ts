@@ -2584,7 +2584,6 @@ export class Game {
       this.bossT -= dt;
       if (this.bossT > 0) return;
       this.bossT = 2.5;
-      if (!this.bossTest) this.profile.challenged(bossOf(this.level.id));
       this.ents.spawnBoss(this.bossTest ? this.testBoss : bossOf(this.level.id), 0, 0, this.bossTest ? this.lab.options.bossHealth : 1);
       this.audio.entityVoice('roar', 0, 12);
       return;
@@ -2707,6 +2706,8 @@ export class Game {
 
   /** Leave through an exit. `back` is where the return anchor in the new level leads. */
   private takeExit(rule: ExitRule, exitKey: string, back: SpawnPoint, color = '#000'): void {
+    // (The same arena can be won again and again from the fountain: a different way on each time.)
+    if (isBossLevel(this.level.id)) exitKey += ':' + this.town.hops;
     let levelId = resolveExitTarget(this.worldSeed, this.level.id, rule, exitKey);
     // Escape mode: after the Bug, every way out leads home; from home, a door leads out.
     const forced = this.mode === 'escape' ? this.escape.overrideTarget(this.level.id, rule.kind) : null;
@@ -2717,13 +2718,6 @@ export class Game {
       // One try: from now on this door leads to its ordinary destination.
       this.usedDoors.add(door);
       levelId = arena;
-    }
-    // A fight begun at the fountain ends there: the way out leads back to the town.
-    const start = isBossLevel(this.level.id) ? this.anchors[this.level.id]?.[0]?.back : undefined;
-    if (!forced && start?.levelId === SAFE_LEVEL) {
-      this.journal.travel(this.level.id, SAFE_LEVEL, 'return', t('journal.returned'));
-      this.startTransition({ levelId: SAFE_LEVEL, at: { ...start }, color: '#000' });
-      return;
     }
     // About the fifth way out of a run leads to the safe town (a boss's door keeps its promise).
     if (!forced && !this.town.seen && this.town.hops >= TOWN_HOP - 1 && !isBossLevel(levelId)) levelId = SAFE_LEVEL;
@@ -2766,6 +2760,8 @@ export class Game {
     this.arrivedStage = this.mode === 'escape' && !tr.quiet ? this.escape.arrive(tr.levelId) : null;
     const at = tr.at ?? next.arrival(ctx, tr.entry ?? 0);
     const left = this.level.id;
+    // Setting foot in there is enough: from now on the boss's door stands at the fountain.
+    if (isBossLevel(tr.levelId)) this.profile.challenged(bossOf(tr.levelId));
     if (!tr.quiet && !tr.woke) this.town.hops++;
     this.enterLevel(tr.levelId, at);
     // An arena is gone once you leave it.
@@ -3005,8 +3001,8 @@ export class Game {
 
   private respawn(): void {
     // Nothing is taken from you but the place (user design): you come round somewhere you have never been.
-    // A boss fight starts over where it is; so does the test hall.
-    if (!this.inArena && !this.bossTest && !isBossLevel(this.level.id)) {
+    // A lost boss fight too. Only the developer's test fights start over where they are.
+    if (!this.inArena && !this.bossTest) {
       const forced = this.mode === 'escape' ? this.escape.overrideTarget(this.level.id, 'other') : null;
       this.stats.respawn(50);
       this.ents.clear();

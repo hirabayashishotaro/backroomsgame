@@ -54,6 +54,18 @@ describe('melee moves', () => {
   it('attacking in a dash is a move of its own for every kind', () => {
     for (const cls of Object.keys(STYLES) as MeleeClass[]) expect(starts(run(new Fighter(), cls, 0.5, { dashing: true }, { press: true }))).toEqual([STYLES[cls].dash.name]);
   });
+  it('a wand taps out its own bolts, and what it gathered flies off when let go', () => {
+    const f = new Fighter();
+    const tap = run(f, 'wand', 0.6, {}, { press: true, held: true });
+    expect(tap.filter((x) => x.k === 'start' && x.move.fire)).toHaveLength(1);
+    expect(tap.some((x) => x.k === 'cut')).toBe(false);
+    run(f, 'wand', 1.2, { held: true }, { press: true });
+    expect(run(f, 'wand', 0.5, {}).filter((x) => x.k === 'cut' && x.cut.shots)).toHaveLength(1);
+    // The witch's staff shoots on its own: a plain press is no move.
+    expect(run(new Fighter(), 'staff', 1.5, { held: true }, { press: true })).toEqual([]);
+    expect(meleeClass('pistol')).toBeNull();
+    expect(meleeClass('staff')).toBe('staff');
+  });
   it('the guard holds one second at most, ends when let go, and takes five to come back', () => {
     const f = new Fighter();
     run(f, 'sword', 0.95, { guardHeld: true }, { guardPress: true });
@@ -82,16 +94,18 @@ describe('melee moves', () => {
     for (let s = 0; s < 1500; s++) {
       const id: WeaponId = `gun:${s}`;
       const def = weaponOf(id);
-      if (def.kind !== 'melee') continue;
       const cls = meleeClass(id);
+      if (def.kind === 'melee') expect(cls).not.toBeNull();
+      if (!cls) continue;
       expect(STYLES[cls], weaponGenome(id).family).toBeTruthy();
       seen.add(cls);
       const b = bladeOf(def, cls)!;
       expect(b.damage).toBeGreaterThan(def.damage);
+      expect(!!b.returns).toBe(cls === 'disc' || cls === 'axe');
       expect(b.kind).toBe('projectile');
       for (const k of ['burn', 'chill', 'chain'] as const) expect(b[k]).toEqual(def[k]);
     }
-    expect([...seen].sort()).toEqual(['hammer', 'scythe', 'spear', 'sword']);
+    expect([...seen].sort()).toEqual(['disc', 'hammer', 'scythe', 'spear', 'sword', 'wand']);
   });
 });
 

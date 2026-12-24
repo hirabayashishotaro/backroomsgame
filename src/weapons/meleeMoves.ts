@@ -1,5 +1,5 @@
 /**
- * Fighting with blades, axes and fists (user design): what each kind of weapon
+ * Fighting with blades, axes, fists, and also wands and returning discs (user design): what each kind of weapon
  * can do, and the little machine that turns buttons into those moves. Pure:
  * it only says what happens and when (`Act`); the game carries it out.
  *
@@ -14,7 +14,7 @@ import type { WeaponDef, WeaponId } from './weaponDefs';
 import { isGun } from './weaponIndex';
 import { weaponGenome } from './weaponGenome';
 
-export type MeleeClass = 'sword' | 'axe' | 'hammer' | 'spear' | 'scythe' | 'fist';
+export type MeleeClass = 'sword' | 'axe' | 'hammer' | 'spear' | 'scythe' | 'fist' | 'wand' | 'disc' | 'staff';
 export type Motion = 'jab' | 'cutL' | 'cutR' | 'chop' | 'thrust' | 'lunge' | 'rise' | 'slam' | 'blade';
 
 export const GUARD = { time: 1, cooldown: 5 };
@@ -39,10 +39,23 @@ export interface Cut {
   quake?: number;
   /** Roll of the arc you see (rad). */
   tilt?: number;
+  /** Magic or discs flying off instead of a cut. */
+  shots?: Volley;
+}
+
+/** Several of the weapon's shots at once, spread over `fan` radians. */
+export interface Volley {
+  n: number;
+  fan: number;
+  scale: number;
+  shape: 'wave' | 'disc' | 'orb' | 'tracer';
+  def: Partial<WeaponDef>;
 }
 
 export interface Move {
   name: string;
+  /** The weapon's ordinary shot. */
+  fire?: boolean;
   motion: Motion;
   dur: number;
   cuts: Cut[];
@@ -56,17 +69,29 @@ export interface Move {
 }
 
 export interface MeleeStyle {
+  /** (None: the weapon has its own way of shooting.) */
   light: Move[];
   charge: { time: number; spin?: { every: number; max: number; cut: Cut }; move?: Move };
   rise: Move;
   dash: Move;
   /** The blade of light: changes to the weapon as it flies. */
-  blade: { name: string; power: number; color: number; scale: number; def: Partial<WeaponDef>; shape: 'wave' | 'disc' | 'orb' | 'tracer' } | null;
+  blade: (Volley & { name: string; power: number; color: number }) | null;
 }
 
 /** Cuts all along a dash. */
 const along = (power: number, time: number, o: Partial<Cut> = {}): Cut[] => Array.from({ length: Math.ceil(time / 0.05) + 1 }, (_, i) => ({ at: 0.04 + i * 0.05, power, arc: 3.4, ...o }));
 const light = (motion: Motion, tilt: number, o: Partial<Move> = {}, cut: Partial<Cut> = {}): Move => ({ name: '', motion, dur: 0.36, cuts: [{ at: 0.13, power: 1, tilt, ...cut }], ...o });
+
+const SHOOT: Move = { name: '', motion: 'jab', dur: 0.05, cuts: [], fire: true };
+/** Magic: a leap away that leaves a rain of light, and a blink through whatever stands in the way. */
+const MAGIC_RISE: Move = {
+  name: '退き星', motion: 'rise', dur: 0.5, jump: 8, dash: { speed: -13, time: 0.3 }, safe: 0.35,
+  cuts: [0.12, 0.24].map((at) => ({ at, power: 1.1, shots: { n: 5, fan: 0.55, scale: 0.5, shape: 'orb', def: { speed: 40, range: 50, size: 0.35, home: 2.5 } } })),
+};
+const MAGIC_DASH: Move = {
+  name: '瞬き抜け', motion: 'lunge', dur: 0.45, once: true, dash: { speed: 75, time: 0.12 }, safe: 0.4,
+  cuts: [...along(2, 0.1, { reach: 1.2 }), { at: 0.2, power: 3, quake: 4.5, push: 11, lift: 5 }],
+};
 
 export const STYLES: Record<MeleeClass, MeleeStyle> = {
   sword: {
@@ -74,35 +99,35 @@ export const STYLES: Record<MeleeClass, MeleeStyle> = {
     charge: { time: 0.75, move: { name: '全身斬り', motion: 'lunge', dur: 0.5, once: true, dash: { speed: 27, time: 0.26 }, safe: 0.35, cuts: along(3, 0.26, { reach: 1.1, tilt: 0.2 }) } },
     rise: { name: '斬り上げ', motion: 'rise', dur: 0.45, once: true, jump: 10.6, cuts: [0.06, 0.16, 0.28].map((at) => ({ at, power: 1.5, arc: 2, reach: 1.25, lift: 8, tilt: 1.4 })) },
     dash: { name: '駆け抜け斬り', motion: 'cutL', dur: 0.4, once: true, dash: { speed: 17, time: 0.2 }, safe: 0.25, cuts: along(1.9, 0.2) },
-    blade: { name: '光の刃', power: 2.4, color: 0xbfe8ff, scale: 1.7, shape: 'wave', def: { speed: 32, range: 45, size: 1.1, pierce: 99 } },
+    blade: { name: '光の刃', n: 1, fan: 0, power: 2.4, color: 0xbfe8ff, scale: 1.7, shape: 'wave', def: { speed: 32, range: 45, size: 1.1, pierce: 99 } },
   },
   axe: {
     light: [light('chop', 1), light('cutL', 0.3), light('cutR', -0.3)],
     charge: { time: 0.5, spin: { every: 0.24, max: 3, cut: { at: 0, power: 0.75, arc: Math.PI * 2, reach: 1.2, tilt: 0 } } },
     rise: { name: '斬り上げ', motion: 'rise', dur: 0.5, cuts: [{ at: 0.1, power: 1.8, arc: 2.1, reach: 1.35, lift: 9.5, tilt: 1.4 }] },
     dash: { name: '全身斬り', motion: 'lunge', dur: 0.65, once: true, dash: { speed: 30, time: 0.36 }, safe: 0.45, cuts: along(2.8, 0.36, { reach: 1.1, push: 9, tilt: 0.25 }) },
-    blade: { name: '戻り刃', power: 1.7, color: 0xffc890, scale: 1.9, shape: 'disc', def: { speed: 24, range: 15, size: 0.8, pierce: 99, returns: true } },
+    blade: { name: '戻り刃', n: 1, fan: 0, power: 1.7, color: 0xffc890, scale: 1.9, shape: 'disc', def: { speed: 24, range: 15, size: 0.8, pierce: 99, returns: true } },
   },
   hammer: {
     light: [light('chop', 1.1, { dur: 0.5 }, { at: 0.18 }), light('cutL', 0.2, { dur: 0.5 }, { at: 0.18 })],
-    charge: { time: 0.95, move: { name: '地砕き', motion: 'slam', dur: 0.7, cuts: [{ at: 0.2, power: 2.8, quake: 5, push: 9, lift: 6 }] } },
+    charge: { time: 0.95, move: { name: '地砕き', motion: 'slam', dur: 0.7, dash: { speed: 24, time: 0.24 }, safe: 0.35, cuts: [{ at: 0.26, power: 2.8, quake: 6.5, push: 9, lift: 6 }] } },
     rise: { name: 'かち上げ', motion: 'rise', dur: 0.55, cuts: [{ at: 0.14, power: 1.6, arc: 2.1, reach: 1.3, lift: 12, tilt: 1.4 }] },
-    dash: { name: '跳び潰し', motion: 'slam', dur: 0.7, dash: { speed: 20, time: 0.26 }, safe: 0.35, cuts: [{ at: 0.28, power: 2.1, quake: 3.6, push: 10, lift: 4 }] },
-    blade: { name: '砕ける光', power: 2, color: 0xffd070, scale: 1.4, shape: 'orb', def: { speed: 24, range: 40, size: 0.5, explosive: { radius: 4.5, knock: 14, selfKnock: 0 } } },
+    dash: { name: '跳び潰し', motion: 'slam', dur: 0.7, once: true, dash: { speed: 20, time: 0.26 }, safe: 0.35, cuts: [...along(1, 0.2), { at: 0.28, power: 2.1, quake: 4.5, push: 10, lift: 4 }] },
+    blade: { name: '砕ける光', n: 1, fan: 0, power: 2, color: 0xffd070, scale: 0.8, shape: 'orb', def: { speed: 24, range: 40, size: 0.5, explosive: { radius: 4.5, knock: 14, selfKnock: 0 } } },
   },
   spear: {
     light: [light('thrust', 0), light('thrust', 0), light('cutL', 0.2, {}, { arc: 2.2, reach: 0.8 })],
     charge: { time: 0.65, move: { name: '一閃突き', motion: 'thrust', dur: 0.5, once: true, dash: { speed: 34, time: 0.26 }, safe: 0.35, cuts: along(2.8, 0.26, { arc: 1.3 }) } },
     rise: { name: '跳び退き突き', motion: 'thrust', dur: 0.45, dash: { speed: -15, time: 0.24 }, safe: 0.25, cuts: [{ at: 0.08, power: 1.6, arc: 1, push: 9 }] },
     dash: { name: '駆け突き', motion: 'thrust', dur: 0.45, once: true, dash: { speed: 22, time: 0.24 }, safe: 0.3, cuts: along(2.1, 0.24, { arc: 1.3 }) },
-    blade: { name: '光の穂先', power: 2.6, color: 0xc8ffd8, scale: 2.6, shape: 'tracer', def: { speed: 85, range: 90, size: 0.4, pierce: 99, headMultiplier: 2 } },
+    blade: { name: '光の穂先', n: 1, fan: 0, power: 2.6, color: 0xc8ffd8, scale: 2.6, shape: 'tracer', def: { speed: 85, range: 90, size: 0.4, pierce: 99, headMultiplier: 2 } },
   },
   scythe: {
     light: [light('cutL', 0.15), light('cutR', -0.15)],
     charge: { time: 0.8, move: { name: '大刈り', motion: 'lunge', dur: 0.6, cuts: [{ at: 0.12, power: 0.6, arc: Math.PI * 2, reach: 1.7, pull: 13, tilt: 0 }, { at: 0.36, power: 2.2, arc: Math.PI * 2, reach: 1.15, tilt: 0 }] } },
     rise: { name: '刈り上げ', motion: 'rise', dur: 0.5, once: true, jump: 7.5, cuts: [0.08, 0.2].map((at) => ({ at, power: 1.5, arc: 2.4, reach: 1.2, lift: 8, tilt: 1.4 })) },
     dash: { name: '駆け刈り', motion: 'cutR', dur: 0.5, once: true, dash: { speed: 20, time: 0.24 }, safe: 0.3, cuts: along(1.9, 0.24, { reach: 1.1 }) },
-    blade: { name: '追う三日月', power: 2, color: 0xd8a8ff, scale: 1.4, shape: 'wave', def: { speed: 22, range: 40, size: 0.8, pierce: 3, home: 3.5, leech: 0.05 } },
+    blade: { name: '追う三日月', n: 1, fan: 0, power: 2, color: 0xd8a8ff, scale: 1.4, shape: 'wave', def: { speed: 22, range: 40, size: 0.8, pierce: 3, home: 3.5, leech: 0.05 } },
   },
   fist: {
     light: [light('jab', 0, { dur: 0.3 }, { at: 0.08 })],
@@ -111,19 +136,42 @@ export const STYLES: Record<MeleeClass, MeleeStyle> = {
     dash: { name: '駆け込み', motion: 'thrust', dur: 0.4, once: true, dash: { speed: 18, time: 0.2 }, safe: 0.25, cuts: along(2.4, 0.2, { arc: 1.3, push: 9 }) },
     blade: null,
   },
+  // A tap is the wand's own bolt; the magic gathers while you hold.
+  wand: {
+    light: [SHOOT],
+    charge: { time: 0.8, move: { name: '大魔弾', motion: 'thrust', dur: 0.4, cuts: [{ at: 0.1, power: 6, shots: { n: 1, fan: 0, scale: 0.7, shape: 'orb', def: { speed: 26, range: 60, size: 0.9, explosive: { radius: 4.5, knock: 13, selfKnock: 0 } } } }] } },
+    rise: MAGIC_RISE,
+    dash: MAGIC_DASH,
+    blade: { name: '星の群れ', power: 1.1, color: 0xc8b8ff, n: 7, fan: 1.3, scale: 0.45, shape: 'orb', def: { speed: 24, range: 45, size: 0.4, home: 6 } },
+  },
+  disc: {
+    light: [SHOOT],
+    charge: { time: 0.7, move: { name: '大円刃', motion: 'cutL', dur: 0.45, cuts: [{ at: 0.12, power: 2.6, shots: { n: 1, fan: 0, scale: 2.6, shape: 'disc', def: { speed: 26, range: 24, size: 1.1, pierce: 99, returns: true } } }] } },
+    rise: { name: '舞い上がり', motion: 'rise', dur: 0.5, jump: 9.5, cuts: [0.06, 0.2, 0.34].map((at) => ({ at, power: 0.9, reach: 1.5, arc: Math.PI * 2, lift: 6, tilt: 0.2 })) },
+    dash: { name: '輪舞', motion: 'cutR', dur: 0.5, once: true, dash: { speed: 22, time: 0.26 }, safe: 0.35, cuts: along(2.4, 0.26, { reach: 1.4, arc: Math.PI * 2 }) },
+    blade: { name: '三つ輪', power: 1.3, color: 0xffe0a0, n: 3, fan: 0.7, scale: 1.5, shape: 'disc', def: { speed: 28, range: 18, size: 0.7, pierce: 99, returns: true } },
+  },
+  // The witch's staff keeps its stream of bolts and its lightning on the right button.
+  staff: { light: [], charge: { time: 1 }, rise: MAGIC_RISE, dash: MAGIC_DASH, blade: null },
 };
 
-export function meleeClass(id: WeaponId): MeleeClass {
-  if (isGun(id)) return weaponGenome(id).family as MeleeClass;
-  return id === 'axe' ? 'axe' : 'fist';
+/** What kind of fighting this weapon is for (null: guns and the like, which only shoot). */
+export function meleeClass(id: WeaponId): MeleeClass | null {
+  const c = isGun(id) ? weaponGenome(id).family : id;
+  return Object.hasOwn(STYLES, c) ? (c as MeleeClass) : null;
+}
+
+/** One of a volley: the weapon's strength and element, flying its own way. */
+export function volleyOf(def: WeaponDef, v: Volley, power: number, color = 0xf4f0e0): WeaponDef {
+  const fx = def.fx;
+  return { ...def, sweep: undefined, slash: undefined, spell: undefined, split: undefined, bounce: undefined, gravity: undefined, returns: undefined, ...v.def, kind: 'projectile', damage: def.damage * (def.pellets ?? 1) * power, pellets: undefined, fx: { color: fx?.color ?? color, second: fx?.second ?? 0xffffff, shape: v.shape } };
 }
 
 /** The weapon as its blade of light: keeps its element (fire, cold, lightning...). */
 export function bladeOf(def: WeaponDef, cls: MeleeClass): WeaponDef | null {
   const b = STYLES[cls].blade;
   if (!b) return null;
-  const color = def.fx?.color ?? b.color;
-  return { ...def, sweep: undefined, slash: undefined, push: (def.push ?? 0) + 4, ...b.def, leech: Math.max(def.leech ?? 0, b.def.leech ?? 0) || undefined, kind: 'projectile', damage: def.damage * b.power, fx: { color, second: def.fx?.second ?? 0xffffff, shape: b.shape } };
+  return { ...volleyOf(def, b, b.power, b.color), push: (def.push ?? 0) + 4, leech: Math.max(def.leech ?? 0, b.def.leech ?? 0) || undefined };
 }
 
 export interface FightInput {
@@ -161,6 +209,11 @@ export class Fighter {
   private risen = false;
   private air = 0;
   private cur: { move: Move; t: number; next: number; scale: number } | null = null;
+
+  /** In the middle of a move. */
+  get busy(): boolean {
+    return !!this.cur;
+  }
 
   get guarding(): boolean {
     return this.guardT > 0;
@@ -243,7 +296,7 @@ export class Fighter {
       } else if (i.dashing) {
         this.start(out, S.dash, Math.max(interval, S.dash.dur) + 0.1);
         this.hold = -1;
-      } else {
+      } else if (S.light.length) {
         if (this.comboT <= 0) this.combo = 0;
         const m = S.light[this.combo++ % S.light.length];
         this.comboT = interval + 0.6;

@@ -1400,13 +1400,16 @@ export class EntitySystem {
   }
 
   /** Something flies from your hands along your aim. */
-  shootFrom(def: WeaponDef, scale = 1, mesh?: THREE.Object3D, up = 0): void {
+  shootFrom(def: WeaponDef, scale = 1, mesh?: THREE.Object3D, up = 0, side = 0): void {
     const p = this.host.player;
+    const yaw = p.yaw + side;
     const cp = Math.cos(p.pitch + up);
-    const d: [number, number, number] = [-Math.sin(p.yaw) * cp, Math.sin(p.pitch + up), -Math.cos(p.yaw) * cp];
+    const d: [number, number, number] = [-Math.sin(yaw) * cp, Math.sin(p.pitch + up), -Math.cos(yaw) * cp];
     const ey = p.y + p.eye;
-    const [rx, rz] = this.host.toRender(p.x + d[0], p.z + d[2]);
-    this.launch(def, [p.x, ey - 0.1, p.z], d, new THREE.Vector3(rx, ey - 0.2 + d[1], rz), mesh);
+    // (A big ball of light is seen a little further off: it would fill the view.)
+    const ahead = def.fx?.shape === 'orb' && !mesh ? 1 + 2.5 * (def.size ?? 0) : 1;
+    const [rx, rz] = this.host.toRender(p.x + d[0] * ahead, p.z + d[2] * ahead);
+    this.launch(def, [p.x, ey - 0.1, p.z], d, new THREE.Vector3(rx, ey - 0.2 + d[1] * ahead, rz), mesh);
     this.projectiles[this.projectiles.length - 1].mesh.scale.multiplyScalar(scale);
   }
 

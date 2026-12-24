@@ -53,7 +53,7 @@ import { ALL_ENTITIES, ENTITIES, type EntityKind } from './entities/entityDefs';
 import { ARENA_THEMES, arenaSlots, bossTestArena, isBossLevel, isBossTest } from './levels/hand/bossArena';
 import { Abilities } from './abilities/cast';
 import { abilityOf, allAbilities, bossPart, isAbility, LEARN_P, scrollAbility, seenAbility, type AbilityId } from './abilities/abilityDefs';
-import { bladeOf, Fighter, GUARD, meleeClass, STYLES, type Act } from './weapons/meleeMoves';
+import { bladeOf, Fighter, GUARD, meleeClass, STYLES, volleyOf, type Act, type Volley } from './weapons/meleeMoves';
 import { StatusScreen, hex } from './ui/statusScreen';
 import { augmentLoot } from './items/weaponLoot';
 import { isWeapon } from './items/itemDefs';
@@ -1907,13 +1907,13 @@ export class Game {
     const f = this.fighter;
     const def = id ? weaponOf(id) : null;
     const v = this.viewmodel;
-    if (!id || def!.kind !== 'melee') {
+    const cls = id && meleeClass(id);
+    if (!id || !cls) {
       if (f.guarding || f.charge > 0 || f.spin >= 0) f.reset();
       f.idle(dt, this.player.grounded);
       v.stance = null;
       return;
     }
-    const cls = meleeClass(id);
     const inp = this.input;
     const acts = f.update(dt, cls, def!.interval, {
       press: active && inp.wasPressed('attack'),
@@ -1930,9 +1930,18 @@ export class Game {
 
   private carryOut(a: Act, id: WeaponId, def: WeaponDef): void {
     const p = this.player;
-    const cls = meleeClass(id);
+    const cls = meleeClass(id)!;
+    const magic = cls === 'wand' || cls === 'staff';
+    const volley = (v: Volley, w: WeaponDef) => {
+      for (let i = 0; i < v.n; i++) this.ents.shootFrom(w, v.scale, undefined, 0, v.n > 1 ? (0.5 - i / (v.n - 1)) * v.fan : 0);
+    };
     if (a.k === 'start') {
       const m = a.move;
+      if (m.fire) {
+        this.arsenal.cooldown = 0; // (the moves keep the time)
+        this.fireWeapon(id);
+        return;
+      }
       this.struck.clear();
       this.viewmodel.play(m.motion, m.dur);
       this.audio.swing();
@@ -1950,6 +1959,12 @@ export class Game {
     } else if (a.k === 'cut') {
       const { cut, move } = a;
       const power = cut.power * a.scale;
+      if (cut.shots) {
+        volley(cut.shots, volleyOf(def, cut.shots, power, 0xb8a0ff));
+        if (magic) this.audio.staffBolt();
+        else this.audio.throwWhoosh();
+        return;
+      }
       if (cut.quake) {
         const w = this.rayWorld(p.x, p.y + 1, p.z, p.dirX, 0, p.dirZ, 2.4) ?? 2.4;
         this.ents.quake(p.x + p.dirX * Math.max(0, w - 0.3), p.y, p.z + p.dirZ * Math.max(0, w - 0.3), cut.quake, def, def.damage * power, cut.push, cut.lift);
@@ -1966,8 +1981,9 @@ export class Game {
     } else if (a.k === 'blade') {
       const w = bladeOf(def, cls)!;
       this.viewmodel.play('blade', 0.45);
-      this.ents.shootFrom(w, STYLES[cls].blade!.scale);
-      this.audio.entityVoice('spaan', 0, 6);
+      volley(STYLES[cls].blade!, w);
+      if (magic) this.audio.staffBolt();
+      else this.audio.entityVoice('spaan', 0, 6);
     } else this.audio.throwWhoosh();
   }
 
@@ -2390,19 +2406,20 @@ export class Game {
     this.spellCd = Math.max(0, this.spellCd - dt);
     const held0 = id ? weaponOf(id) : null;
     const beam = id && held0?.kind === 'beam' ? id : null;
+    const cls = id && meleeClass(id);
     this.updateLaserFuel(dt, active ? beam : null);
     for (const [k, v] of this.relicCd) this.relicCd.set(k, Math.max(0, v - dt));
     const rgb = (c: number) => `${(c >> 16) & 255},${(c >> 8) & 255},${c & 255}`;
     if (id === 'staff') this.hud.setCooldown(1 - this.spellCd / WEAPONS.staff.spell!.cooldown);
     else if (beam) this.hud.setCooldown(this.tank(beam).fuel, held0!.fx ? rgb(held0!.fx.color) : '110,235,255');
     else if (id && held0?.relic) this.hud.setCooldown(1 - (this.relicCd.get(id) ?? 0) / held0.relic.cooldown, '255,214,120');
-    else if (held0?.kind === 'melee' && STYLES[meleeClass(id!)].blade) {
+    else if (cls && STYLES[cls].blade) {
       // The guard: how long it holds, then until it is ready again; a charge shows in its place.
       const f = this.fighter;
       if (f.guarding) this.hud.setCooldown(f.guardT / GUARD.time, '255,244,190');
       else if (f.charge > 0) this.hud.setCooldown(f.charge, '255,150,70');
       else this.hud.setCooldown(1 - f.guardCd / GUARD.cooldown, '150,210,255');
-    } else this.hud.setCooldown(held0?.kind === 'melee' && this.fighter.charge > 0 ? this.fighter.charge : null, '255,150,70');
+    } else this.hud.setCooldown(cls && this.fighter.charge > 0 ? this.fighter.charge : null, '255,150,70');
     this.unhurtT = Math.max(0, this.unhurtT - dt);
     this.abilities.update(dt);
     this.hud.setAbilities(
@@ -2427,14 +2444,17 @@ export class Game {
     }
     this.arsenal.update(dt);
     // (The staff's right click is its spell, not aiming down sights.)
-    const aiming = active && !!id && this.input.isDown('aim') && !['melee', 'spell', 'relic'].includes(weaponOf(id).kind);
+    const aiming = active && !!id && !cls && this.input.isDown('aim') && !['melee', 'spell', 'relic'].includes(weaponOf(id).kind);
     this.adsT += ((aiming ? 1 : 0) - this.adsT) * Math.min(1, dt * 14);
     if (active) {
       if (id) {
-        if (weaponOf(id).kind === 'melee') {
+        if (cls && cls !== 'staff') {
           /* the moves: updateMelee */
         }
-        else if (weaponOf(id).kind === 'spell') this.updateStaff(weaponOf(id));
+        else if (weaponOf(id).kind === 'spell') {
+          // (Back or in a dash, the press is a move of its own.)
+          if (!this.fighter.busy && !(this.input.wasPressed('attack') && (this.input.isDown('back') || this.dashing || this.runningNow))) this.updateStaff(weaponOf(id));
+        }
         else if (weaponOf(id).kind === 'beam') {
           /* the laser fires in updateLaserFuel */
         }

@@ -92,7 +92,7 @@ export class AudioSystem {
     if (!this.ctx) return;
     this.master.gain.value = s.masterVolume;
     this.ambienceBus.gain.value = s.ambienceVolume;
-    this.musicBus.gain.value = s.musicVolume;
+    this.musicBus.gain.value = s.musicVolume * 0.6; // (kept behind the birds and voices)
     this.sfxBus.gain.value = s.sfxVolume;
     this.entityBus.gain.value = s.entityVolume;
     this.humStrength = s.humStrength;

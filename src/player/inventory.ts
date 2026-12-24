@@ -42,19 +42,6 @@ export class Inventory {
     this.selected = ((i % SLOTS) + SLOTS) % SLOTS;
   }
 
-  /** Death penalty: lose half of the items (rounded down), chosen by `pick(n)`. */
-  loseHalf(pick: (n: number) => number): ItemId[] {
-    const filled = this.slots.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
-    const lose = Math.floor(filled.length / 2);
-    const lost: ItemId[] = [];
-    for (let k = 0; k < lose; k++) {
-      const idx = filled.splice(pick(filled.length), 1)[0];
-      lost.push(this.slots[idx]!);
-      this.slots[idx] = null;
-    }
-    return lost;
-  }
-
   toJSON(): { slots: Array<ItemId | null>; selected: number } {
     return { slots: [...this.slots], selected: this.selected };
   }

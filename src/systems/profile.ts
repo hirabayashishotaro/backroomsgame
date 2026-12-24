@@ -24,7 +24,7 @@ export interface ProfileData {
   equip: [AbilityId | null, AbilityId | null];
 }
 
-export const VAULT_SIZE = 32;
+export const VAULT_SIZE = 48;
 
 const KEY = 'profile';
 

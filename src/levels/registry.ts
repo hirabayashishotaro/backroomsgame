@@ -136,6 +136,14 @@ export function randomLevelId(h: number): string {
   return id in HAND_LEVELS || id in SHAPE_LEVELS ? String(Number(id) + 2000) : id;
 }
 
+/** Where you wake after collapsing: a generated level you have never seen. */
+export function wakeLevel(worldSeed: number, deaths: number, seen: readonly string[]): string {
+  for (let k = 0; ; k++) {
+    const id = randomLevelId(hashInts(worldSeed, 0xdead, deaths, k));
+    if (!seen.includes(id) || k > 200) return id;
+  }
+}
+
 /** Entry hash: arriving via different exits lands in different places. */
 export function entryHash(fromLevel: string, exitKey: string): number {
   return hashInts(hashString(fromLevel), hashString(exitKey));

@@ -89,8 +89,8 @@ export class Stats {
     this.stamina = Math.min(100, Math.max(0, this.stamina));
   }
 
-  respawn(): void {
-    this.health = 70;
+  respawn(health = 70): void {
+    this.health = health;
     this.stamina = 100;
   }
 

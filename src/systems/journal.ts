@@ -14,6 +14,8 @@ export interface JournalLevel {
   pieces: string[];
   /** Exit kinds used to leave this level, with the (self-written) discovery text. */
   exits: Array<{ kind: string; to: string; text: string }>;
+  /** Only ever reached by collapsing somewhere else: not one of the levels you found your way to. */
+  woke?: boolean;
   /** Entities seen (reserved for Phase 7). */
   entities: string[];
 }
@@ -57,15 +59,21 @@ export class Journal {
   }
 
   /** Record arriving in a level. Returns true if it is a new discovery. */
-  visit(info: { id: string; title: string; name: string; threat: number; kind: string }, now = Date.now()): boolean {
+  visit(info: { id: string; title: string; name: string; threat: number; kind: string }, now = Date.now(), woke = false): boolean {
     const l = this.data.levels[info.id];
     if (l) {
       l.visits++;
+      if (!woke) delete l.woke;
       return false;
     }
-    this.data.levels[info.id] = { ...info, firstVisit: now, visits: 1, pieces: [], exits: [], entities: [] };
+    this.data.levels[info.id] = { ...info, firstVisit: now, visits: 1, pieces: [], exits: [], entities: [], ...(woke ? { woke } : {}) };
     this.data.order.push(info.id);
     return true;
+  }
+
+  /** The levels you found your way to yourself (what the escape counts). */
+  get reached(): string[] {
+    return this.data.order.filter((id) => !this.data.levels[id]?.woke);
   }
 
   /** Record a set piece seen in a level. Returns true if new. */

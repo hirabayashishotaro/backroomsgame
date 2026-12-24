@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Profile, grantClearRewards } from '../src/systems/profile';
+import { Profile, grantClearRewards, VAULT_SIZE } from '../src/systems/profile';
 import { COSPLAYS, GOLD, outfitGenome, randomSkinId, SILVER, skinLabel } from '../src/player/skins';
 import { WEAPONS } from '../src/weapons/weaponDefs';
 import { Arsenal } from '../src/weapons/weaponLogic';
@@ -78,5 +78,9 @@ describe('outfits and clear rewards', () => {
     expect(WEAPONS.gold_pistol.damage).toBe(WEAPONS.pistol.damage * 1.5);
     expect(WEAPONS.gold_pistol.headMultiplier).toBe(WEAPONS.pistol.headMultiplier * 2);
     expect(WEAPONS.silver_pistol.damage).toBe(WEAPONS.pistol.damage);
+  });
+
+  it('the vault holds 48 weapons', () => {
+    expect(VAULT_SIZE).toBe(48);
   });
 });

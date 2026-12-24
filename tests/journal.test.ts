@@ -1,3 +1,4 @@
+import { wakeLevel } from '../src/levels/registry';
 import { describe, expect, it } from 'vitest';
 import { Journal, layoutGraph } from '../src/systems/journal';
 
@@ -71,5 +72,26 @@ describe('journal', () => {
     const k = new Journal();
     k.load(old, (kind) => (kind === 'smiler' ? 'スマイラー' : kind));
     expect(k.toJSON().creatures).toEqual([expect.objectContaining({ key: 'smiler', name: 'スマイラー', levels: ['1'] })]);
+  });
+
+  it('waking somewhere after a collapse does not count as reaching a level, until you walk in yourself', () => {
+    const j = new Journal();
+    const info = (id: string) => ({ id, title: id, name: id, threat: 1, kind: '' });
+    j.visit(info('0'));
+    j.visit(info('37'), 1, true);
+    expect(j.data.order).toEqual(['0', '37']);
+    expect(j.reached).toEqual(['0']);
+    j.visit(info('37'));
+    expect(j.reached).toEqual(['0', '37']);
+  });
+
+  it('you wake in a level never seen before, the same one for the same run', () => {
+    const seen: string[] = ['0'];
+    for (let d = 1; d <= 60; d++) {
+      const id = wakeLevel(5, d, seen);
+      expect(seen).not.toContain(id);
+      expect(wakeLevel(5, d, seen)).toBe(id);
+      seen.push(id);
+    }
   });
 });

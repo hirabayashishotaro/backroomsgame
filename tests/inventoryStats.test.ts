@@ -21,12 +21,6 @@ describe('Inventory (8 slots)', () => {
     expect(inv.take(0)).toBe('almond_water');
     expect(inv.count).toBe(0);
   });
-  it('loses half of the items on death', () => {
-    const inv = new Inventory();
-    for (let i = 0; i < 4; i++) inv.add('almond_water');
-    expect(inv.loseHalf(() => 0).length).toBe(2);
-    expect(inv.count).toBe(2);
-  });
   it('wraps hotbar selection', () => {
     const inv = new Inventory();
     inv.select(-1);

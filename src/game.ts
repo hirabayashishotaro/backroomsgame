@@ -4,7 +4,7 @@ import { codeLabel, Input } from './core/input';
 import { legacySkin, loadSettings, saveSettings, type Action, type Settings } from './core/settings';
 import { getNative } from './core/storage';
 import { hash01, hashString, Rng, hashInts } from './core/rng';
-import { arenaBehind, entryHash, makeGenContext, parseWorldSeed, resolveExitTarget, resolveLevel } from './levels/registry';
+import { arenaBehind, entryHash, makeGenContext, parseWorldSeed, resolveExitTarget, resolveLevel, wakeLevel } from './levels/registry';
 import type { ExitRule, GenContext, LevelDefinition, LightSampler, SpawnPoint } from './levels/levelDefinition';
 import { ChunkManager } from './world/chunkManager';
 import { arraysToGroup, buildChunkMesh, disposeChunkMesh, LevelMaterials } from './world/chunkMesher';
@@ -184,6 +184,8 @@ interface Transition {
   quiet?: boolean;
   /** Goes exactly where it says, whatever stage the escape is at. */
   force?: boolean;
+  /** You collapsed, and wake up there. */
+  woke?: boolean;
 }
 
 export interface LaunchOptions {
@@ -398,7 +400,7 @@ export class Game {
             this.spawnDoorAt(at.x, at.y, at.z, Math.atan2(this.player.x - at.x, this.player.z - at.z));
             this.hud.showBanner(t('escape.returnBanner'), t('escape.returnSub'));
             this.updateRealityAudio();
-          } else if (this.escape.check(this.journal.data.order) === 'bug') this.onBugStage();
+          } else if (this.escape.check(this.journal.reached) === 'bug') this.onBugStage();
           this.updateObjective();
         }
         this.director.encounterOver({ rate: DIFFICULTY[this.settings.difficulty].entity, maxActive: 1 });
@@ -795,7 +797,7 @@ export class Game {
       const changed = this.arrivedStage ?? this.escape.arrive(this.level.id);
       this.arrivedStage = null;
       if (changed === 'home') setTimeout(() => this.hud.message(t('escape.home'), 6), 2500);
-      if (this.escape.check(this.journal.data.order) === 'bug') this.onBugStage();
+      if (this.escape.check(this.journal.reached) === 'bug') this.onBugStage();
     }
     this.updateObjective();
     this.updateRealityAudio();
@@ -823,10 +825,10 @@ export class Game {
   }
 
   /** Journal: note arriving in the current level, and celebrate milestones (SPEC §12). */
-  private recordVisit(): void {
+  private recordVisit(woke = false): void {
     const L = this.level;
     if (L.id === ARENA_ID || this.bossTest) return;
-    const isNew = this.journal.visit({ id: L.id, title: L.title, name: L.subtitle ?? L.name, threat: L.threatClass, kind: L.kindLabel ?? '' });
+    const isNew = this.journal.visit({ id: L.id, title: L.title, name: L.subtitle ?? L.name, threat: L.threatClass, kind: L.kindLabel ?? '' }, undefined, woke);
     if (!isNew) return;
     const m = this.journal.milestone();
     if (m) setTimeout(() => this.hud.showBanner(t('journal.milestone', { n: m }), t('journal.milestoneSub')), 6500);
@@ -2764,7 +2766,7 @@ export class Game {
     this.arrivedStage = this.mode === 'escape' && !tr.quiet ? this.escape.arrive(tr.levelId) : null;
     const at = tr.at ?? next.arrival(ctx, tr.entry ?? 0);
     const left = this.level.id;
-    if (!tr.quiet) this.town.hops++;
+    if (!tr.quiet && !tr.woke) this.town.hops++;
     this.enterLevel(tr.levelId, at);
     // An arena is gone once you leave it.
     if (isBossLevel(left)) {
@@ -2788,7 +2790,11 @@ export class Game {
       return;
     }
     if (!ending) this.showLevelTitle();
-    this.recordVisit();
+    if (tr.woke) {
+      this.hud.fadeTo(0, 0.35, '#000'); // coming round slowly
+      setTimeout(() => this.hud.message(t('death.woke'), 5), 3500);
+    }
+    this.recordVisit(tr.woke);
     this.onArrive();
     if (tr.back && !ending) setTimeout(() => this.hud.message(t('msg.returnHere'), 4), 4500);
     // Always autosave on level transitions (SPEC §10.5).
@@ -2979,11 +2985,10 @@ export class Game {
   // ---------------------------------------------------------------------------
 
   private die(cause: DeathCause): void {
-    if (this.deadTimer > 0) return;
+    if (this.deadTimer > 0 || this.transition) return;
     this.deadTimer = 3.5;
     this.run.deaths++;
     if (this.thirdPerson) this.setInspect(false);
-    this.inventory.loseHalf((n) => this.rng.int(0, n - 1));
     this.hud.showDeath(t('death.title'), t('death.' + cause));
     this.audio.humDip(3);
   }
@@ -2999,6 +3004,24 @@ export class Game {
   }
 
   private respawn(): void {
+    // Nothing is taken from you but the place (user design): you come round somewhere you have never been.
+    // A boss fight starts over where it is; so does the test hall.
+    if (!this.inArena && !this.bossTest && !isBossLevel(this.level.id)) {
+      const forced = this.mode === 'escape' ? this.escape.overrideTarget(this.level.id, 'other') : null;
+      this.stats.respawn(50);
+      this.ents.clear();
+      this.startTransition({
+        levelId: forced ?? wakeLevel(this.worldSeed, this.run.deaths, this.journal.data.order),
+        entry: entryHash(this.level.id, 'woke:' + this.run.deaths),
+        color: '#000',
+        woke: true,
+      });
+      // Straight to black (it is dark already), so that the pause menu is never under the death text.
+      this.hud.fadeTo(1, 60, '#000');
+      this.hud.hideDeath();
+      this.freeMouse();
+      return;
+    }
     const s = this.entryPoint;
     this.player.x = s.x;
     this.player.y = s.y;
@@ -3018,6 +3041,10 @@ export class Game {
       if (this.bossTest) this.bossTestReady();
     }
     this.hud.hideDeath();
+    this.freeMouse();
+  }
+
+  private freeMouse(): void {
     // ESC on the death screen released the mouse (and the pause menu was skipped then): show it now.
     if (document.pointerLockElement !== this.renderer.domElement && !this.input.padConnected && !this.paused) this.pause();
   }

@@ -15,6 +15,7 @@ import { dive } from './bossGunnerMoves';
 import { buildSaucer } from './bossGunner';
 import { enterElder, turnElder } from './bossElderMoves';
 import { formOf, setForm } from './bossElder';
+import { enterGriffin, turnGriffin } from './bossGriffinMoves';
 import { enterShade, shadeAtEase, turnShade } from './bossShadeMoves';
 import { enterSage } from './bossSageMoves';
 import { applyPose, buildBossMesh, posesOf, type Pose } from './bossModels';
@@ -399,6 +400,7 @@ export class BossSystem {
       this.begin(b, 'enter', enter(this, b));
     } else if (id === 'sage') this.begin(b, 'enter', enterSage(this, b));
     else if (id === 'shade') this.begin(b, 'enter', enterShade(this, b));
+    else if (id === 'griffin') this.begin(b, 'enter', enterGriffin(this, b));
     else if (id === 'elder') {
       setForm(mesh, 0);
       this.begin(b, 'enter', enterElder(this, b));
@@ -483,7 +485,7 @@ export class BossSystem {
     const next = phaseOf(hp, b.def.pace?.at);
     if (next > b.phase) {
       b.phase++;
-      this.begin(b, 'roar', b.saucer ? regroup(this, b) : b.id === 'elder' && !formOf(b.mesh) ? turnElder(this, b) : b.id === 'shade' && next === 1 ? turnShade(this, b) : roar(this, b));
+      this.begin(b, 'roar', b.saucer ? regroup(this, b) : b.id === 'elder' && !formOf(b.mesh) ? turnElder(this, b) : b.id === 'shade' && next === 1 ? turnShade(this, b) : b.id === 'griffin' ? turnGriffin(this, b) : roar(this, b));
       return;
     }
     const p = this.host.player;
@@ -634,7 +636,7 @@ export class BossSystem {
     b.x -= Math.sin(yaw) * v * dt;
     b.z -= Math.cos(yaw) * v * dt;
     b.speed = Math.max(b.speed, v);
-    b.walk += v * dt * (b.id === 'sage' ? 1.05 : b.id === 'elder' ? 0.95 : b.def.agile ? 2.3 : b.id === 'clown' ? 1.5 : 1.15);
+    b.walk += v * dt * (b.id === 'sage' ? 1.05 : b.id === 'griffin' ? 0.9 : b.id === 'elder' ? 0.95 : b.def.agile ? 2.3 : b.id === 'clown' ? 1.5 : 1.15);
   }
 
   protected turn(b: Boss, to: number, rate: number, dt: number): void {

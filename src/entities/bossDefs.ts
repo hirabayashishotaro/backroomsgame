@@ -7,11 +7,11 @@ import { hashString } from '../core/rng';
 import { bossGenome } from './bossGenome';
 
 /** The bosses made by hand. */
-export type NamedBoss = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer' | 'gunner' | 'sage' | 'elder' | 'shade';
+export type NamedBoss = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer' | 'gunner' | 'sage' | 'elder' | 'shade' | 'griffin';
 /** ... and the ones put together from a number (bossGenome.ts). */
 export type RandomBoss = `rnd${number}`;
 export type BossId = NamedBoss | RandomBoss;
-export const BOSS_IDS: NamedBoss[] = ['saint', 'drifter', 'clown', 'piper', 'surfer', 'gunner', 'sage', 'elder', 'shade'];
+export const BOSS_IDS: NamedBoss[] = ['saint', 'drifter', 'clown', 'piper', 'surfer', 'gunner', 'sage', 'elder', 'shade', 'griffin'];
 export const isRandomBoss = (id: string): id is RandomBoss => /^rnd\d+$/.test(id);
 
 /** What the boss can tell about the fight right now. */
@@ -342,6 +342,38 @@ export const BOSSES: Record<NamedBoss, BossDef> = {
       { id: 'combo', name: '剣の連ね斬り', fit: (s) => (s.hp <= 0.5 ? 0.3 + 2.4 * band(s.dist, 0, 9, 4) : 0) },
       { id: 'blades', name: '光の刃', fit: (s) => (s.hp <= 0.5 ? 1.2 * band(s.dist, 6, 40) : 0) },
       { id: 'onslaught', name: '闇の乱舞', fit: (s) => (s.hp <= 0.25 ? 1.9 : 0) },
+    ],
+  },
+  // A winged king of fire (bossGriffin.ts): the fastest of the large ones, as often in the air as on the ground.
+  griffin: {
+    id: 'griffin',
+    name: '焔冠の鷲王',
+    hint: '燃える冠をいただく、翼のある鷲の王。手の中に火の玉を育て、大きく振りかぶって投げつける。頭上に白い太陽を掲げたら、印から遠くへ。舞い上がって空から撃ち、急降下し、近づけば鉤爪で引き裂く。追いつめるほど炎は増え、速くなる。',
+    hp: 10400,
+    scale: 2.35,
+    walk: 7.6,
+    keep: 9,
+    margin: 2,
+    body: 1.6,
+    agile: true,
+    dodges: 2,
+    pace: { at: [0.65, 0.33], haste: [1.15, 1.3, 1.45], rest: [1.1, 0.75, 0.45], keep: [10, 8, 7] },
+    hitboxes: [
+      { f: 0, y0: 0, y1: 0.95, r: 0.27, d: 0.24, head: false },
+      { f: 0, y0: 0.95, y1: 1.6, r: 0.4, d: 0.3, head: false },
+      { f: 0.05, y0: 1.6, y1: 2.05, r: 0.17, d: 0.2, head: true },
+    ],
+    moves: [
+      { id: 'fireball', name: '火球投げ', fit: (s) => 1.5 * band(s.dist, 6, 60) },
+      { id: 'sun', name: '白陽', fit: (s) => 0.9 + (s.still > 3 ? 1.2 : 0) + (s.far > 5 ? 0.6 : 0) },
+      { id: 'talons', name: '鉤爪の連撃', fit: (s) => 0.15 + 2.6 * band(s.dist, 0, 8, 3) },
+      { id: 'rake', name: '焔の爪痕', fit: (s) => 1.1 * band(s.dist, 5, 26) },
+      { id: 'breath', name: '炎の息', fit: (s) => 1.2 * band(s.dist, 3, 16) },
+      { id: 'feathers', name: '燃える羽ばたき', fit: (s) => 1.0 * band(s.dist, 5, 30) },
+      { id: 'skyfire', name: '空中砲火', fit: (s) => 1.1 + (s.still > 3 ? 0.5 : 0) },
+      { id: 'stoop', name: '急降下', fit: (s) => 1.0 + (s.far > 4 ? 1.0 : 0) },
+      { id: 'flyby', name: '火の翼', fit: (s) => (s.hp <= PHASES[0] ? 1.4 : 0) },
+      { id: 'coronation', name: '焔の戴冠', fit: (s) => (s.hp <= PHASES[1] ? 1.9 : 0) },
     ],
   },
 };

@@ -70,9 +70,9 @@ describe('the bosses', () => {
       const near = count({ ...calm, dist: 3 });
       const far = count({ ...calm, dist: 25, far: 8 });
       const low = count({ ...calm, hp: 0.2 });
-      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback', gunner: 'flank', sage: 'chain', elder: 'buck', shade: 'shotgun' }[id];
+      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback', gunner: 'flank', sage: 'chain', elder: 'buck', shade: 'shotgun', griffin: 'talons' }[id];
       expect(near[melee]).toBeGreaterThan((far[melee] ?? 0) + 100);
-      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs', gunner: 'strafe', sage: 'golden', elder: 'thousand', shade: 'onslaught' }[id];
+      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs', gunner: 'strafe', sage: 'golden', elder: 'thousand', shade: 'onslaught', griffin: 'coronation' }[id];
       expect(low[late]).toBeGreaterThan(40);
       expect(count(calm)[late] ?? 0).toBe(0);
       expect(new Set([near, far, low].flatMap(Object.keys)).size).toBe(d.moves.length);
@@ -245,6 +245,7 @@ describe('the bosses', () => {
       sage: ['pillar'],
       elder: ['skyrun', 'gallop'],
       shade: ['pistol', 'rocket', 'staff', 'dashcut', 'blades', 'skystep'],
+      griffin: ['fireball', 'breath', 'feathers', 'skyfire', 'stoop', 'coronation'],
     };
     for (const [id, moves] of Object.entries(sky)) for (const move of moves ?? []) expect(hang(id as BossId, move, 9), `${id} ${move}`).toBeGreaterThan(0);
   }, 20000);
@@ -495,4 +496,21 @@ describe('the bosses', () => {
     expect(sys.shots.length).toBeLessThan(n);
     expect(hits).toEqual([]);
   });
+
+  it('the griffin king: fastest of the large ones, fights from the air as well, and always lands again', () => {
+    const large = BOSS_IDS.filter((id) => id !== 'griffin' && !BOSSES[id].cruises && BOSSES[id].scale > 1);
+    for (const id of large) expect(BOSSES.griffin.walk * BOSSES.griffin.pace!.haste[0], id).toBeGreaterThan(BOSSES[id].walk);
+    for (const move of ['skyfire', 'stoop', 'flyby', 'coronation']) {
+      const { sys, boss } = setup('griffin', { pz: 12 });
+      boss.alpha = 1;
+      sys.begin(boss, move, MOVES.griffin[move](sys, boss));
+      let top = 0;
+      for (let t = 0; t < 15 && boss.move === move; t += 1 / 30) {
+        step(sys, boss);
+        top = Math.max(top, boss.y);
+      }
+      expect(top, move).toBeGreaterThan(4);
+      expect(boss.y, move).toBeLessThan(0.01);
+    }
+  }, 20000);
 });

@@ -158,6 +158,17 @@ const MOVES: Record<string, string> = {
   'shade/skystep': at(24, 17, man, 0, 0.9) + s('M15 43V34M24 46V35M33 43V34', 3) + s('M8 20L13 13L18 20M30 20L35 13L40 20', 2.6, 0.7),
   'shade/combo': at(24, 24, sword, 45, 1.1) + s('M6 14Q8 5 18 5M42 34Q40 43 30 43M5 24Q4 40 18 43', 2.8),
   'shade/blades': s('M10 7Q26 24 10 41', 4) + s('M23 10Q37 24 23 38', 3.2, 0.8) + s('M35 14Q46 24 35 34', 2.6, 0.6),
+  // griffin
+  'griffin/fireball': dot(31, 17, 8) + ring(31, 17, 11.5, 2, 0.5) + s('M23 25L8 40M20 15L5 24M33 28L25 43', 3, 0.85),
+  'griffin/sun': dot(24, 15, 8) + polar(10, (d, x, y) => at(x, y - 9, s('M0 -2V2', 2.6), d), 13) + s('M14 44L19 32M34 44L29 32M19 32Q24 28 29 32', 3),
+  'griffin/talons': f('M8 5Q22 18 17 43Q12 24 5 12Z') + f('M21 4Q35 18 29 45Q25 24 17 10Z') + f('M34 5Q47 19 41 42Q38 24 30 11Z'),
+  'griffin/rake': [10, 24, 38].map((x, i) => at(x, 34 - (i % 2) * 4, flame, 0, 0.85)).join('') + s('M6 14L12 4M20 12L26 2M34 14L40 4', 3),
+  'griffin/breath': f('M4 15Q12 8 18 16L15 24Q6 25 4 15Z') + f('M18 18Q32 4 45 8Q38 14 45 20Q37 23 44 31Q36 30 38 40Q24 34 16 23Z', 0.9),
+  'griffin/feathers': [-42, 0, 42].map((d) => at(24, 42, f('M0 -40Q7 -28 3 -14H-3Q-7 -28 0 -40Z') + s('M0 -14V-6', 2.4), d)).join(''),
+  'griffin/skyfire': f('M24 19Q14 4 3 8Q7 20 19 23L24 27L29 23Q41 20 45 8Q34 4 24 19Z') + dot(12, 36, 3.6) + dot(24, 41, 3.6) + dot(36, 36, 3.6),
+  'griffin/stoop': f('M24 34L17 20L8 5Q19 8 24 18Q29 8 40 5L31 20Z') + s('M7 42Q24 32 41 42', 2.8) + s('M15 46L20 40M33 46L28 40', 2.2, 0.7),
+  'griffin/flyby': f('M46 14L29 19Q22 7 9 5Q13 17 22 21L14 25L30 25Z') + [8, 20, 32].map((x) => at(x, 38, flame, 0, 0.62)).join(''),
+  'griffin/coronation': f('M9 40L6 19L16 28L24 14L32 28L42 19L39 40Z') + [[6, 11], [24, 6], [42, 11]].map(([x, y]) => at(x, y, flame, 0, 0.42)).join(''),
   'shade/onslaught': at(24, 24, man, 0, 0.8) + s('M4 10L44 38M4 38L44 10M24 2V9M24 41V46', 2.8) + ring(24, 24, 20, 2, 0.5),
   'sage/chain': at(24, 24, staff, 45, 1) + at(24, 24, staff, -45, 1) + ring(24, 24, 19, 2, 0.6),
   'sage/slam': at(29, 20, staff, 40, 0.95) + s('M8 26Q6 8 22 6', 2.6, 0.7) + at(16, 38, boom, 0, 0.45) + s('M27 42H43', 2.6),
@@ -205,7 +216,7 @@ const MOVES: Record<string, string> = {
   star: polar(8, (d) => `<g transform="rotate(${d} 24 24)">${f(d % 90 ? 'M22.6 20L24 9L25.4 20Z' : 'M21.4 20L24 2L26.6 20Z')}</g>`) + dot(24, 24, 5),
   storm: at(24, 14, cloud, 0, 1.15) + at(24, 33, bolt, 0, 0.75) + s('M12 26L9 34M15 34L12 42M38 26L35 34M37 37L35 43', 2.6),
 };
-const PLAIN = 'saint drifter clown piper surfer gunner sage elder shade'.split(' ');
+const PLAIN = 'saint drifter clown piper surfer gunner sage elder shade griffin'.split(' ');
 
 /** The drawing's inside, or null if there is none for it. */
 export function iconArt(id: AbilityId): string | null {

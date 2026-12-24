@@ -449,6 +449,41 @@ const EMBLEMS: Record<string, (c: CanvasRenderingContext2D) => void> = {
     for (const [x, y, r] of [[-18, 34, 9], [-4, 30, 12], [12, 32, 10], [24, 36, 7]]) c.moveTo(x + r, y), c.arc(x, y, r, 0, 7);
     c.fill();
   },
+  // An eagle's crowned head between two raised wings, a flame over it.
+  griffin(c) {
+    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) {
+      c.save();
+      c.translate(s * 13, 22);
+      c.rotate(s * (0.32 + i * 0.3));
+      c.beginPath();
+      c.ellipse(0, -28 + i * 3, 5, 25 - i * 3, 0, 0, 7);
+      c.fill();
+      c.restore();
+    }
+    c.fillStyle = '#2a0c10';
+    c.beginPath();
+    c.ellipse(0, 8, 21, 31, 0, 0, 7);
+    c.fill();
+    c.fillStyle = '#ffd060';
+    // (In profile, looking left.)
+    c.beginPath();
+    c.moveTo(-9, -8);
+    c.quadraticCurveTo(-27, -7, -26, 12);
+    c.quadraticCurveTo(-18, 5, -9, 9);
+    c.quadraticCurveTo(-6, 22, -17, 38);
+    c.lineTo(19, 38);
+    c.quadraticCurveTo(21, 6, 11, -8);
+    c.closePath();
+    c.fill();
+    c.beginPath();
+    for (const [x, y] of [[-11, -11], [-14, -28], [-6, -20], [1, -34], [7, -20], [15, -28], [13, -11]]) c.lineTo(x, y);
+    c.closePath();
+    c.fill();
+    c.fillStyle = '#2a0c10';
+    c.beginPath();
+    c.ellipse(-4, 1, 4.5, 3, 0.4, 0, 7);
+    c.fill();
+  },
   // One and the same person, half in light and half dark, over crossed blades.
   shade(c) {
     for (const s of [-1, 1]) {

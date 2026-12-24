@@ -1,5 +1,6 @@
 /** The techniques of 橙の遊撃兵: gunfire on the run, bombs that follow, big bubbles, dives from the sky, her saucer. */
 import * as THREE from 'three';
+import { SKY } from './bossDefs';
 import { arc, board, LOB_R, unboard, type Boss, type BossSystem, type Script } from './bossSystem';
 import type { MoveFn } from './bossMoves';
 
@@ -96,7 +97,7 @@ export function* dive(s: S, b: Boss, times: number): Script {
     }
     f.life = 1.12;
     const [x, z] = [mx, mz];
-    s.zone({ shape: 'circle', x, z, yaw: 0, r: 5.6, w: 0, warn: 1.12, dmg: 36, knock: 15, up: 7, color: ORANGE, snd: 'boom', then: () => {
+    s.zone({ shape: 'circle', x, z, yaw: 0, r: 5.6, w: 0, top: SKY, warn: 1.12, dmg: 36, knock: 15, up: 7, color: ORANGE, snd: 'boom', then: () => {
       s.wave(x, z, { speed: 11, max: 17, dmg: 14, color: HOT });
       s.trace(x, z, 5.4, ORANGE, 0.8);
       s.host.spark(x, 1.5, z, HOT, 60, 0.35);
@@ -234,7 +235,7 @@ export const gunner: Record<string, MoveFn> = {
       b.track = false;
       b.yaw = yaw;
       s.pose(b, 'wind', 18);
-      s.zone({ shape: 'fan', x: b.x, z: b.z, yaw, r: 3.8, w: 2.4, warn: 0.5, dmg: 24, knock: 10, up: 4, color: ORANGE, snd: 'spaan' });
+      s.zone({ shape: 'fan', x: b.x, z: b.z, yaw, r: 3.8, w: 2.4, top: 2.6, warn: 0.5, dmg: 24, knock: 10, up: 4, color: ORANGE, snd: 'spaan' });
       yield 0.44;
       s.pose(b, 'strike', 24);
       yield 0.4;
@@ -303,7 +304,7 @@ export const gunner: Record<string, MoveFn> = {
       // Its path, marked: shells fall all along it.
       const len = Math.hypot(x - u.x, z - u.z);
       const [x0, z0] = [u.x, u.z];
-      for (let i = 1; i <= len / 3; i++) s.zone({ shape: 'circle', x: x0 - Math.sin(yaw) * i * 3, z: z0 - Math.cos(yaw) * i * 3, yaw: 0, r: 2.6, w: 0, warn: 1.0 + (i * 3) / 13, dmg: 20, knock: 8, color: ORANGE, snd: i % 2 ? 'boom' : null });
+      for (let i = 1; i <= len / 3; i++) s.zone({ shape: 'circle', x: x0 - Math.sin(yaw) * i * 3, z: z0 - Math.cos(yaw) * i * 3, yaw: 0, r: 2.6, w: 0, top: 5.5, warn: 1.0 + (i * 3) / 13, dmg: 20, knock: 8, color: ORANGE, snd: i % 2 ? 'boom' : null });
       s.say(b, 'whirr', 0.6);
       yield 0.9;
       Object.assign(u, { tx: x, ty: 5.4, tz: z, v: 13 });

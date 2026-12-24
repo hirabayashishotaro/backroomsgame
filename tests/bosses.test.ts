@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { BOOST, BOSSES, MAX_HIT, BOSS_IDS, bossDef, bossFromKey, bossKey, inZone, phaseOf, pickMove, type BossId, type Situation } from '../src/entities/bossDefs';
+import { BOOST, BOSSES, MAX_HIT, BOSS_IDS, bossDef, bossFromKey, bossKey, inZone, LOW, phaseOf, pickMove, SKY, struckBy, touches, type BossId, type Situation } from '../src/entities/bossDefs';
 import { bossGenome, TECHS } from '../src/entities/bossGenome';
 import { MOVES, movesOf } from '../src/entities/bossMoves';
 import { applyPose, buildBossMesh, posesOf } from '../src/entities/bossModels';
@@ -212,6 +212,73 @@ describe('the bosses', () => {
     c.sys.beam(c.boss, beam);
     for (let i = 0; i < 60; i++) c.sys.updateHazards(1 / 30);
     expect(c.hits.length).toBeGreaterThan(0);
+  });
+
+  /** Hits taken by someone who hangs at height `y` while one technique runs. */
+  const hang = (id: BossId, move: string, y: number, times = 4) => {
+    let n = 0;
+    for (let i = 0; i < times; i++) {
+      const a = setup(id, { pz: 7 });
+      Object.assign(a.player, { y, grounded: y === 0 });
+      a.boss.phase = 1;
+      a.boss.alpha = 1;
+      a.boss.rest = 999;
+      a.sys.begin(a.boss, move, movesOf(id)[move](a.sys, a.boss));
+      for (let t = 0; t < 9; t += 1 / 30) {
+        a.boss.rest = 999;
+        step(a.sys, a.boss, 0.5);
+      }
+      n += a.hits.length;
+    }
+    return n;
+  };
+
+  it('what falls, flashes down or flies reaches you up in the air as well', () => {
+    const sky: Partial<Record<BossId, string[]>> = {
+      saint: ['stars', 'rain', 'gaze', 'starfall', 'judgement'],
+      drifter: ['ribs', 'shoal'],
+      clown: ['juggle', 'cards', 'balloons', 'spotlight'],
+      piper: ['notes', 'spiral'],
+      surfer: ['spray', 'cutter', 'orbs'],
+      gunner: ['burst', 'dive', 'bubbles'],
+      sage: ['pillar'],
+      elder: ['skyrun', 'gallop'],
+    };
+    for (const [id, moves] of Object.entries(sky)) for (const move of moves ?? []) expect(hang(id as BossId, move, 9), `${id} ${move}`).toBeGreaterThan(0);
+  }, 20000);
+
+  it('what runs along the ground can still be leapt over', () => {
+    for (const [id, move] of [['drifter', 'sonar'], ['drifter', 'tail'], ['drifter', 'charge'], ['piper', 'horn'], ['sage', 'sweep'], ['clown', 'boxes']] as const) expect(hang(id, move, 6, 1), move).toBe(0);
+  });
+
+  it('strikes have a height: the ground, a blow, a blast, the whole sky', () => {
+    const z = { shape: 'circle' as const, x: 0, z: 0, yaw: 0, r: 5, w: 0 };
+    const at = (x: number, y: number) => ({ x, y, z: 0, r: 0, h: 1.8 });
+    expect([1, 3, 20].map((y) => struckBy(z, at(1, y), LOW))).toEqual([true, false, false]);
+    expect([1, 3, 20].map((y) => struckBy(z, at(1, y), 6))).toEqual([true, true, false]);
+    expect([1, 3, 20].map((y) => struckBy(z, at(1, y), SKY))).toEqual([true, true, true]);
+    expect(struckBy(z, at(7, 3), SKY)).toBe(false);
+    // A blast is round: high over its middle it reaches farther than high over its edge.
+    expect(struckBy(z, at(0, 5), 0, true)).toBe(true);
+    expect(struckBy(z, at(4, 5), 0, true)).toBe(false);
+    expect(touches(0, 8, 0, 1, at(0, 9.2))).toBe(true);
+    expect(touches(0, 8, 0, 1, at(0, 4))).toBe(false);
+  });
+
+  it('a falling thing strikes you on its way down, and only below it and in its path', () => {
+    const drop = (x: number, y: number) => {
+      const a = setup('saint', { px: 5 + x, pz: 5 });
+      Object.assign(a.player, { y, grounded: false });
+      a.sys.zone({ shape: 'circle', x: 5, z: 5, yaw: 0, r: 2, w: 0, warn: 1, dmg: 20, motion: 'fall', prop: () => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)) });
+      let t = 0;
+      for (; t < 2 && !a.hits.length; t += 1 / 60) a.sys.updateHazards(1 / 60);
+      return a.hits.length ? t : null;
+    };
+    const [high, low] = [drop(0, 12), drop(0, 3)];
+    expect(high).not.toBeNull();
+    expect(high!).toBeLessThan(low!);
+    expect(low!).toBeLessThan(1.02);
+    expect(drop(3, 8)).toBeNull();
   });
 
   it.each(ALL)('%s: a whole fight: many techniques, both changes, then it falls and its attacks vanish', (id) => {

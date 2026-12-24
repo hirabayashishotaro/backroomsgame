@@ -4,7 +4,7 @@
  * from the situation (bossDefs.ts).
  */
 import * as THREE from 'three';
-import { BOOST, isRandomBoss, type BossId, type NamedBoss } from './bossDefs';
+import { BOOST, isRandomBoss, SKY, type BossId, type NamedBoss } from './bossDefs';
 import { bossGenome } from './bossGenome';
 import { gunner } from './bossGunnerMoves';
 import { elder } from './bossElderMoves';
@@ -58,7 +58,7 @@ const saint: Record<string, MoveFn> = {
       b.track = false;
       const yaw = s.face(b);
       b.yaw = yaw;
-      s.zone({ shape: 'fan', x: b.x, z: b.z, yaw, r: 11, w: 2.9, warn: 1.1 - n * 0.2, dmg: 28, knock: 11, snd: 'spaan' });
+      s.zone({ shape: 'fan', x: b.x, z: b.z, yaw, r: 11, w: 2.9, top: 5, warn: 1.1 - n * 0.2, dmg: 28, knock: 11, snd: 'spaan' });
       s.say(b, 'aim', 0.6);
       yield 1.0 - n * 0.2;
       s.pose(b, 'cut', 16);
@@ -72,7 +72,7 @@ const saint: Record<string, MoveFn> = {
     const yaw = s.face(b);
     b.track = false;
     b.yaw = yaw;
-    s.zone({ shape: 'line', x: b.x, z: b.z, yaw, r: 25, w: 2.6, warn: 0.8, dmg: 30, knock: 12, snd: 'spaan' });
+    s.zone({ shape: 'line', x: b.x, z: b.z, yaw, r: 25, w: 2.6, top: 4, warn: 0.8, dmg: 30, knock: 12, snd: 'spaan' });
     yield 0.75;
     s.pose(b, 'lunge', 18);
     const [dx, dz] = fwd(yaw, 9);
@@ -147,7 +147,7 @@ const saint: Record<string, MoveFn> = {
     const base = s.face(b);
     for (let k = 0; k < 3; k++) {
       s.note(b, 'bell', [196, 247, 294][k], 1.6);
-      for (let i = 0; i < 4 + (k === 2 ? 4 : 0); i++) s.zone({ shape: 'line', x: b.x, z: b.z, yaw: base + (k % 2 ? Math.PI / 4 : 0) + (i * TAU) / (k === 2 ? 8 : 4), r: 44, w: k === 2 ? 2.4 : 3.6, warn: 1.05, dmg: 26, snd: i ? null : 'thunder' });
+      for (let i = 0; i < 4 + (k === 2 ? 4 : 0); i++) s.zone({ shape: 'line', x: b.x, z: b.z, yaw: base + (k % 2 ? Math.PI / 4 : 0) + (i * TAU) / (k === 2 ? 8 : 4), r: 44, w: k === 2 ? 2.4 : 3.6, top: SKY, warn: 1.05, dmg: 26, snd: i ? null : 'thunder' });
       yield 1.15;
     }
     yield 0.6;
@@ -210,7 +210,7 @@ const drifter: Record<string, MoveFn> = {
     const [x, z] = s.lead(0.6);
     b.track = false;
     b.yaw = s.face(b);
-    s.zone({ shape: 'circle', x, z, yaw: 0, r: 6, w: 0, warn: 1.15, dmg: 32, knock: 13, up: 6, snd: 'stomp', then: () => s.wave(x, z, { speed: 10, dmg: 16, color: 0x7ad0ff }) });
+    s.zone({ shape: 'circle', x, z, yaw: 0, r: 6, w: 0, top: 6, warn: 1.15, dmg: 32, knock: 13, up: 6, snd: 'stomp', then: () => s.wave(x, z, { speed: 10, dmg: 16, color: 0x7ad0ff }) });
     const T = 1.15;
     s.glide(b, x, z, T, 9);
     yield 0.6;
@@ -245,7 +245,7 @@ const drifter: Record<string, MoveFn> = {
   *tail(s, b) {
     b.track = false;
     s.pose(b, 'curl', 7);
-    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 9.5, w: 0, warn: 1.05, dmg: 26, knock: 15, up: 5, snd: 'spaan' });
+    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 9.5, w: 0, top: 3.6, warn: 1.05, dmg: 26, knock: 15, up: 5, snd: 'spaan' });
     yield 0.9;
     s.pose(b, 'whip', 12);
     const y0 = b.yaw;
@@ -285,7 +285,7 @@ const drifter: Record<string, MoveFn> = {
     s.pose(b, 'curl', 5);
     s.note(b, 'whale', 147, 2.8);
     s.pull(b, 3, 4.3);
-    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 7.5, w: 0, warn: 3.1, dmg: 38, knock: 14, up: 7, snd: 'stomp' });
+    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 7.5, w: 0, top: 6, warn: 3.1, dmg: 38, knock: 14, up: 7, snd: 'stomp' });
     for (let i = 0; i < 50; i++) {
       b.yaw += 0.09 + i * 0.006;
       const a = Math.random() * TAU;
@@ -370,7 +370,7 @@ const clown: Record<string, MoveFn> = {
       b.yaw = s.face(b);
       s.pose(b, 'fly', 10);
       s.note(b, 'toy', 392, 0.3);
-      s.zone({ shape: 'circle', x, z, yaw: 0, r: 4.8, w: 0, warn: 0.95, dmg: 26, knock: 11, up: 5, snd: 'stomp', then: () => s.wave(x, z, { speed: 9.5, max: 18, dmg: 14 }) });
+      s.zone({ shape: 'circle', x, z, yaw: 0, r: 4.8, w: 0, top: 5, warn: 0.95, dmg: 26, knock: 11, up: 5, snd: 'stomp', then: () => s.wave(x, z, { speed: 9.5, max: 18, dmg: 14 }) });
       s.glide(b, x, z, 0.95, 6);
       yield 1.0;
       b.track = true;
@@ -389,7 +389,7 @@ const clown: Record<string, MoveFn> = {
       b.yaw = yaw;
       const [dx, dz] = fwd(yaw, 6);
       const [x, z] = [b.x + dx, b.z + dz];
-      s.zone({ shape: 'circle', x, z, yaw: 0, r: 5.3, w: 0, warn: 0.95, dmg: 34, knock: 13, up: 6, snd: 'stomp', then: () => s.wave(x, z, { speed: 10, max: 22, dmg: 14 }) });
+      s.zone({ shape: 'circle', x, z, yaw: 0, r: 5.3, w: 0, top: 6, warn: 0.95, dmg: 34, knock: 13, up: 6, snd: 'stomp', then: () => s.wave(x, z, { speed: 10, max: 22, dmg: 14 }) });
       yield 0.83;
       s.pose(b, 'smash', 20);
       yield 0.75;
@@ -519,7 +519,7 @@ const piper: Record<string, MoveFn> = {
       s.pose(b, 'stomp', 20);
       s.say(b, 'stomp', 0.9);
       s.wave(b.x, b.z, { speed: 9.5, max: 28, dmg: 15, color: PAINT[i % 5] });
-      if (s.dist(b) < 2.8) s.hit(18, s.host.player.x - b.x, s.host.player.z - b.z, 8, 4);
+      if (s.dist(b) < 2.8 && s.host.player.y < 2.2) s.hit(18, s.host.player.x - b.x, s.host.player.z - b.z, 8, 4);
       yield 0.4;
     }
     yield 0.4;
@@ -547,7 +547,7 @@ const piper: Record<string, MoveFn> = {
       b.track = false;
       const yaw = s.face(b);
       b.yaw = yaw;
-      s.zone({ shape: 'fan', x: b.x, z: b.z, yaw, r: 9, w: 3.8, warn: 0.95, dmg: 26, knock: 14, up: 5, snd: 'spaan' });
+      s.zone({ shape: 'fan', x: b.x, z: b.z, yaw, r: 9, w: 3.8, top: 4, warn: 0.95, dmg: 26, knock: 14, up: 5, snd: 'spaan' });
       yield 0.85;
       s.pose(b, 'kick', 18);
       yield 0.45;
@@ -566,7 +566,7 @@ const piper: Record<string, MoveFn> = {
       s.host.spark(p.x + (b.x - p.x) * k, 0.8 + Math.random(), p.z + (b.z - p.z) * k, PAINT[i % 5], 5, 0.5);
       yield 0.22;
     }
-    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 9, w: 0, warn: 0.95, dmg: 32, knock: 14, up: 6, snd: 'stomp' });
+    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 9, w: 0, top: 3, warn: 0.95, dmg: 32, knock: 14, up: 6, snd: 'stomp' });
     s.pose(b, 'crouch', 8);
     yield 0.9;
     s.pose(b, 'stomp', 18);
@@ -587,7 +587,7 @@ const piper: Record<string, MoveFn> = {
           if (((i + j + 8) % 2 === 0) !== (k % 2 === 0)) continue;
           const [x, z] = [ox + i * q, oz + j * q + q / 2];
           if (Math.hypot(x, z - q / 2) > s.host.round() - 0.5) continue;
-          s.zone({ shape: 'line', x, z, yaw: 0, r: q, w: q, warn: 1.05, dmg: 22, up: 5, color: PAINT[(i * 3 + j + 21) % 5], snd: first ? 'boom' : null });
+          s.zone({ shape: 'line', x, z, yaw: 0, r: q, w: q, top: 6, warn: 1.05, dmg: 22, up: 5, color: PAINT[(i * 3 + j + 21) % 5], snd: first ? 'boom' : null });
           first = false;
         }
       yield 1.1;
@@ -608,7 +608,7 @@ const piper: Record<string, MoveFn> = {
       b.track = false;
       b.yaw = yaw;
       s.pose(b, 'twist', 14);
-      s.zone({ shape: 'line', x: b.x, z: b.z, yaw, r: 12, w: 2.4, warn: 0.6, dmg: 24, knock: 11, snd: 'swish' });
+      s.zone({ shape: 'line', x: b.x, z: b.z, yaw, r: 12, w: 2.4, top: 4, warn: 0.6, dmg: 24, knock: 11, snd: 'swish' });
       yield 0.55;
       s.pose(b, 'kick', 18);
       yield 0.35;
@@ -789,7 +789,7 @@ const surfer: Record<string, MoveFn> = {
   *cutback(s, b) {
     b.track = false;
     s.pose(b, 'tuck', 10);
-    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 8, w: 0, warn: 0.95, dmg: 25, knock: 14, up: 4, color: 0xffc83a, snd: 'spaan' });
+    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 8, w: 0, top: 3, warn: 0.95, dmg: 25, knock: 14, up: 4, color: 0xffc83a, snd: 'spaan' });
     yield 0.75;
     s.pose(b, 'lean', 16);
     const y0 = b.yaw;
@@ -820,7 +820,7 @@ const surfer: Record<string, MoveFn> = {
     const [x, z] = s.lead(0.6);
     b.track = false;
     b.yaw = s.face(b);
-    s.zone({ shape: 'circle', x, z, yaw: 0, r: 5.5, w: 0, warn: 1.1, dmg: 30, knock: 12, up: 6, color: 0xffc83a, snd: 'stomp', then: () => s.wave(x, z, { speed: 10, max: 24, dmg: 14, color: 0x6ad8c4 }) });
+    s.zone({ shape: 'circle', x, z, yaw: 0, r: 5.5, w: 0, top: 5.5, warn: 1.1, dmg: 30, knock: 12, up: 6, color: 0xffc83a, snd: 'stomp', then: () => s.wave(x, z, { speed: 10, max: 24, dmg: 14, color: 0x6ad8c4 }) });
     s.glide(b, x, z, 1.1, 8);
     b.pose.flip = 0;
     s.pose(b, 'flip', 3.2);

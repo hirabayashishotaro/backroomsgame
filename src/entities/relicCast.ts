@@ -207,7 +207,7 @@ export class RelicCast<F extends object> extends BossSystem {
     super.shot({ ...o, y: this.low(o.y), speed: o.speed * 1.7, delay: o.delay && o.delay / ECHO.tempo, home: o.home && o.home * 2 });
   }
   override beam(b: Boss, o: BeamOpts): void {
-    super.beam(b, { ...o, y: this.low(o.y), warn: o.warn / ECHO.tempo, dur: o.dur / ECHO.tempo, turn: o.turn * ECHO.tempo });
+    super.beam(b, { ...o, y: Math.min(1.3, this.low(o.y)), warn: o.warn / ECHO.tempo, dur: o.dur / ECHO.tempo, turn: o.turn * ECHO.tempo });
   }
 
   // (You hear it from where you stand, not from where the enemy does.)

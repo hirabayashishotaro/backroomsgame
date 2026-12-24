@@ -1,5 +1,6 @@
 /** The techniques of 骨駒の剣翁: as a horse, black lightning under its hooves; as a man, a sword whose cuts arrive late, and cold. */
 import * as THREE from 'three';
+import { SKY } from './bossDefs';
 import { formOf, jag, setForm } from './bossElder';
 import { crescent } from './bossSageMoves';
 import { arc, type Boss, type BossSystem, type Script } from './bossSystem';
@@ -220,7 +221,7 @@ export const elder: Record<string, MoveFn> = {
       const [x1, z1] = s.inside(x0 + dx, z0 + dz, b.def.margin);
       const len = Math.hypot(x1 - x0, z1 - z0);
       const yaw = (b.yaw = toward(x0, z0, x1, z1));
-      s.zone({ shape: 'line', x: x0, z: z0, yaw, r: len + 2, w: 4.2, warn: 0.75, dmg: 28, knock: 13, up: 5, color: VOLT, snd: null });
+      s.zone({ shape: 'line', x: x0, z: z0, yaw, r: len + 2, w: 4.2, top: 3.5, warn: 0.75, dmg: 28, knock: 13, up: 5, color: VOLT, snd: null });
       yield 0.62;
       s.pose(b, 'gallop', 20);
       s.say(b, 'thunder', 0.8);
@@ -237,7 +238,7 @@ export const elder: Record<string, MoveFn> = {
         const [ax, az] = fwd(yaw, 3 + i * 5.2);
         const o = i % 2 ? 1.6 : -1.6;
         const [x, z] = [x0 + ax + px * o, z0 + az + pz * o];
-        s.zone({ shape: 'circle', x, z, yaw: 0, r: 2.3, w: 0, warn: 0.8 + i * 0.07, dmg: 14, knock: 5, color: VOLT, snd: i % 3 ? null : 'thunder', then: () => strike(s, x, z) });
+        s.zone({ shape: 'circle', x, z, yaw: 0, r: 2.3, w: 0, top: SKY, warn: 0.8 + i * 0.07, dmg: 14, knock: 5, color: VOLT, snd: i % 3 ? null : 'thunder', then: () => strike(s, x, z) });
       }
       yield 0.3;
     }
@@ -253,7 +254,7 @@ export const elder: Record<string, MoveFn> = {
       const d = Math.hypot(lx - b.x, lz - b.z) || 1;
       const go = Math.min(1, 13 / d);
       const [x, z] = [b.x + (lx - b.x) * go, b.z + (lz - b.z) * go];
-      s.zone({ shape: 'circle', x, z, yaw: 0, r: 4.8, w: 0, warn: 0.95, dmg: 29, knock: 11, up: 6, color: VOLT, snd: 'boom', then: () => {
+      s.zone({ shape: 'circle', x, z, yaw: 0, r: 4.8, w: 0, top: SKY, warn: 0.95, dmg: 29, knock: 11, up: 6, color: VOLT, snd: 'boom', then: () => {
         dust(s, x, z, 3.6);
         for (let i = 0; i < 3; i++) strike(s, x + Math.cos(i * 2.1) * 3, z + Math.sin(i * 2.1) * 3);
         s.wave(x, z, { speed: 10, max: 16, dmg: 14, color: VOLT });
@@ -279,7 +280,7 @@ export const elder: Record<string, MoveFn> = {
       const go = Math.min(5, Math.max(0, s.dist(b) - 4));
       const [dx, dz] = fwd(yaw, go);
       const [x, z] = s.inside(b.x + dx, b.z + dz, b.def.margin);
-      s.zone({ shape: 'fan', x, z, yaw, r: 7.6, w: 1.9, warn: 0.68, dmg: 27, knock: 15, up: 5, color: VOLT, snd: 'stomp' });
+      s.zone({ shape: 'fan', x, z, yaw, r: 7.6, w: 1.9, top: 3.5, warn: 0.68, dmg: 27, knock: 15, up: 5, color: VOLT, snd: 'stomp' });
       if (go > 0.4) s.glide(b, x, z, 0.4, 0.25);
       yield 0.6;
       s.pose(b, 'buck', 26);
@@ -324,7 +325,7 @@ export const elder: Record<string, MoveFn> = {
       }
       if (t > next) {
         next = t + 0.36 - 0.04 * b.phase;
-        for (const [x, z] of [s.lead(0.55), [b.x, b.z] as [number, number]]) s.zone({ shape: 'circle', x, z, yaw: 0, r: 2.5, w: 0, warn: 0.9, dmg: 17, knock: 6, color: VOLT, snd: null, then: () => {
+        for (const [x, z] of [s.lead(0.55), [b.x, b.z] as [number, number]]) s.zone({ shape: 'circle', x, z, yaw: 0, r: 2.5, w: 0, top: SKY, warn: 0.9, dmg: 17, knock: 6, color: VOLT, snd: null, then: () => {
           strike(s, x, z);
           s.say({ x, z }, 'thunder', 0.95);
         } });
@@ -332,7 +333,7 @@ export const elder: Record<string, MoveFn> = {
       yield 1 / 60;
     }
     const [x, z] = s.lead(0.45);
-    s.zone({ shape: 'circle', x, z, yaw: 0, r: 5.4, w: 0, warn: 1.1, dmg: 32, knock: 13, up: 6, color: VIOLET, snd: 'boom', then: () => {
+    s.zone({ shape: 'circle', x, z, yaw: 0, r: 5.4, w: 0, top: 6, warn: 1.1, dmg: 32, knock: 13, up: 6, color: VIOLET, snd: 'boom', then: () => {
       dust(s, x, z, 4.4);
       s.trace(x, z, 4.6, VOLT, 0.9);
       s.wave(x, z, { speed: 11, max: 20, dmg: 14, color: VOLT });
@@ -365,7 +366,7 @@ export const elder: Record<string, MoveFn> = {
       const [dx, dz] = fwd(b.yaw, go);
       [x, z] = s.inside(b.x + dx, b.z + dz, b.def.margin);
       const warn = k ? 0.42 : 0.6;
-      s.zone({ shape: 'fan', x, z, yaw: b.yaw, r: 7.2, w: 2.5, warn, dmg: 19, knock: 5, up: 2, color: ICE, snd: null });
+      s.zone({ shape: 'fan', x, z, yaw: b.yaw, r: 7.2, w: 2.5, top: 4.5, warn, dmg: 19, knock: 5, up: 2, color: ICE, snd: null });
       if (go > 0.3) s.glide(b, x, z, warn * 0.75);
       yield warn - 0.06;
       s.pose(b, left ? 'cutL' : 'cutR', 32);
@@ -378,7 +379,7 @@ export const elder: Record<string, MoveFn> = {
     const yaw = (b.yaw = s.face(b));
     [x, z] = [b.x, b.z];
     const w = 0.85;
-    for (const q of [-0.3, 0.3]) s.zone({ shape: 'line', x, z, yaw: yaw + q, r: 15, w: 2.4, warn: w, dmg: 25, knock: 9, up: 4, color: ICE, snd: null, then: () => frostLine(s, x, z, yaw + q, 15) });
+    for (const q of [-0.3, 0.3]) s.zone({ shape: 'line', x, z, yaw: yaw + q, r: 15, w: 2.4, top: 4, warn: w, dmg: 25, knock: 9, up: 4, color: ICE, snd: null, then: () => frostLine(s, x, z, yaw + q, 15) });
     yield w - 0.12;
     s.note(b, 'bell', 262, 0.9);
     yield 0.12;
@@ -402,7 +403,7 @@ export const elder: Record<string, MoveFn> = {
       const [x1, z1] = s.inside(x0 + dx, z0 + dz, b.def.margin);
       const len = Math.hypot(x1 - x0, z1 - z0);
       const way = toward(x0, z0, x1, z1);
-      s.zone({ shape: 'line', x: x0, z: z0, yaw: way, r: len, w: 2.8, warn: (n - k) * gap + hold + k * 0.05, dmg: 25, knock: 9, up: 4, color: ICE, snd: null, then: () => {
+      s.zone({ shape: 'line', x: x0, z: z0, yaw: way, r: len, w: 2.8, top: 4.5, warn: (n - k) * gap + hold + k * 0.05, dmg: 25, knock: 9, up: 4, color: ICE, snd: null, then: () => {
         frostLine(s, x0, z0, way, len);
         s.say(k % 2 ? { x: x1, z: z1 } : { x: p.x, z: p.z + 3 }, k ? 'swish' : 'spaan', 0.7);
       } });
@@ -477,7 +478,7 @@ export const elder: Record<string, MoveFn> = {
           if ((((i + j) % 2) + 2) % 2 !== k % 2) continue;
           const [x, z] = [mx + i * C, mz + j * C];
           if (Math.hypot(x, z) > s.host.round() + 1) continue;
-          s.zone({ shape: 'line', x, z: z + C * 0.47, yaw: 0, r: C * 0.94, w: C * 0.94, warn: 1.05, dmg: 24, knock: 3, up: 7, color: ICE, centre: [x, z], /* (Not the one under your feet: you would see nothing but it.) */ prop: i || j ? cube(1.3) : undefined, motion: 'rise', snd: i === 0 ? 'boom' : null });
+          s.zone({ shape: 'line', x, z: z + C * 0.47, yaw: 0, r: C * 0.94, w: C * 0.94, top: 3.5, warn: 1.05, dmg: 24, knock: 3, up: 7, color: ICE, centre: [x, z], /* (Not the one under your feet: you would see nothing but it.) */ prop: i || j ? cube(1.3) : undefined, motion: 'rise', snd: i === 0 ? 'boom' : null });
         }
       yield 0.9;
     }
@@ -493,10 +494,10 @@ export const elder: Record<string, MoveFn> = {
       const [x, z] = s.lead(0.45);
       const yaw = (b.yaw = toward(b.x, b.z, x, z));
       const warn = 1.2;
-      s.zone({ shape: 'circle', x, z, yaw: 0, r: 4.4, w: 0, warn, dmg: 35, knock: 12, up: 6, color: ICE, snd: 'boom', then: () => {
+      s.zone({ shape: 'circle', x, z, yaw: 0, r: 4.4, w: 0, top: 6, warn, dmg: 35, knock: 12, up: 6, color: ICE, snd: 'boom', then: () => {
         dust(s, x, z, 3.4);
         const len = 20;
-        s.zone({ shape: 'line', x, z, yaw, r: len, w: 3, warn: 0.45, dmg: 24, knock: 10, up: 5, color: ICE, snd: 'stomp', then: () => frostLine(s, x, z, yaw, len) });
+        s.zone({ shape: 'line', x, z, yaw, r: len, w: 3, top: 4, warn: 0.45, dmg: 24, knock: 10, up: 5, color: ICE, snd: 'stomp', then: () => frostLine(s, x, z, yaw, len) });
       } });
       s.pose(b, 'high', 12);
       s.say(b, 'roar', 0.6);
@@ -530,7 +531,7 @@ export const elder: Record<string, MoveFn> = {
       const [dx, dz] = fwd(a, 13);
       const [x, z] = [cx - dx, cz - dz];
       const yaw = a;
-      s.zone({ shape: 'line', x, z, yaw, r: 26, w: 2.1, warn: 0.85, dmg: 18, knock: 5, up: 2, color: k % 2 ? ICE : VOLT, snd: null, then: () => {
+      s.zone({ shape: 'line', x, z, yaw, r: 26, w: 2.1, top: 5, warn: 0.85, dmg: 18, knock: 5, up: 2, color: k % 2 ? ICE : VOLT, snd: null, then: () => {
         trail(s, [x, z], [x + dx * 2, z + dz * 2], 0.5, 0.18);
         s.say({ x: cx, z: cz }, 'swish', 0.75);
       } });
@@ -547,7 +548,7 @@ export const elder: Record<string, MoveFn> = {
     for (let i = 0; i < 3; i++) {
       const yaw = b.yaw + (i * Math.PI) / 3;
       const [dx, dz] = fwd(yaw, 15);
-      s.zone({ shape: 'line', x: cx - dx, z: cz - dz, yaw, r: 30, w: 3, warn: 1.25, dmg: 32, knock: 10, up: 5, color: ICE, snd: i ? null : 'spaan', then: () => frostLine(s, cx - dx, cz - dz, yaw, 30) });
+      s.zone({ shape: 'line', x: cx - dx, z: cz - dz, yaw, r: 30, w: 3, top: 6, warn: 1.25, dmg: 32, knock: 10, up: 5, color: ICE, snd: i ? null : 'spaan', then: () => frostLine(s, cx - dx, cz - dz, yaw, 30) });
     }
     yield 0.6;
     s.pose(b, 'sheathe', 6);

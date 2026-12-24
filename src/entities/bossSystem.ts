@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import type { PlayerController } from '../player/controller';
 import type { AudioSystem, EntityVoiceKind } from '../systems/audio';
-import { BOOST, HASTE, MAX_HIT, REST, bossDef, inZone, phaseOf, pickMove, type BossDef, type BossId, type Situation, type ZoneShape } from './bossDefs';
+import { BOOST, HASTE, MAX_HIT, REST, bossDef, LOW, inZone, phaseOf, pickMove, struckBy, touches, type BossDef, type BossId, type Situation, type ZoneShape } from './bossDefs';
 import { dive } from './bossGunnerMoves';
 import { buildSaucer } from './bossGunner';
 import { enterElder, turnElder } from './bossElderMoves';
@@ -136,8 +136,20 @@ export interface ZoneOpts extends ZoneShape {
   /** Called when it strikes. */
   then?: () => void;
   snd?: EntityVoiceKind | null;
+  /**
+   * How high it reaches (m; SKY = all the way). Left out: what keeps to the
+   * ground clears at LOW; with an object, as high as that is; 'lob' is a ball.
+   */
+  top?: number;
 }
 interface Zone extends ZoneOpts {
+  /** Its object's height and half width; whom that has struck on its way; its height a frame ago. */
+  objH: number;
+  objR: number;
+  hit: Set<unknown>;
+  was: number;
+  /** Faint walls that show how high it reaches. */
+  wall: THREE.Mesh | null;
   t: number;
   g: THREE.Group;
   fill: THREE.Mesh;
@@ -211,6 +223,8 @@ export interface BeamOpts {
   low?: boolean;
 }
 interface Beam extends BeamOpts {
+  /** How steeply it climbs (m per m along the ground): it follows how high you are, a little late. */
+  slope: number;
   t: number;
   boss: Boss;
   mesh: THREE.Mesh;
@@ -273,6 +287,36 @@ const Y = 0.13;
 
 /** Radius of the balls that are thrown ('lob'). */
 export const LOB_R = 1.5;
+/** Things that fall: this long before they land they come into sight, this fast (m/s) - from 20 m up. */
+const FALL = { time: 0.45, speed: 45 };
+/** How much of a zone's height is drawn (m). */
+const WALL_TOP = 14;
+/** The sides of a zone, paler toward the top. */
+function zoneWall(o: ZoneOpts, top: number, color: number): THREE.Mesh {
+  const at: Array<[number, number]> = [];
+  if (o.shape === 'line') at.push([-o.w / 2, 0], [-o.w / 2, -o.r], [o.w / 2, -o.r], [o.w / 2, 0], [-o.w / 2, 0]);
+  else {
+    const w = o.shape === 'fan' ? o.w : Math.PI * 2;
+    if (o.shape === 'fan') at.push([0, 0]);
+    for (let i = 0; i <= 28; i++) at.push([-Math.sin((i / 28 - 0.5) * w) * o.r, -Math.cos((i / 28 - 0.5) * w) * o.r]);
+    if (o.shape === 'fan') at.push([0, 0]);
+  }
+  const pos: number[] = [];
+  const col: number[] = [];
+  const c = new THREE.Color(color);
+  const h = Math.min(WALL_TOP, top);
+  for (let i = 1; i < at.length; i++) {
+    const [[ax, az], [bx, bz]] = [at[i - 1], at[i]];
+    for (const [x, y, z] of [[ax, 0, az], [bx, 0, bz], [bx, h, bz], [ax, 0, az], [bx, h, bz], [ax, h, az]]) {
+      pos.push(x, y, z);
+      col.push(c.r, c.g, c.b, y ? 0.15 : 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  return new THREE.Mesh(geo, basic(0xffffff, 0, { vertexColors: true }));
+}
 const fadeTree = (o: THREE.Object3D, k: number) =>
   o.traverse((c) => {
     const m = (c as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
@@ -292,6 +336,9 @@ export function disposeTree(o: THREE.Object3D): void {
 }
 
 const hasteOf = (b: Boss) => HASTE[b.phase] * (b.tempo ?? 1) * (b.boost > 0 ? BOOST.haste : 1);
+
+/** The top of its body over its feet (m). */
+const tallOf = (b: Boss) => Math.max(...b.def.hitboxes.map((h) => h.y1));
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -416,6 +463,9 @@ export class BossSystem {
     if (!stopped && b.def.agile) this.footwork(b, dt);
     if (b.saucer) this.flySaucer(b, stopped ? 0 : dt);
     this.keepInside(b);
+    // In the air its body strikes whoever is up there with it.
+    if (b.y > 1.2 && b.move && b.script && !b.riding && b.ghost > 0.5 && !stopped)
+      for (const m of this.targets()) if (m.y > 0.8 && m.y < b.y + tallOf(b) && m.y + m.h > b.y && Math.hypot(m.x - b.x, m.z - b.z) < b.def.body * 0.7 + 0.3) this.strike(m, 16, m.x - b.x, m.z - b.z, 9, 3);
     // Never stand inside it.
     if (!b.glide && b.y < 1 && b.ghost > 0.5 && dist < b.def.body) {
       p.kx += (dx / dist) * 40 * dt;
@@ -609,6 +659,7 @@ export class BossSystem {
     b.walk += v * dt * 0.6;
     if (g.dmg > 0 && b.y < 1.2)
       for (const p of this.targets()) {
+        if (p.y > b.y + tallOf(b)) continue; // right over it
         const dx = p.x - b.x;
         const dz = p.z - b.z;
         const f = -Math.sin(b.yaw) * dx - Math.cos(b.yaw) * dz;
@@ -787,13 +838,21 @@ export class BossSystem {
         : new THREE.Mesh(new THREE.RingGeometry(o.r - 0.09, o.r, 44, 1, o.shape === 'fan' ? Math.PI / 2 - o.w / 2 : 0, o.shape === 'fan' ? o.w : Math.PI * 2).rotateX(-Math.PI / 2).translate(0, 0.015, 0), basic(0xfff0c8, 0.8));
     g.add(base, fill, rim);
     g.rotation.y = o.yaw;
+    const top = o.top ?? LOW;
+    // (What only warns, and what brings an object to show it, needs no walls.)
+    const wall = o.dmg > 0 && top > LOW && !o.prop ? zoneWall(o, top, color) : null;
+    if (wall) g.add(wall);
     this.host.fx.add(g);
     const obj = o.prop?.() ?? null;
+    let [objH, objR] = [0, 0];
     if (obj) {
+      const box = new THREE.Box3().setFromObject(obj);
+      objH = Math.max(0, box.max.y);
+      objR = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
       obj.visible = false;
       this.host.fx.add(obj);
     }
-    this.zones.push({ ...o, warn: o.warn / this.haste, t: 0, g, fill, edge: rim, obj, struck: false });
+    this.zones.push({ ...o, warn: o.warn / this.haste, t: 0, g, fill, edge: rim, obj, struck: false, objH, objR, hit: new Set(), was: Infinity, wall });
   }
 
   wave(x: number, z: number, o: { speed?: number; max?: number; dmg?: number; delay?: number; color?: number } = {}): void {
@@ -814,7 +873,13 @@ export class BossSystem {
   beam(b: Boss, o: BeamOpts): void {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -0.5), basic(o.color, 0.5, { blending: THREE.AdditiveBlending }));
     this.host.fx.add(mesh);
-    this.beams.push({ ...o, t: 0, boss: b, mesh });
+    this.beams.push({ ...o, t: 0, boss: b, mesh, slope: o.low ? 0 : this.slopeTo(b, o.y) });
+  }
+
+  /** The way from height `y` over the boss to your chest. */
+  private slopeTo(b: Boss, y: number): number {
+    const p = this.host.player;
+    return Math.max(-3, Math.min(3, (p.y + 1 - y) / Math.max(1.5, Math.hypot(p.x - b.x, p.z - b.z))));
   }
 
   /** A ring of fire of radius `r` that closes on its middle. */
@@ -963,7 +1028,10 @@ export class BossSystem {
           z.obj.visible = true;
           z.obj.rotation.y += dt * 3;
           if (after < 0) {
-            z.obj.position.set(lx, fy + (0.8 - fy) * u + Math.sin(u * Math.PI) * 4, lz);
+            const y = fy + (0.8 - fy) * u + Math.sin(u * Math.PI) * 4;
+            z.obj.position.set(lx, y, lz);
+            // In flight it strikes whoever is in its way.
+            if (u > 0 && z.dmg > 0) for (const p of this.targets()) if (!z.hit.has(p) && touches(fx + (z.x - fx) * u, y, fz + (z.z - fz) * u, LOB_R * (z.fly ?? 1), p)) this.zoneHit(z, p);
             z.obj.scale.setScalar((z.fly ?? 1) * Math.min(1, 0.1 + k / (z.hold || 1)) * (1 + 0.06 * Math.sin(z.t * 25)));
           } else {
             // The blast: swells to the size of the mark, then thins out.
@@ -973,8 +1041,15 @@ export class BossSystem {
             fadeTree(z.obj, z.fly ? 0.55 * Math.max(0, 1 - after / 0.3) : Math.max(0, 1 - after / 0.8));
           }
         } else if (z.motion === 'fall') {
-          z.obj.visible = after > -0.32;
-          z.obj.position.y = Math.max(0, -after) * 45;
+          z.obj.visible = after > -FALL.time;
+          const y = (z.obj.position.y = Math.max(0, -after) * FALL.speed);
+          // On its way down it strikes everything between where it was and where it is.
+          if (z.obj.visible && after < 0 && z.dmg > 0) {
+            const from = z.was === Infinity ? y : z.was;
+            const way = { ...z, r: Math.min(z.r, Math.max(z.objR + 0.3, z.r * 0.7)) };
+            for (const p of this.targets()) if (!z.hit.has(p) && p.y < from + z.objH && p.y + p.h > y && inZone(way, p.x, p.z, 0.2 + p.r)) this.zoneHit(z, p);
+            z.was = y;
+          }
         } else {
           z.obj.visible = after > -0.02;
           z.obj.position.y = after < 0.1 ? -2.6 * (1 - Math.max(0, after) / 0.1) : -Math.max(0, after - 0.5) * 7;
@@ -991,19 +1066,24 @@ export class BossSystem {
         }
         if (z.dmg > 0)
           for (const p of this.targets()) {
-            if (p.y >= 2.2 || !inZone(z, p.x, p.z, 0.2 + p.r)) continue;
-            const [kx, kz] = z.shape === 'circle' ? [p.x - z.x, p.z - z.z] : [-Math.sin(z.yaw), -Math.cos(z.yaw)];
-            this.strike(p, z.dmg, kx, kz, z.knock ?? 7, z.up ?? 3.5);
+            if (!z.hit.has(p) && struckBy(z, p, Math.max(z.top ?? LOW, Math.min(z.was, 0) + z.objH), z.motion === 'lob')) this.zoneHit(z, p);
           }
         z.then?.();
       }
-      if (after > 0) for (const m of z.g.children as THREE.Mesh[]) (m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.75 - after * 3);
+      if (z.wall) (z.wall.material as THREE.MeshBasicMaterial).opacity = after < 0 ? 0.07 + 0.12 * k * k : Math.max(0, 0.42 - after * 2);
+      if (after > 0) for (const m of z.g.children as THREE.Mesh[]) if (m !== z.wall) (m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.75 - after * 3);
       if (after > (z.obj ? 0.85 : 0.26)) {
         disposeTree(z.g);
         if (z.obj) disposeTree(z.obj);
         this.zones.splice(i, 1);
       }
     }
+  }
+
+  private zoneHit(z: Zone, p: Mark): void {
+    z.hit.add(p);
+    const [kx, kz] = z.shape === 'circle' ? [p.x - z.x, p.z - z.z] : [-Math.sin(z.yaw), -Math.cos(z.yaw)];
+    this.strike(p, z.dmg, kx, kz, z.knock ?? 7, z.up ?? 3.5);
   }
 
   private updateWaves(dt: number): void {
@@ -1067,6 +1147,10 @@ export class BossSystem {
           } else {
             s.vx = -Math.sin(s.yaw ?? 0) * s.speed || 0.001;
             s.vz = -Math.cos(s.yaw ?? 0) * s.speed;
+            // Those of a fan or ring that go your way rise to meet you, however high you are.
+            const [dx, dz] = [p.x - s.x, p.z - s.z];
+            const d = Math.hypot(dx, dz) || 1;
+            if (!s.low && !s.home && p.y > 1.4 && (s.vx * dx + s.vz * dz) / (d * s.speed) > 0.3) s.vy = Math.min(1.3, Math.max(0, p.y + 0.9 - s.y) / Math.max(1.5, d)) * s.speed;
           }
         }
         if (s.home) {
@@ -1075,7 +1159,8 @@ export class BossSystem {
           const n = a + Math.max(-s.home * dt, Math.min(s.home * dt, wrap(want - a)));
           s.vx = -Math.sin(n) * s.speed;
           s.vz = -Math.cos(n) * s.speed;
-          s.vy = s.low ? 0 : Math.max(-2, Math.min(2, (p.y + 1.1 - s.y) * 1.5));
+          const climb = Math.max(2, s.speed * 0.75);
+          s.vy = s.low ? 0 : Math.max(-climb, Math.min(climb, (p.y + 1.1 - s.y) * 1.5));
         }
         const wv = s.weave ? s.weave[0] * s.weave[1] * Math.cos(s.t * s.weave[1]) : 0;
         const h = Math.hypot(s.vx, s.vz) || 1;
@@ -1098,9 +1183,11 @@ export class BossSystem {
           s.gone = true;
           break;
         }
-        if (!s.gone && (wall !== null || s.t > wait + s.life || s.y < 0)) {
+        // (What follows you and bursts would only circle someone in the air: near enough is enough.)
+        const close = !!s.burst && !!s.home && !s.low && p.y > 1.4 && touches(s.x, s.y, s.z, s.burst * 0.55, { x: p.x, y: p.y, z: p.z, r: 0, h: 1.8 });
+        if (!s.gone && (close || wall !== null || s.t > wait + s.life || s.y < 0)) {
           s.gone = true;
-          if (s.burst) for (const m of this.targets()) if (Math.hypot(m.x - s.x, m.z - s.z) < s.burst + m.r) this.strike(m, s.dmg * 0.7, m.x - s.x, m.z - s.z, 6, 3);
+          if (s.burst) for (const m of this.targets()) if (touches(s.x, s.y, s.z, s.burst - 0.32, m)) this.strike(m, s.dmg * 0.7, m.x - s.x, m.z - s.z, 6, 3);
         }
         if (s.gone) {
           this.host.spark(s.x, Math.max(0.2, s.y), s.z, s.color, s.burst ? s.burst * 7 : 3 + s.r * 8, 0.3);
@@ -1125,14 +1212,17 @@ export class BossSystem {
       if (burning) m.yaw += m.turn * dt;
       const b = m.boss;
       const [fx, fz] = [-Math.sin(m.yaw), -Math.cos(m.yaw)];
-      // It starts at the boss and slopes down to the height of your chest (cover stops it).
-      const wall = this.host.rayWorld(b.x, 1.2, b.z, fx, 0, fz, m.len);
-      const len = wall ?? m.len;
+      // It starts at the boss and slopes to the height of your chest, up as well as down (cover and the floor stop it).
+      if (!m.low) m.slope += (this.slopeTo(b, m.y) - m.slope) * (1 - Math.exp(-dt * 3.5));
+      const c = 1 / Math.hypot(1, m.slope);
+      const wall = this.host.rayWorld(b.x, m.low ? 1.2 : m.y, b.z, fx * c, m.slope * c, fz * c, m.len);
+      // (`len` is measured along the ground.)
+      const len = Math.min((wall ?? m.len) * c, m.slope < 0 ? m.y / -m.slope : Infinity);
       const [rx, rz] = this.host.toRender(b.x, b.z);
       m.mesh.position.set(rx, m.y, rz);
-      m.mesh.rotation.set(m.low ? 0 : -Math.atan2(m.y - 0.6, Math.max(6, len)), m.yaw, 0, 'YXZ');
+      m.mesh.rotation.set(Math.atan(m.slope), m.yaw, 0, 'YXZ');
       const w = burning ? m.w * (0.85 + Math.random() * 0.3) : 0.05;
-      m.mesh.scale.set(w, m.low ? 0.4 : w, len);
+      m.mesh.scale.set(w, m.low ? 0.4 : w, len / c);
       (m.mesh.material as THREE.MeshBasicMaterial).opacity = burning ? 0.75 : 0.35 + 0.3 * Math.sin(m.t * 30);
       if (burning) {
         for (const p of this.targets()) {
@@ -1140,9 +1230,9 @@ export class BossSystem {
           const dz = p.z - b.z;
           const f = dx * fx + dz * fz;
           const s = Math.abs(dx * fz - dz * fx);
-          if (f > 0 && f < len + 0.3 + p.r && s < m.w / 2 + 0.3 + p.r && !(m.low && p.y > 0.4 && !p.grounded)) this.strike(p, m.dmg, dx, dz, 4, 2);
+          if (f > 0 && f < len + 0.3 + p.r && s < m.w / 2 + 0.3 + p.r && (m.low ? p.y <= 0.4 || p.grounded : Math.max(p.y - (m.y + m.slope * f), m.y + m.slope * f - p.y - p.h) * c < m.w / 2 + 0.3)) this.strike(p, m.dmg, dx, dz, 4, 2);
         }
-        if (Math.random() < dt * 30) this.host.spark(b.x + fx * (len - 0.2), 0.8, b.z + fz * (len - 0.2), m.color, 5, 0.25);
+        if (Math.random() < dt * 30) this.host.spark(b.x + fx * (len - 0.2), Math.max(0.3, m.y + m.slope * (len - 0.2)), b.z + fz * (len - 0.2), m.color, 5, 0.25);
       }
       if (m.t > m.warn + m.dur || b.dying >= 0) {
         disposeTree(m.mesh);

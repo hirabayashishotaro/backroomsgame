@@ -119,7 +119,7 @@ const drop = (s: S, b: Boss) => {
 /** Up, over, and down on a mark that was shown before. */
 function* fall(s: S, b: Boss, o: { r: number; dmg: number; dur: number; up: number; warn: number; spin?: number }): Script {
   const [x, z] = s.lead(0.45);
-  s.zone({ shape: 'circle', x, z, yaw: 0, r: o.r, w: 0, warn: o.warn, dmg: o.dmg, knock: 13, up: 6, color: HOT, snd: 'boom', then: () => {
+  s.zone({ shape: 'circle', x, z, yaw: 0, r: o.r, w: 0, top: 7, warn: o.warn, dmg: o.dmg, knock: 13, up: 6, color: HOT, snd: 'boom', then: () => {
     blast(s, x, z, o.r);
     s.wave(x, z, { speed: 11, max: 18, dmg: 14, color: GOLD });
   } });
@@ -186,7 +186,7 @@ export const sage: Record<string, MoveFn> = {
       const [dx, dz] = fwd(b.yaw, go);
       const [x, z] = s.inside(b.x + dx, b.z + dz, b.def.margin);
       const warn = k ? 0.42 : 0.62;
-      s.zone({ shape: 'fan', x, z, yaw: b.yaw, r: 6.4, w: 2.6, warn, dmg: 18, knock: 5, up: 2, color: GOLD, snd: null });
+      s.zone({ shape: 'fan', x, z, yaw: b.yaw, r: 6.4, w: 2.6, top: 4.5, warn, dmg: 18, knock: 5, up: 2, color: GOLD, snd: null });
       if (go > 0.3) s.glide(b, x, z, warn * 0.8);
       yield warn - 0.07;
       s.pose(b, left ? 'cutL' : 'cutR', 24);
@@ -197,7 +197,7 @@ export const sage: Record<string, MoveFn> = {
     }
     s.pose(b, 'lift', 13);
     b.yaw = s.face(b);
-    s.zone({ shape: 'line', x: b.x, z: b.z, yaw: b.yaw, r: 11, w: 2.6, warn: 0.66, dmg: 28, knock: 10, up: 5, color: HOT, snd: 'boom', then: () => {
+    s.zone({ shape: 'line', x: b.x, z: b.z, yaw: b.yaw, r: 11, w: 2.6, top: 6, warn: 0.66, dmg: 28, knock: 10, up: 5, color: HOT, snd: 'boom', then: () => {
       const [dx, dz] = fwd(b.yaw, 5);
       s.wave(b.x + dx, b.z + dz, { speed: 9, max: 9, dmg: 12, color: GOLD });
     } });
@@ -227,8 +227,8 @@ export const sage: Record<string, MoveFn> = {
       b.track = false;
       b.yaw = s.face(b);
       const last = k === n - 1;
-      s.zone({ shape: 'line', x: b.x, z: b.z, yaw: b.yaw, r: 28, w: 2, warn: 0.62, dmg: 27, knock: 12, up: 3, color: HOT, snd: null });
-      if (last && b.phase) for (const q of [-0.42, 0.42]) s.zone({ shape: 'line', x: b.x, z: b.z, yaw: b.yaw + q, r: 26, w: 1.8, warn: 0.95, dmg: 24, knock: 12, up: 3, color: HOT, snd: null });
+      s.zone({ shape: 'line', x: b.x, z: b.z, yaw: b.yaw, r: 28, w: 2, top: 4, warn: 0.62, dmg: 27, knock: 12, up: 3, color: HOT, snd: null });
+      if (last && b.phase) for (const q of [-0.42, 0.42]) s.zone({ shape: 'line', x: b.x, z: b.z, yaw: b.yaw + q, r: 26, w: 1.8, top: 4, warn: 0.95, dmg: 24, knock: 12, up: 3, color: HOT, snd: null });
       stretch(b.mesh, 28);
       yield 0.55;
       s.pose(b, 'lunge', 34);
@@ -290,7 +290,7 @@ export const sage: Record<string, MoveFn> = {
       const yaw = (b.yaw = s.face(b));
       const len = Math.min(26, s.dist(b) + 7);
       const [x0, z0] = [b.x, b.z];
-      s.zone({ shape: 'line', x: x0, z: z0, yaw, r: len, w: 3.4, warn: 0.62, dmg: 34, knock: 12, up: 5, color: HOT, snd: null });
+      s.zone({ shape: 'line', x: x0, z: z0, yaw, r: len, w: 3.4, top: 4.5, warn: 0.62, dmg: 34, knock: 12, up: 5, color: HOT, snd: null });
       yield 0.57;
       s.afterimage(b, 0.5, HOT);
       s.pose(b, 'flash', 30);
@@ -306,7 +306,7 @@ export const sage: Record<string, MoveFn> = {
       // The ground remembers a moment later.
       for (let i = 0; i * 3.4 < len - 2; i++) {
         const [ax, az] = fwd(yaw, 2 + i * 3.4);
-        s.zone({ shape: 'circle', x: x0 + ax, z: z0 + az, yaw: 0, r: 2.1, w: 0, warn: 0.75 + i * 0.05, dmg: 16, knock: 6, color: HOT, snd: i % 3 ? null : 'boom' });
+        s.zone({ shape: 'circle', x: x0 + ax, z: z0 + az, yaw: 0, r: 2.1, w: 0, top: 4, warn: 0.75 + i * 0.05, dmg: 16, knock: 6, color: HOT, snd: i % 3 ? null : 'boom' });
       }
       yield k < Math.min(1, b.phase) ? 0.5 : 0.9;
     }
@@ -315,7 +315,7 @@ export const sage: Record<string, MoveFn> = {
   *pillar(s, b) {
     b.track = false;
     s.pose(b, 'planted', 12);
-    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 3.4, w: 0, warn: 0.6, dmg: 20, knock: 11, up: 5, color: GOLD, snd: 'stomp' });
+    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 3.4, w: 0, top: 8.5, warn: 0.6, dmg: 20, knock: 11, up: 5, color: GOLD, snd: 'stomp' });
     yield 0.6;
     s.pose(b, 'atop', 16);
     yield* ride(s, b, 7.5, 0.5);
@@ -382,7 +382,7 @@ export const sage: Record<string, MoveFn> = {
       s.pose(b, left ? 'windR' : 'windL', 30);
       puff(s, x, 0, z, 0.8);
       b.ghost = 1;
-      s.zone({ shape: 'fan', x, z, yaw: b.yaw, r: 6.4, w: 2.5, warn: 0.6, dmg: 23, knock: 9, up: 3, color: GOLD, snd: null });
+      s.zone({ shape: 'fan', x, z, yaw: b.yaw, r: 6.4, w: 2.5, top: 4.5, warn: 0.6, dmg: 23, knock: 9, up: 3, color: GOLD, snd: null });
       s.note(b, 'bell', 196 + k * 24, 0.5);
       yield 0.53;
       s.pose(b, left ? 'cutL' : 'cutR', 26);
@@ -417,7 +417,7 @@ export const sage: Record<string, MoveFn> = {
       for (const d of all) {
         aim(d);
         d.want = 'draw';
-        s.zone({ shape: 'line', x: d.x, z: d.z, yaw: d.yaw, r: 16, w: 1.7, warn: 0.7, dmg: 20, knock: 8, up: 3, color: GOLD, snd: null, then: () => {
+        s.zone({ shape: 'line', x: d.x, z: d.z, yaw: d.yaw, r: 16, w: 1.7, top: 3.5, warn: 0.7, dmg: 20, knock: 8, up: 3, color: GOLD, snd: null, then: () => {
           d.want = 'lunge';
           d.rate = 30;
           s.say(d, 'spaan', 1);
@@ -433,7 +433,7 @@ export const sage: Record<string, MoveFn> = {
     for (const d of four) {
       aim(d);
       if (d !== b) Object.assign(d, { want: 'lift', rate: 12 });
-      s.zone({ shape: 'line', x: d.x, z: d.z, yaw: d.yaw, r: 13, w: 2.4, warn: 0.95, dmg: 26, knock: 9, up: 5, color: HOT, snd: d === b ? 'boom' : null });
+      s.zone({ shape: 'line', x: d.x, z: d.z, yaw: d.yaw, r: 13, w: 2.4, top: 5, warn: 0.95, dmg: 26, knock: 9, up: 5, color: HOT, snd: d === b ? 'boom' : null });
     }
     yield 0.87;
     s.pose(b, 'smash', 26);
@@ -468,7 +468,7 @@ export const sage: Record<string, MoveFn> = {
     }
     b.track = false;
     s.pose(b, 'planted', 14);
-    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 7, w: 0, warn: 0.95, dmg: 26, knock: 13, up: 6, color: GOLD, snd: 'boom', then: () => {
+    s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 7, w: 0, top: 7, warn: 0.95, dmg: 26, knock: 13, up: 6, color: GOLD, snd: 'boom', then: () => {
       blast(s, b.x, b.z, 7);
       for (let i = 0; i < 3; i++) s.wave(b.x, b.z, { speed: 12, max: 30, dmg: 14, delay: i * 0.62, color: GOLD });
     } });

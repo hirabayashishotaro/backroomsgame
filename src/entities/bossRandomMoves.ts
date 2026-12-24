@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { hash01, hashString } from '../core/rng';
-import { BOOST } from './bossDefs';
+import { BOOST, SKY } from './bossDefs';
 import type { BossGenome, BossShape } from './bossGenome';
 import { starGeometry } from './bossModels';
 import { LOB_R, type Boss, type BossSystem } from './bossSystem';
@@ -56,6 +56,8 @@ export function randomMoves(g: BossGenome): Record<string, MoveFn> {
   const SC = [0, 3, 5, 7, 10, 12, 15];
   const play = (s: S, b: Boss, i: number, dur = 0.4) => s.note(b, g.note, g.root * Math.pow(2, SC[((i % 7) + 7) % 7] / 12), dur);
   const reach = 6.2 + k * 2.6;
+  /** How high its own blows reach. */
+  const high = Math.max(3.5, g.topY * k);
   const falling = () => {
     const o = thing(g, 0.8);
     for (const c of o.children) c.position.y = 0.9;
@@ -195,7 +197,7 @@ export function randomMoves(g: BossGenome): Record<string, MoveFn> {
             const [u, d] = [i * q, j * q + q / 2];
             const [x, z] = [ox + Math.cos(turn) * u + Math.sin(turn) * d, oz - Math.sin(turn) * u + Math.cos(turn) * d];
             if (Math.hypot(x, z) > s.host.round() - 0.5) continue;
-            s.zone({ shape: 'line', x, z, yaw: turn, r: q, w: q, warn: 1.1, dmg: 22, up: 5, color: i % 2 ? g.fx : g.fx2, snd: first ? 'boom' : null });
+            s.zone({ shape: 'line', x, z, yaw: turn, r: q, w: q, top: 6, warn: 1.1, dmg: 22, up: 5, color: i % 2 ? g.fx : g.fx2, snd: first ? 'boom' : null });
             first = false;
           }
         yield 1.15;
@@ -214,7 +216,7 @@ export function randomMoves(g: BossGenome): Record<string, MoveFn> {
         const [dx, dz] = fwd(yaw, 30);
         for (let i = -n; i <= n; i++) {
           const o = i * w * 2;
-          s.zone({ shape: 'line', x: p.x + sx * o - dx, z: p.z + sz * o - dz, yaw, r: 60, w, warn: 1.1, dmg: 24, color: i % 2 ? g.fx : g.fx2, snd: i ? null : 'thunder' });
+          s.zone({ shape: 'line', x: p.x + sx * o - dx, z: p.z + sz * o - dz, yaw, r: 60, w, top: SKY, warn: 1.1, dmg: 24, color: i % 2 ? g.fx : g.fx2, snd: i ? null : 'thunder' });
         }
         play(s, b, q * 3, 0.8);
         yield 1.0;
@@ -227,7 +229,7 @@ export function randomMoves(g: BossGenome): Record<string, MoveFn> {
         b.track = false;
         const yaw = s.face(b);
         b.yaw = yaw;
-        s.zone({ shape: 'fan', x: b.x, z: b.z, yaw, r: reach, w: v('sweep', 0, 2.4, 3.4), warn: 1.05 - n * 0.2, dmg: 27, knock: 12, color: g.fx, snd: 'spaan' });
+        s.zone({ shape: 'fan', x: b.x, z: b.z, yaw, r: reach, w: v('sweep', 0, 2.4, 3.4), top: high, warn: 1.05 - n * 0.2, dmg: 27, knock: 12, color: g.fx, snd: 'spaan' });
         yield 0.95 - n * 0.2;
         s.pose(b, 'cut', 16);
         yield 0.5;
@@ -243,7 +245,7 @@ export function randomMoves(g: BossGenome): Record<string, MoveFn> {
         b.yaw = yaw;
         const [dx, dz] = fwd(yaw, 3 + k * 1.6);
         const [x, z] = [b.x + dx, b.z + dz];
-        s.zone({ shape: 'circle', x, z, yaw: 0, r: v('slam', 0, 4.8, 6), w: 0, warn: 0.95, dmg: 32, knock: 13, up: 6, color: g.fx, snd: 'stomp', then: () => s.wave(x, z, { speed: 10, max: 22, dmg: 14, color: g.fx2 }) });
+        s.zone({ shape: 'circle', x, z, yaw: 0, r: v('slam', 0, 4.8, 6), w: 0, top: high, warn: 0.95, dmg: 32, knock: 13, up: 6, color: g.fx, snd: 'stomp', then: () => s.wave(x, z, { speed: 10, max: 22, dmg: 14, color: g.fx2 }) });
         yield 0.83;
         s.pose(b, 'slam', 20);
         yield 0.75;
@@ -254,7 +256,7 @@ export function randomMoves(g: BossGenome): Record<string, MoveFn> {
     *spin(s, b) {
       b.track = false;
       s.pose(b, 'coil', 8);
-      s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: reach * 0.92, w: 0, warn: 1.0, dmg: 25, knock: 14, up: 5, color: g.fx, snd: 'spaan' });
+      s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: reach * 0.92, w: 0, top: high * 0.7, warn: 1.0, dmg: 25, knock: 14, up: 5, color: g.fx, snd: 'spaan' });
       yield 0.85;
       s.pose(b, 'fly', 16);
       const y0 = b.yaw;
@@ -293,7 +295,7 @@ export function randomMoves(g: BossGenome): Record<string, MoveFn> {
         b.track = false;
         b.yaw = s.face(b);
         s.pose(b, 'fly', 10);
-        s.zone({ shape: 'circle', x, z, yaw: 0, r: v('leap', 1, 4.6, 5.8), w: 0, warn: 1.0, dmg: 28, knock: 12, up: 6, color: g.fx, snd: 'stomp', then: () => s.wave(x, z, { speed: 10, max: 20, dmg: 14, color: g.fx2 }) });
+        s.zone({ shape: 'circle', x, z, yaw: 0, r: v('leap', 1, 4.6, 5.8), w: 0, top: high, warn: 1.0, dmg: 28, knock: 12, up: 6, color: g.fx, snd: 'stomp', then: () => s.wave(x, z, { speed: 10, max: 20, dmg: 14, color: g.fx2 }) });
         s.glide(b, x, z, 1.0, 5.5);
         yield 1.04;
         s.pose(b, 'slam', 16);
@@ -346,7 +348,7 @@ export function randomMoves(g: BossGenome): Record<string, MoveFn> {
       s.pose(b, 'cast', 5);
       s.note(b, g.note, g.root / 2, 2.6);
       s.pull(b, 2.8, v('vortex', 0, 3.9, 4.5));
-      s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 8, w: 0, warn: 2.9, dmg: 34, knock: 14, up: 7, color: g.fx, snd: 'stomp' });
+      s.zone({ shape: 'circle', x: b.x, z: b.z, yaw: 0, r: 8, w: 0, top: 5, warn: 2.9, dmg: 34, knock: 14, up: 7, color: g.fx, snd: 'stomp' });
       for (let i = 0; i < 44; i++) {
         const a = Math.random() * TAU;
         const r = 6 + Math.random() * 14;
@@ -425,7 +427,7 @@ export function randomMoves(g: BossGenome): Record<string, MoveFn> {
         const half = Math.sqrt(Math.max(0, R * R - f * f));
         for (const [a, e] of [[-half, Math.min(half, gap - 2.7)], [Math.max(-half, gap + 2.7), half]]) {
           if (e - a < 1) continue;
-          s.zone({ shape: 'line', x: fx * f + sx * a, z: fz * f + sz * a, yaw: yaw - Math.PI / 2, r: e - a, w: 4, warn: 1.5, dmg: 25, knock: 11, up: 5, color: i % 2 ? g.fx : g.fx2, snd: i % 3 ? null : 'whoosh' });
+          s.zone({ shape: 'line', x: fx * f + sx * a, z: fz * f + sz * a, yaw: yaw - Math.PI / 2, r: e - a, w: 4, top: 4, warn: 1.5, dmg: 25, knock: 11, up: 5, color: i % 2 ? g.fx : g.fx2, snd: i % 3 ? null : 'whoosh' });
         }
         if (i === 3) s.pose(b, 'slam', 8);
         yield 0.2;
@@ -442,7 +444,7 @@ export function randomMoves(g: BossGenome): Record<string, MoveFn> {
       for (let q = 0; q < 3; q++) {
         play(s, b, q * 2, 1.4);
         const c = q === 2 ? n + 3 : n;
-        for (let i = 0; i < c; i++) s.zone({ shape: 'line', x: b.x, z: b.z, yaw: base + (q % 2 ? Math.PI / n : 0) + (i * TAU) / c, r: 44, w: q === 2 ? 2.4 : 3.2, warn: 1.05, dmg: 26, color: q % 2 ? g.fx2 : g.fx, snd: i ? null : 'thunder' });
+        for (let i = 0; i < c; i++) s.zone({ shape: 'line', x: b.x, z: b.z, yaw: base + (q % 2 ? Math.PI / n : 0) + (i * TAU) / c, r: 44, w: q === 2 ? 2.4 : 3.2, top: SKY, warn: 1.05, dmg: 26, color: q % 2 ? g.fx2 : g.fx, snd: i ? null : 'thunder' });
         s.pose(b, q % 2 ? 'raise' : 'slam', 12);
         yield 1.15;
       }

@@ -377,3 +377,29 @@ export function inZone(z: ZoneShape, px: number, pz: number, pad = 0.2): boolean
   if (z.shape === 'line') return f > -pad && f < z.r + pad && Math.abs(s) < z.w / 2 + pad;
   return d < z.r + pad && Math.abs(Math.atan2(s, f)) < z.w / 2 + pad / Math.max(0.5, d);
 }
+
+/** For techniques that reach from the ground to the sky (lightning, pillars of light). */
+export const SKY = 40;
+/** What clears a blow that keeps to the ground. */
+export const LOW = 2.2;
+
+/** A body: its feet, and how tall it is. */
+export interface Upright {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  h: number;
+}
+
+/** Is a body caught by a strike on this ground that reaches `top` m up? With `dome` it is a blast: a ball of the zone's own radius. */
+export function struckBy(z: ZoneShape, m: Upright, top: number, dome = false): boolean {
+  if (m.y < LOW && inZone(z, m.x, m.z, 0.2 + m.r)) return true;
+  if (dome) return Math.hypot(m.x - z.x, Math.max(0, m.y - 0.8), m.z - z.z) < z.r + 0.2 + m.r;
+  return m.y < top && inZone(z, m.x, m.z, 0.2 + m.r);
+}
+
+/** Is a body touched by a ball at (x, y, z)? */
+export function touches(x: number, y: number, z: number, r: number, m: Upright): boolean {
+  return Math.hypot(m.x - x, Math.max(m.y - y, 0, y - m.y - m.h), m.z - z) < r + 0.32 + m.r;
+}

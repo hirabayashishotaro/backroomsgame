@@ -7,11 +7,11 @@ import { hashString } from '../core/rng';
 import { bossGenome } from './bossGenome';
 
 /** The bosses made by hand. */
-export type NamedBoss = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer' | 'gunner' | 'sage' | 'elder';
+export type NamedBoss = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer' | 'gunner' | 'sage' | 'elder' | 'shade';
 /** ... and the ones put together from a number (bossGenome.ts). */
 export type RandomBoss = `rnd${number}`;
 export type BossId = NamedBoss | RandomBoss;
-export const BOSS_IDS: NamedBoss[] = ['saint', 'drifter', 'clown', 'piper', 'surfer', 'gunner', 'sage', 'elder'];
+export const BOSS_IDS: NamedBoss[] = ['saint', 'drifter', 'clown', 'piper', 'surfer', 'gunner', 'sage', 'elder', 'shade'];
 export const isRandomBoss = (id: string): id is RandomBoss => /^rnd\d+$/.test(id);
 
 /** What the boss can tell about the fight right now. */
@@ -71,13 +71,15 @@ export interface BossDef {
   agile?: boolean;
   /** Dodges it has in hand, if not the usual number. */
   dodges?: number;
+  /** Its own course of the fight: health at which it changes, and speed, pauses (s) and distance (m) in each part (default: PHASES, HASTE, REST, `keep`). */
+  pace?: { at: [number, number]; haste: number[]; rest: number[]; keep: number[] };
   hitboxes: BossHitBox[];
   moves: MoveDef[];
 }
 
 /** Health at which a boss changes: it roars, speeds up and gets new techniques. */
 export const PHASES = [0.65, 0.33];
-export const phaseOf = (hp: number): number => PHASES.filter((p) => hp <= p).length;
+export const phaseOf = (hp: number, at: readonly number[] = PHASES): number => at.filter((p) => hp <= p).length;
 /** Pause between techniques (s) and speed-up, by phase. */
 export const REST = [1.7, 1.2, 0.8];
 export const HASTE = [1, 1.12, 1.25];
@@ -309,6 +311,37 @@ export const BOSSES: Record<NamedBoss, BossDef> = {
       { id: 'dice', name: '賽の目斬り', fit: (s) => (s.hp <= PHASES[0] ? 1.0 + (s.still > 3 ? 1.2 : 0) : 0) },
       { id: 'cleave', name: '兜割り', fit: (s) => (s.hp <= PHASES[0] ? 1.2 * band(s.dist, 5, 30) : 0) },
       { id: 'thousand', name: '千の太刀', fit: (s) => (s.hp <= PHASES[1] ? 1.9 : 0) },
+    ],
+  },
+  // You (bossShade.ts): guns and staff until half its health, then the sword.
+  shade: {
+    id: 'shade',
+    name: '闇の自分',
+    hint: '自分とまったく同じ姿で、足元に黒い靄をまとって立っている。拳銃・散弾銃・ロケット・杖を持ちかえて撃ち、風切り・瞬歩・天駆けも使う。深手を負うと剣を抜き、別人のような速さで間合いを詰めてくる。消えたら、背中に気をつけること。',
+    hp: 8800,
+    scale: 1,
+    walk: 5.4,
+    keep: 9,
+    margin: 1.2,
+    body: 0.7,
+    agile: true,
+    dodges: 2,
+    pace: { at: [0.5, 0.25], haste: [1, 1.3, 1.42], rest: [1.4, 0.7, 0.5], keep: [9, 3.6, 3.2] },
+    hitboxes: [
+      { f: 0, y0: 0, y1: 1.5, r: 0.36, d: 0.3, head: false },
+      { f: 0, y0: 1.5, y1: 1.88, r: 0.2, d: 0.2, head: true },
+    ],
+    moves: [
+      { id: 'pistol', name: '拳銃の三点撃ち', fit: (s) => 1.3 * band(s.dist, 5, 40) * (s.hp > 0.5 ? 1 : 0.15) },
+      { id: 'shotgun', name: '散弾', fit: (s) => 2.2 * band(s.dist, 0, 7, 4) * (s.hp > 0.5 ? 1 : 0.15) },
+      { id: 'rocket', name: 'ロケット弾', fit: (s) => 1.2 * band(s.dist, 8, 60) * (s.hp > 0.5 ? 1 : 0.2) },
+      { id: 'staff', name: '杖の落雷', fit: (s) => (1.0 + (s.still > 3 ? 1.0 : 0)) * (s.hp > 0.5 ? 1 : 0.25) },
+      { id: 'dashcut', name: '風切り', fit: (s) => (s.hp > 0.5 ? 0.8 : 1.6) * band(s.dist, 4, 40) },
+      { id: 'blink', name: '瞬歩', fit: (s) => (s.hp > 0.5 ? 0.7 : 1.3) + (s.far > 4 ? 1.2 : 0) },
+      { id: 'skystep', name: '天駆け', fit: (s) => (s.hp > 0.5 ? 0.8 : 1.1) + (s.still > 3 ? 0.6 : 0) },
+      { id: 'combo', name: '剣の連ね斬り', fit: (s) => (s.hp <= 0.5 ? 0.3 + 2.4 * band(s.dist, 0, 9, 4) : 0) },
+      { id: 'blades', name: '光の刃', fit: (s) => (s.hp <= 0.5 ? 1.2 * band(s.dist, 6, 40) : 0) },
+      { id: 'onslaught', name: '闇の乱舞', fit: (s) => (s.hp <= 0.25 ? 1.9 : 0) },
     ],
   },
 };

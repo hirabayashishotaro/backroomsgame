@@ -319,7 +319,9 @@ export class CombatLab {
         this.cb.resume();
       });
     const hp = row(t('lab.bossHealth'));
-    for (const [k, n] of [[1, 1], [0.6, 2], [0.3, 3]]) pick(hp, t('lab.bossPhase', { p: Math.round(k * 100), n }), o.bossHealth === k, () => (o.bossHealth = k));
+    // (Just past each point where this boss changes.)
+    const at = bossDef(o.boss).pace?.at ?? [0.65, 0.35];
+    for (const [k, n] of [[1, 1], [at[0] - 0.05, 2], [at[1] - 0.05, 3]]) pick(hp, t('lab.bossPhase', { p: Math.round(k * 100), n }), o.bossHealth === k, () => (o.bossHealth = k));
     const where = row(t('lab.bossWhere'));
     pick(where, t('lab.random'), o.bossTheme === null, () => (o.bossTheme = null));
     for (const th of ARENA_THEMES) pick(where, t('lab.arena.' + th), o.bossTheme === th, () => (o.bossTheme = th));

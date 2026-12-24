@@ -8,6 +8,7 @@ import { BOOST, isRandomBoss, SKY, type BossId, type NamedBoss } from './bossDef
 import { bossGenome } from './bossGenome';
 import { gunner } from './bossGunnerMoves';
 import { elder } from './bossElderMoves';
+import { shade } from './bossShadeMoves';
 import { sage } from './bossSageMoves';
 import { randomMoves } from './bossRandomMoves';
 import { LOB_R } from './bossSystem';
@@ -872,6 +873,6 @@ const surfer: Record<string, MoveFn> = {
   },
 };
 
-export const MOVES: Record<NamedBoss, Record<string, MoveFn>> = { saint, drifter, clown, piper, surfer, gunner, sage, elder };
+export const MOVES: Record<NamedBoss, Record<string, MoveFn>> = { saint, drifter, clown, piper, surfer, gunner, sage, elder, shade };
 
 export const movesOf = (id: BossId): Record<string, MoveFn> => (isRandomBoss(id) ? randomMoves(bossGenome(id)) : MOVES[id]);

@@ -449,6 +449,41 @@ const EMBLEMS: Record<string, (c: CanvasRenderingContext2D) => void> = {
     for (const [x, y, r] of [[-18, 34, 9], [-4, 30, 12], [12, 32, 10], [24, 36, 7]]) c.moveTo(x + r, y), c.arc(x, y, r, 0, 7);
     c.fill();
   },
+  // One and the same person, half in light and half dark, over crossed blades.
+  shade(c) {
+    for (const s of [-1, 1]) {
+      c.save();
+      c.rotate(s * 0.75);
+      c.fillRect(-3, -52, 6, 104);
+      c.fillRect(-11, 28, 22, 5);
+      c.restore();
+    }
+    const figure = (grow: number) => {
+      c.beginPath();
+      c.arc(0, -17, 17 + grow, 0, 7);
+      c.fill();
+      c.beginPath();
+      c.moveTo(-30 - grow, 40 + grow);
+      c.bezierCurveTo(-30 - grow, 10 - grow, -16, 4 - grow, 0, 4 - grow);
+      c.bezierCurveTo(16, 4 - grow, 30 + grow, 10 - grow, 30 + grow, 40 + grow);
+      c.fill();
+    };
+    c.fillStyle = '#2a0c10';
+    figure(5);
+    c.fillStyle = '#ffd060';
+    figure(0);
+    c.save();
+    c.beginPath();
+    c.rect(0, -60, 60, 120);
+    c.clip();
+    c.fillStyle = '#2a0c10';
+    figure(-4.5);
+    c.restore();
+    c.fillStyle = '#2a0c10';
+    c.fillRect(-11, -20, 6, 5);
+    c.fillStyle = '#ffd060';
+    c.fillRect(5, -20, 6, 5);
+  },
   // A horse's skull before a sword.
   elder(c) {
     c.save();

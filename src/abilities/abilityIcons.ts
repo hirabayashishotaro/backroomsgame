@@ -148,6 +148,17 @@ const MOVES: Record<string, string> = {
   'gunner/saucer': at(24, 14, saucer, 0, 1.15) + at(12, 33, bomb, 0, 0.55) + at(25, 38, bomb, 0, 0.55) + at(37, 32, bomb, 0, 0.55),
   'gunner/strafe': at(28, 14, saucer, 0, 1.05) + lines([10, 18], 1, 8) + s('M20 23L14 41M28 23L25 43M36 23L36 41', 2.6),
   // sage
+  // shade
+  'shade/pistol': at(20, 27, gun, 0, 1.15) + s('M36 13H45M36 20H45M36 27H45', 2.8),
+  'shade/shotgun': f('M3 21H19V27H11L8 33H3Z') + s('M22 24H26M24 18L43 7M25 21L45 16M25 24H46M25 27L45 32M24 30L43 41', 2.6),
+  'shade/rocket': at(17, 31, f('M-5 13V-6Q-4 -13 0 -17Q4 -13 5 -6V13Z') + f('M-5 5L-10 14H-5ZM5 5L10 14H5Z'), 45, 0.95) + at(37, 12, boom, 0, 0.55) + s('M4 36L9 31M12 44L17 39', 2.4, 0.7),
+  'shade/staff': s('M7 43L21 17', 4) + ring(23, 12, 6, 2.6) + dot(23, 12, 2.6) + at(37, 29, bolt, 0, 0.95),
+  'shade/dashcut': s('M4 40L44 8', 4) + f('M44 8L30 12L38 20Z') + at(17, 15, runner, 0, 0.72) + s('M24 42L40 28M34 43L44 34', 2.4, 0.7),
+  'shade/blink': at(12, 25, man, 0, 0.85).replace('<g ', '<g opacity="0.35" ') + at(36, 25, man, 0, 0.95) + at(24, 24, spark, 0, 0.9) + s('M19 8H29M19 41H29', 2.2, 0.6),
+  'shade/skystep': at(24, 17, man, 0, 0.9) + s('M15 43V34M24 46V35M33 43V34', 3) + s('M8 20L13 13L18 20M30 20L35 13L40 20', 2.6, 0.7),
+  'shade/combo': at(24, 24, sword, 45, 1.1) + s('M6 14Q8 5 18 5M42 34Q40 43 30 43M5 24Q4 40 18 43', 2.8),
+  'shade/blades': s('M10 7Q26 24 10 41', 4) + s('M23 10Q37 24 23 38', 3.2, 0.8) + s('M35 14Q46 24 35 34', 2.6, 0.6),
+  'shade/onslaught': at(24, 24, man, 0, 0.8) + s('M4 10L44 38M4 38L44 10M24 2V9M24 41V46', 2.8) + ring(24, 24, 20, 2, 0.5),
   'sage/chain': at(24, 24, staff, 45, 1) + at(24, 24, staff, -45, 1) + ring(24, 24, 19, 2, 0.6),
   'sage/slam': at(29, 20, staff, 40, 0.95) + s('M8 26Q6 8 22 6', 2.6, 0.7) + at(16, 38, boom, 0, 0.45) + s('M27 42H43', 2.6),
   'sage/thrust': s('M3 24H36', 5) + f('M35 15L46 24L35 33Z') + s('M8 15V33M15 17V31', 2.6),
@@ -194,7 +205,7 @@ const MOVES: Record<string, string> = {
   star: polar(8, (d) => `<g transform="rotate(${d} 24 24)">${f(d % 90 ? 'M22.6 20L24 9L25.4 20Z' : 'M21.4 20L24 2L26.6 20Z')}</g>`) + dot(24, 24, 5),
   storm: at(24, 14, cloud, 0, 1.15) + at(24, 33, bolt, 0, 0.75) + s('M12 26L9 34M15 34L12 42M38 26L35 34M37 37L35 43', 2.6),
 };
-const PLAIN = 'saint drifter clown piper surfer gunner sage elder'.split(' ');
+const PLAIN = 'saint drifter clown piper surfer gunner sage elder shade'.split(' ');
 
 /** The drawing's inside, or null if there is none for it. */
 export function iconArt(id: AbilityId): string | null {

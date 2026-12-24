@@ -27,6 +27,7 @@ import { waterTime } from './systems/water';
 import { ENDING_LEVEL, EscapeProgress, LECTURE_LEVEL, SAFE_LEVEL, isEndingLevel, type EscapeStage } from './systems/escape';
 import { LECTURE_T, LectureEnding, type Slide } from './world/lectureEnding';
 import { ModelViewer } from './ui/modelViewer';
+import { shadeLook } from './entities/bossShade';
 import { BOSS_IDS, bossDef, bossKey, bossOf, type BossId } from './entities/bossDefs';
 import type { Boss } from './entities/bossSystem';
 import { creatureMesh } from './entities/creature';
@@ -325,6 +326,7 @@ export class Game {
   readonly history: string[] = [];
 
   constructor(container: HTMLElement, opts: LaunchOptions) {
+    shadeLook.skin = () => this.profile.data.skin;
     this.settings = loadSettings();
     const seedStr = opts.seed ?? this.settings.worldSeed;
     // A random world seed is allowed here (it is not world generation itself).

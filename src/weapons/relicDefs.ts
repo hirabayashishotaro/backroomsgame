@@ -27,12 +27,13 @@ const RAW: Record<string, number> = {
   'saint:stars': 720, 'saint:sweep': 580, 'saint:thrust': 330, 'saint:rain': 760, 'saint:gaze': 240, 'saint:veil': 580, 'saint:starfall': 290, 'saint:judgement': 660,
   'sage:chain': 840, 'sage:slam': 630, 'sage:thrust': 800, 'sage:sweep': 540, 'sage:flash': 960, 'sage:pillar': 970, 'sage:ring': 380, 'sage:cloud': 690, 'sage:doubles': 1180, 'sage:golden': 810,
   'elder:gallop': 920, 'elder:trample': 860, 'elder:buck': 800, 'elder:skyrun': 970, 'elder:iai': 770, 'elder:afterglow': 280, 'elder:frost': 430, 'elder:dice': 260, 'elder:cleave': 620, 'elder:thousand': 1020,
+  'shade:pistol': 380, 'shade:shotgun': 720, 'shade:rocket': 950, 'shade:staff': 1150, 'shade:dashcut': 660, 'shade:blink': 600, 'shade:skystep': 310, 'shade:combo': 790, 'shade:blades': 720, 'shade:onslaught': 1030,
   'surfer:abyss': 790, 'surfer:carve': 540, 'surfer:spray': 640, 'surfer:cutback': 390, 'surfer:cutter': 530, 'surfer:aerial': 330, 'surfer:tsunami': 290, 'surfer:orbs': 720,
   'rnd:volley': 680, 'rnd:bloom': 290, 'rnd:tiles': 460, 'rnd:sweep': 560, 'rnd:leap': 580, 'rnd:charge': 800, 'rnd:vortex': 510, 'rnd:beam': 220, 'rnd:wall': 280, 'rnd:star': 650, 'rnd:fan': 410, 'rnd:lanes': 720, 'rnd:spikes': 830, 'rnd:pulses': 480, 'rnd:seekers': 830, 'rnd:storm': 1200, 'rnd:spin': 390, 'rnd:slam': 670, 'rnd:lob': 710, 'rnd:blink': 390, 'rnd:spiral': 300, 'rnd:rain': 820,
 };
 
 /** Fought at arm's length: the echo steps up to the enemy first. */
-const CLOSE = new Set(['tail', 'hammer', 'sweep', 'spin', 'slam', 'kick', 'cutback', 'flank', 'vortex', 'stamp', 'chain', 'iai', 'buck', 'trample']);
+const CLOSE = new Set(['tail', 'hammer', 'sweep', 'spin', 'slam', 'kick', 'cutback', 'flank', 'vortex', 'stamp', 'chain', 'iai', 'buck', 'trample', 'shotgun', 'combo']);
 
 /** Two colours of each hand-made boss: its light, and its metal. */
 const COLORS: Record<NamedBoss, [number, number, number]> = {
@@ -44,6 +45,7 @@ const COLORS: Record<NamedBoss, [number, number, number]> = {
   gunner: [0xffa040, 0xf07a1e, 0x2e3440],
   sage: [0xffc850, 0xd8a03a, 0x3a1812],
   elder: [0x8fe8ff, 0xe6e0d0, 0x5a1f1a],
+  shade: [0xb07cff, 0x4a4458, 0x14101c],
 };
 
 export interface RelicInfo {
@@ -182,6 +184,19 @@ function look(boss: BossId, move: string): { glow: number; parts: Part[]; muzzle
     for (let i = 0; i < 6; i++) put('cone', [0.006, 0.1], [Math.cos(i) * 0.01, -0.05, 0.16 + Math.sin(i) * 0.01], i % 2 ? 0xd03a1c : 0x1b1420, [Math.PI / 2, 0, 0]);
     tip = -0.6;
     beads(-0.045, 0.03);
+  } else if (boss === 'shade') {
+    // The basic weapons, all in one piece of darkness: a sword's blade under a gun barrel, the staff's orb in the guard.
+    put('box', [0.032, 0.11, 0.045], [0, -0.05, 0.03], dark, [0.25, 0, 0]);
+    put('box', [0.045, 0.06, 0.18], [0, 0.03, -0.05], main);
+    put('cyl', [0.02, 0.3], [0, 0.05, -0.26], dark);
+    put('cyl', [0.028, 0.03], [0, 0.05, -0.41], main);
+    put('ball', [0.03], [0, 0.085, -0.05], light, undefined, true);
+    put('ring', [0.036, 0.005], [0, 0.085, -0.05], main, [Math.PI / 2, 0, 0]);
+    put('box', [0.01, 0.055, 0.46], [0, -0.005, -0.36], 0x2a2438);
+    put('box', [0.004, 0.008, 0.46], [0, -0.034, -0.36], light, undefined, true);
+    put('cone', [0.022, 0.09], [0, -0.005, -0.63], 0x2a2438);
+    tip = -0.6;
+    beads(-0.16, 0.036);
   } else if (g) {
     // Put together from the boss: its colours, its horns, what it throws.
     rod(0.13, -0.24, 0.015, g.color);

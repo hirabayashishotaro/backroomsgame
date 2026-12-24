@@ -8,6 +8,7 @@ import { PlayerController, type WorldQuery } from '../player/controller';
 import { groundHeight, rayBox, type WBox } from '../world/collision';
 import { ENTITIES, type EntityKind } from './entityDefs';
 import type { ChimeraGenome, ChimeraSound } from './chimera';
+import { shadeLook } from './bossShade';
 import { bossDef, phaseOf, type BossId } from './bossDefs';
 import { BossSystem, disposeTree, type Boss } from './bossSystem';
 import { BLAST_KNOCK, BLOATER, BOMBER, BOULDER, FANMAN, GIANT, GUST, NAMAHAGE, NAMAHAGE_DASH, PEEKER, WITCH, inSlash, chimeraReach, hurt, newBrain, think, type BrainState } from './brain';
@@ -512,7 +513,7 @@ export class EntitySystem {
     const def = bossDef(id);
     const brain = newBrain('boss');
     brain.hp = def.hp * health;
-    boss.phase = phaseOf(health);
+    boss.phase = phaseOf(health, def.pace?.at);
     this.entities.push({ kind: 'boss', boss, name: def.name, maxHp: def.hp, brain, body, mesh: boss.mesh, phase: 0, flash: 0, seen: false, voiceT: 2, stuck: 0, detour: 0, detourT: 0, lastStep: 0, tries: 0, freeT: 0, weave: 0, weaveF: 1 });
   }
 
@@ -1035,6 +1036,11 @@ export class EntitySystem {
     const s = this.spares.get(boss);
     if (!s) return buildEcho(boss);
     this.spares.delete(boss);
+    // (One of them wears what you wear: you may have changed since.)
+    if (s.userData.skin !== undefined && s.userData.skin !== shadeLook.skin()) {
+      disposeTree(s);
+      return buildEcho(boss);
+    }
     return s;
   }
 

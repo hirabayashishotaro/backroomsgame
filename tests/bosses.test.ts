@@ -4,6 +4,7 @@ import { BOOST, BOSSES, MAX_HIT, BOSS_IDS, bossDef, bossFromKey, bossKey, inZone
 import { bossGenome, TECHS } from '../src/entities/bossGenome';
 import { MOVES, movesOf } from '../src/entities/bossMoves';
 import { applyPose, buildBossMesh, posesOf } from '../src/entities/bossModels';
+import { shadeLook, wielded } from '../src/entities/bossShade';
 import { formOf } from '../src/entities/bossElder';
 import { BossSystem, type Boss, type BossHost } from '../src/entities/bossSystem';
 import { hurt, type BrainState } from '../src/entities/brain';
@@ -69,9 +70,9 @@ describe('the bosses', () => {
       const near = count({ ...calm, dist: 3 });
       const far = count({ ...calm, dist: 25, far: 8 });
       const low = count({ ...calm, hp: 0.2 });
-      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback', gunner: 'flank', sage: 'chain', elder: 'buck' }[id];
+      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback', gunner: 'flank', sage: 'chain', elder: 'buck', shade: 'shotgun' }[id];
       expect(near[melee]).toBeGreaterThan((far[melee] ?? 0) + 100);
-      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs', gunner: 'strafe', sage: 'golden', elder: 'thousand' }[id];
+      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs', gunner: 'strafe', sage: 'golden', elder: 'thousand', shade: 'onslaught' }[id];
       expect(low[late]).toBeGreaterThan(40);
       expect(count(calm)[late] ?? 0).toBe(0);
       expect(new Set([near, far, low].flatMap(Object.keys)).size).toBe(d.moves.length);
@@ -79,7 +80,7 @@ describe('the bosses', () => {
   });
 
   it('change at two points of their health', () => {
-    expect([1, 0.7, 0.5, 0.34, 0.1].map(phaseOf)).toEqual([0, 0, 1, 1, 2]);
+    expect([1, 0.7, 0.5, 0.34, 0.1].map((h) => phaseOf(h))).toEqual([0, 0, 1, 1, 2]);
   });
 
   it('marked ground covers what it shows', () => {
@@ -105,7 +106,7 @@ describe('the bosses', () => {
       g.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(g, true);
       const size = box.getSize(new THREE.Vector3());
-      if (id === 'gunner') expect(size.y).toBeLessThan(2.3);
+      if (id === 'gunner' || id === 'shade') expect(size.y).toBeLessThan(2.3);
       else expect(Math.max(size.y, size.z)).toBeGreaterThan(5);
       expect(box.min.y, id).toBeGreaterThan(-0.4);
     }
@@ -243,6 +244,7 @@ describe('the bosses', () => {
       gunner: ['burst', 'dive', 'bubbles'],
       sage: ['pillar'],
       elder: ['skyrun', 'gallop'],
+      shade: ['pistol', 'rocket', 'staff', 'dashcut', 'blades', 'skystep'],
     };
     for (const [id, moves] of Object.entries(sky)) for (const move of moves ?? []) expect(hang(id as BossId, move, 9), `${id} ${move}`).toBeGreaterThan(0);
   }, 20000);
@@ -401,6 +403,44 @@ describe('the bosses', () => {
     }
     expect(lines).toBeGreaterThanOrEqual(3);
     expect(first).toBeGreaterThan(1.8);
+  });
+
+  it('the dark self looks like you, fights with guns until half its health, then with the sword, faster and closer', () => {
+    shadeLook.skin = () => 'researcher';
+    const { sys, boss, player } = setup('shade', { pz: 12 });
+    shadeLook.skin = () => 'suit';
+    expect(boss.mesh.getObjectByName('helmet')).toBeDefined();
+    const run = (hp: number, secs: number) => {
+      const seen = new Set<string>();
+      let [near, n] = [0, 0];
+      for (let t = 0; t < secs; t += 1 / 30) {
+        // (Walking about the middle of the ring.)
+        player.x = Math.sin(t * 0.5) * 8;
+        player.z = Math.cos(t * 0.5) * 8;
+        step(sys, boss, hp);
+        if (!boss.move) near += Math.hypot(boss.x - player.x, boss.z - player.z), n++;
+        else if (boss.move !== 'enter') seen.add(boss.move);
+      }
+      return { seen, near: near / n };
+    };
+    const well = run(0.55, 120);
+    expect(boss.phase).toBe(0);
+    expect(['combo', 'blades', 'onslaught'].some((m) => well.seen.has(m))).toBe(false);
+    // (Which one comes when is chance; each is fired with the weapon it is named after.)
+    for (const a of ['pistol', 'shotgun', 'rocket', 'staff'] as const) {
+      const one = setup('shade');
+      one.sys.begin(one.boss, a, MOVES.shade[a](one.sys, one.boss));
+      step(one.sys, one.boss);
+      expect(wielded(one.boss.mesh)).toBe(a);
+    }
+    const hurt = run(0.45, 120);
+    expect(boss.phase).toBe(1);
+    expect(hurt.seen.has('roar')).toBe(true);
+    expect(hurt.seen.has('combo')).toBe(true);
+    expect(hurt.near).toBeLessThan(well.near - 0.8);
+    while (boss.move) step(sys, boss, 0.45);
+    expect(wielded(boss.mesh)).toBe('sword');
+    expect(BOSSES.shade.pace!.haste[1]).toBeGreaterThanOrEqual(1.3);
   });
 
   it('the ring of fire burns only where it burns, and can be jumped', () => {

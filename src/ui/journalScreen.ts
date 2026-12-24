@@ -3,6 +3,7 @@ import { layoutGraph, type Journal } from '../systems/journal';
 import { resolveLevel } from '../levels/registry';
 import { t } from './i18n';
 import { ModelViewer } from './modelViewer';
+import { shadeLook } from '../entities/bossShade';
 import { creatureHint, creatureMesh } from '../entities/creature';
 import { buildEntityMesh, disposeEntityMesh } from '../entities/models';
 import { ENTITIES, type EntityKind } from '../entities/entityDefs';
@@ -208,11 +209,13 @@ export class JournalScreen {
   }
 
   private thumb(c: BestiaryEntry): string | null {
-    if (!this.thumbs.has(c.key)) {
+    // (One of them looks like you: another picture for every outfit.)
+    const key = c.key === 'boss:shade' ? `${c.key}/${shadeLook.skin()}` : c.key;
+    if (!this.thumbs.has(key)) {
       if (!this.thumbViewer) this.thumbViewer = new ModelViewer(180, 180);
-      this.thumbs.set(c.key, this.thumbViewer.snapshot(this.modelOf(c), (o) => disposeEntityMesh(o as THREE.Group)));
+      this.thumbs.set(key, this.thumbViewer.snapshot(this.modelOf(c), (o) => disposeEntityMesh(o as THREE.Group)));
     }
-    return this.thumbs.get(c.key) ?? null;
+    return this.thumbs.get(key) ?? null;
   }
 
   /**

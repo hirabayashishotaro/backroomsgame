@@ -27,6 +27,7 @@ export function loadGLB(name: string): Promise<GLTF | null> {
 
 /** Replace a procedural group's children with the .glb scene once it loads. */
 export function swapInGLB(target: THREE.Group, name: string): void {
+  if (typeof document === 'undefined') return; // (unit tests: nothing to load from)
   void loadGLB(name).then((g) => {
     if (!g) return;
     const clone = g.scene.clone(true);

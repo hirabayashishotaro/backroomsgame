@@ -15,6 +15,7 @@ import { dive } from './bossGunnerMoves';
 import { buildSaucer } from './bossGunner';
 import { enterElder, turnElder } from './bossElderMoves';
 import { formOf, setForm } from './bossElder';
+import { enterShade, shadeAtEase, turnShade } from './bossShadeMoves';
 import { enterSage } from './bossSageMoves';
 import { applyPose, buildBossMesh, posesOf, type Pose } from './bossModels';
 import { movesOf } from './bossMoves';
@@ -335,7 +336,9 @@ export function disposeTree(o: THREE.Object3D): void {
   o.removeFromParent();
 }
 
-const hasteOf = (b: Boss) => HASTE[b.phase] * (b.tempo ?? 1) * (b.boost > 0 ? BOOST.haste : 1);
+const paceOf = (b: Boss) => (b.def.pace?.haste ?? HASTE)[b.phase];
+const keepOf = (b: Boss) => b.def.pace?.keep[b.phase] ?? b.def.keep;
+const hasteOf = (b: Boss) => (b.tempo ? HASTE[b.phase] : paceOf(b)) * (b.tempo ?? 1) * (b.boost > 0 ? BOOST.haste : 1);
 
 /** The top of its body over its feet (m). */
 const tallOf = (b: Boss) => Math.max(...b.def.hitboxes.map((h) => h.y1));
@@ -395,6 +398,7 @@ export class BossSystem {
       b.saucer = { mesh: saucer, x, y: 16, z, tx: x, ty: 7, tz: z, v: 9, rim: 1 };
       this.begin(b, 'enter', enter(this, b));
     } else if (id === 'sage') this.begin(b, 'enter', enterSage(this, b));
+    else if (id === 'shade') this.begin(b, 'enter', enterShade(this, b));
     else if (id === 'elder') {
       setForm(mesh, 0);
       this.begin(b, 'enter', enterElder(this, b));
@@ -476,10 +480,10 @@ export class BossSystem {
   }
 
   private choose(b: Boss, hp: number, dist: number, face: number): void {
-    const next = phaseOf(hp);
+    const next = phaseOf(hp, b.def.pace?.at);
     if (next > b.phase) {
       b.phase++;
-      this.begin(b, 'roar', b.saucer ? regroup(this, b) : b.id === 'elder' && !formOf(b.mesh) ? turnElder(this, b) : roar(this, b));
+      this.begin(b, 'roar', b.saucer ? regroup(this, b) : b.id === 'elder' && !formOf(b.mesh) ? turnElder(this, b) : b.id === 'shade' && next === 1 ? turnShade(this, b) : roar(this, b));
       return;
     }
     const p = this.host.player;
@@ -501,9 +505,10 @@ export class BossSystem {
   private endMove(b: Boss): void {
     b.script = null;
     b.move = null;
-    b.rest = REST[b.phase] * (0.8 + Math.random() * 0.4);
+    b.rest = (b.def.pace?.rest ?? REST)[b.phase] * (0.8 + Math.random() * 0.4);
     b.track = true;
     this.pose(b, 'rest', 4);
+    if (b.id === 'shade') shadeAtEase(this, b);
   }
 
   /** Between techniques: keep its favourite distance, circling. */
@@ -516,7 +521,7 @@ export class BossSystem {
     const v = b.def.walk * hasteOf(b);
     if (b.def.cruises) {
       // Always swimming: steer along a wide circle around the player.
-      const want = face + b.side * (dist < b.def.keep ? 1.9 : 1.15);
+      const want = face + b.side * (dist < keepOf(b) ? 1.9 : 1.15);
       const out = Math.hypot(b.x, b.z) > this.host.round() - 9;
       this.turn(b, out ? Math.atan2(b.x, b.z) + b.side * 0.7 : want, 1.5, dt);
       this.step(b, b.yaw, v, dt);
@@ -524,7 +529,7 @@ export class BossSystem {
     }
     if (b.def.agile) return this.runAbout(b, dist, face, v, dt);
     this.turn(b, face, 2.4, dt);
-    const gap = dist - b.def.keep;
+    const gap = dist - keepOf(b);
     const f = Math.abs(gap) < 1.5 ? 0 : Math.sign(gap) * v;
     const dirF = b.yaw;
     if (f) this.step(b, f > 0 ? dirF : dirF + Math.PI, Math.abs(f) * (f > 0 ? 1 : 0.6), dt);
@@ -535,7 +540,7 @@ export class BossSystem {
   private runAbout(b: Boss, dist: number, face: number, v: number, dt: number): void {
     this.turn(b, face, 9, dt);
     if (b.glide) return;
-    const gap = Math.max(-1, Math.min(1, (dist - b.def.keep) / 3));
+    const gap = Math.max(-1, Math.min(1, (dist - keepOf(b)) / 3));
     this.step(b, face + b.side * (Math.PI / 2) * (1 - 0.75 * gap), v, dt);
     b.hopT -= dt;
     if (b.hopT <= 0) {
@@ -607,7 +612,7 @@ export class BossSystem {
 
   private footwork(b: Boss, dt: number): void {
     b.dodge -= dt;
-    b.wits = Math.min(b.def.dodges ?? DODGE.max, b.wits + (dt / DODGE.regain) * HASTE[b.phase]);
+    b.wits = Math.min(b.def.dodges ?? DODGE.max, b.wits + (dt / DODGE.regain) * paceOf(b));
   }
 
   private flySaucer(b: Boss, dt: number): void {

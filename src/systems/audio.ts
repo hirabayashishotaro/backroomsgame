@@ -773,7 +773,7 @@ export class AudioSystem {
 
   private parryBuffer: AudioBuffer | null = null;
 
-  /** A perfect guard: "pa-kiiin". */
+  /** A perfect guard: one clash. */
   parry(): void {
     const ctx = this.ctx;
     if (!ctx) return;

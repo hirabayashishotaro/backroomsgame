@@ -51,6 +51,11 @@ export class AudioSystem {
     this.musicBus = ctx.createGain();
     this.musicBus.connect(this.master);
 
+    // Worked out now, not in the middle of a fight.
+    const clash = parrySamples(ctx.sampleRate);
+    this.parryBuffer = ctx.createBuffer(1, clash.length, ctx.sampleRate);
+    this.parryBuffer.getChannelData(0).set(clash);
+
     // Noise buffer (seeded LCG; audio is not world generation but keep it deterministic).
     const len = ctx.sampleRate * 2;
     this.noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -776,12 +781,7 @@ export class AudioSystem {
   /** A perfect guard: one clash. */
   parry(): void {
     const ctx = this.ctx;
-    if (!ctx) return;
-    if (!this.parryBuffer) {
-      const s = parrySamples(ctx.sampleRate);
-      this.parryBuffer = ctx.createBuffer(1, s.length, ctx.sampleRate);
-      this.parryBuffer.getChannelData(0).set(s);
-    }
+    if (!ctx || !this.parryBuffer) return;
     const src = ctx.createBufferSource();
     src.buffer = this.parryBuffer;
     const g = ctx.createGain();

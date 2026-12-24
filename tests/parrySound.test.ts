@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { PARRY_LEN, parrySamples } from '../src/systems/parrySound';
 
-it('the perfect guard is one clash: loud at once, over after 0.3 s, without the voice that was over it', () => {
+it('the perfect guard is one clash that rings on and dies away smoothly, without the voice that was over it', () => {
   const rate = 24000;
   const s = parrySamples(rate);
   const rms = (a: number, b: number) => Math.sqrt(s.slice(a * rate, b * rate).reduce((m, v) => m + v * v, 0) / ((b - a) * rate));
@@ -14,7 +14,12 @@ it('the perfect guard is one clash: loud at once, over after 0.3 s, without the 
   expect(s.length).toBe(Math.ceil(PARRY_LEN * rate));
   expect(s.every((v) => Number.isFinite(v) && Math.abs(v) <= 1)).toBe(true);
   expect(rms(0, 0.05)).toBeGreaterThan(0.15);
-  expect(rms(0.34, 0.36)).toBeLessThan(0.03);
+  // No hole where the ring takes over, then steadily quieter to nothing.
+  const steps = [0.22, 0.27, 0.32, 0.45, 0.65, 0.9, 1.3, 1.7].map((t) => rms(t, t + 0.05));
+  expect(steps[2]).toBeGreaterThan(steps[0] * 0.5);
+  for (let i = 3; i < steps.length; i++) expect(steps[i]).toBeLessThan(steps[i - 1]);
+  expect(steps[4]).toBeGreaterThan(0.02);
+  expect(steps[7]).toBeLessThan(0.01);
   expect(level(447, 0.06, 0.12)).toBeLessThan(level(200, 0, 0.06) * 0.35);
   expect(parrySamples(rate)).toEqual(s);
 });

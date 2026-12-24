@@ -4,6 +4,7 @@ import { BOOST, BOSSES, MAX_HIT, BOSS_IDS, bossDef, bossFromKey, bossKey, inZone
 import { bossGenome, TECHS } from '../src/entities/bossGenome';
 import { MOVES, movesOf } from '../src/entities/bossMoves';
 import { applyPose, buildBossMesh, posesOf } from '../src/entities/bossModels';
+import { formOf } from '../src/entities/bossElder';
 import { BossSystem, type Boss, type BossHost } from '../src/entities/bossSystem';
 import { hurt, type BrainState } from '../src/entities/brain';
 import { ENTITIES } from '../src/entities/entityDefs';
@@ -68,9 +69,9 @@ describe('the bosses', () => {
       const near = count({ ...calm, dist: 3 });
       const far = count({ ...calm, dist: 25, far: 8 });
       const low = count({ ...calm, hp: 0.2 });
-      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback', gunner: 'flank', sage: 'chain' }[id];
+      const melee = { saint: 'sweep', drifter: 'tail', clown: 'hammer', piper: 'kick', surfer: 'cutback', gunner: 'flank', sage: 'chain', elder: 'buck' }[id];
       expect(near[melee]).toBeGreaterThan((far[melee] ?? 0) + 100);
-      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs', gunner: 'strafe', sage: 'golden' }[id];
+      const late = { saint: 'judgement', drifter: 'shoal', clown: 'spotlight', piper: 'horn', surfer: 'orbs', gunner: 'strafe', sage: 'golden', elder: 'thousand' }[id];
       expect(low[late]).toBeGreaterThan(40);
       expect(count(calm)[late] ?? 0).toBe(0);
       expect(new Set([near, far, low].flatMap(Object.keys)).size).toBe(d.moves.length);
@@ -301,6 +302,38 @@ describe('the bosses', () => {
     const tall = (id: BossId) => Math.max(...bossDef(id).hitboxes.map((h) => h.y1)) * bossDef(id).scale;
     expect(tall('sage')).toBeGreaterThan(tall('gunner') * 2);
     expect(tall('sage')).toBeLessThan(tall('saint') * 0.75);
+  });
+
+  it('the swordsman is all horse until his first change; his cuts come after he has passed', () => {
+    const { sys, boss, player, hits } = setup('elder', { pz: 14 });
+    step(sys, boss);
+    expect(boss.y).toBeGreaterThan(10);
+    expect(formOf(boss.mesh)).toBe(0);
+    for (let t = 0; t < 8 && boss.move === 'enter'; t += 1 / 30) step(sys, boss);
+    expect(boss.y).toBe(0);
+    const seen = new Set<string>();
+    for (let t = 0; t < 40; t += 1 / 30) {
+      step(sys, boss, 0.8);
+      if (boss.move) seen.add(boss.move);
+    }
+    expect([...seen].every((m) => ['gallop', 'trample', 'buck', 'skyrun'].includes(m)), [...seen].join()).toBe(true);
+    expect(formOf(boss.mesh)).toBe(0);
+    for (let t = 0; t < 20 && !formOf(boss.mesh); t += 1 / 30) step(sys, boss, 0.6);
+    expect(formOf(boss.mesh)).toBe(1);
+    // Late cuts: nothing until every pass is over, and stepping out of the lines saves you.
+    sys.clear();
+    hits.length = 0;
+    player.kx = player.kz = 0;
+    sys.begin(boss, 'afterglow', MOVES.elder.afterglow(sys, boss));
+    let first = -1;
+    let lines = 0;
+    for (let t = 0; t < 6; t += 1 / 30) {
+      step(sys, boss, 0.6);
+      lines = Math.max(lines, sys.zones.length);
+      if (hits.length && first < 0) first = t;
+    }
+    expect(lines).toBeGreaterThanOrEqual(3);
+    expect(first).toBeGreaterThan(1.8);
   });
 
   it('the ring of fire burns only where it burns, and can be jumped', () => {

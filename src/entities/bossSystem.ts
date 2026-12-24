@@ -13,6 +13,8 @@ import type { AudioSystem, EntityVoiceKind } from '../systems/audio';
 import { BOOST, HASTE, MAX_HIT, REST, bossDef, inZone, phaseOf, pickMove, type BossDef, type BossId, type Situation, type ZoneShape } from './bossDefs';
 import { dive } from './bossGunnerMoves';
 import { buildSaucer } from './bossGunner';
+import { enterElder, turnElder } from './bossElderMoves';
+import { formOf, setForm } from './bossElder';
 import { enterSage } from './bossSageMoves';
 import { applyPose, buildBossMesh, posesOf, type Pose } from './bossModels';
 import { movesOf } from './bossMoves';
@@ -346,6 +348,10 @@ export class BossSystem {
       b.saucer = { mesh: saucer, x, y: 16, z, tx: x, ty: 7, tz: z, v: 9, rim: 1 };
       this.begin(b, 'enter', enter(this, b));
     } else if (id === 'sage') this.begin(b, 'enter', enterSage(this, b));
+    else if (id === 'elder') {
+      setForm(mesh, 0);
+      this.begin(b, 'enter', enterElder(this, b));
+    }
     return b;
   }
 
@@ -423,7 +429,7 @@ export class BossSystem {
     const next = phaseOf(hp);
     if (next > b.phase) {
       b.phase++;
-      this.begin(b, 'roar', b.saucer ? regroup(this, b) : roar(this, b));
+      this.begin(b, 'roar', b.saucer ? regroup(this, b) : b.id === 'elder' && !formOf(b.mesh) ? turnElder(this, b) : roar(this, b));
       return;
     }
     const p = this.host.player;
@@ -564,7 +570,7 @@ export class BossSystem {
     b.x -= Math.sin(yaw) * v * dt;
     b.z -= Math.cos(yaw) * v * dt;
     b.speed = Math.max(b.speed, v);
-    b.walk += v * dt * (b.id === 'sage' ? 1.05 : b.def.agile ? 2.3 : b.id === 'clown' ? 1.5 : 1.15);
+    b.walk += v * dt * (b.id === 'sage' ? 1.05 : b.id === 'elder' ? 0.95 : b.def.agile ? 2.3 : b.id === 'clown' ? 1.5 : 1.15);
   }
 
   protected turn(b: Boss, to: number, rate: number, dt: number): void {

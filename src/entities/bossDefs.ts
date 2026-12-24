@@ -7,11 +7,11 @@ import { hashString } from '../core/rng';
 import { bossGenome } from './bossGenome';
 
 /** The bosses made by hand. */
-export type NamedBoss = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer' | 'gunner' | 'sage';
+export type NamedBoss = 'saint' | 'drifter' | 'clown' | 'piper' | 'surfer' | 'gunner' | 'sage' | 'elder';
 /** ... and the ones put together from a number (bossGenome.ts). */
 export type RandomBoss = `rnd${number}`;
 export type BossId = NamedBoss | RandomBoss;
-export const BOSS_IDS: NamedBoss[] = ['saint', 'drifter', 'clown', 'piper', 'surfer', 'gunner', 'sage'];
+export const BOSS_IDS: NamedBoss[] = ['saint', 'drifter', 'clown', 'piper', 'surfer', 'gunner', 'sage', 'elder'];
 export const isRandomBoss = (id: string): id is RandomBoss => /^rnd\d+$/.test(id);
 
 /** What the boss can tell about the fight right now. */
@@ -278,6 +278,37 @@ export const BOSSES: Record<NamedBoss, BossDef> = {
       { id: 'cloud', name: '雲渡り', fit: (s) => 1.0 + (s.far > 5 ? 1.2 : 0) + (s.behind ? 0.5 : 0) },
       { id: 'doubles', name: '身の毛の分身', fit: (s) => (s.hp <= PHASES[0] ? 1.5 : 0) },
       { id: 'golden', name: '黄金の身', fit: (s) => (s.hp <= PHASES[1] && !s.boosted ? 1.9 : 0) },
+    ],
+  },
+  // Two shapes: the horse until its first change, the old man after it (bossElder.ts).
+  elder: {
+    id: 'elder',
+    name: '骨駒の剣翁',
+    hint: '黒い雷をまとい、空を駆け下りてくる骨の馬。深手を負わせると紫に燃え上がり、腰から上が痩せた老剣士に変わる。駆け抜けたあとに刀を納めたら、少し遅れて、通った線がすべて斬れる。賽の目に区切られた地面は、先に光った升から離れ、二度目が光る前に移ること。',
+    hp: 11000,
+    scale: 2.1,
+    walk: 8,
+    keep: 11,
+    margin: 3.5,
+    body: 2,
+    cruises: true,
+    length: [1.3, 1.1],
+    hitboxes: [
+      { f: 0.15, y0: 0.05, y1: 1.7, r: 0.32, d: 0.85, head: false },
+      { f: -0.5, y0: 1.7, y1: 2.2, r: 0.3, d: 0.35, head: false },
+      { f: -0.72, y0: 2.2, y1: 2.62, r: 0.24, d: 0.48, head: true },
+    ],
+    moves: [
+      { id: 'gallop', name: '黒雷の駆け抜け', fit: (s) => (s.hp > PHASES[0] ? 1.4 * band(s.dist, 7, 60) : 0) },
+      { id: 'trample', name: '前脚落とし', fit: (s) => (s.hp > PHASES[0] ? 1.2 * band(s.dist, 3, 18) + (s.still > 3 ? 0.6 : 0) : 0) },
+      { id: 'buck', name: '後ろ蹴り', fit: (s) => (s.hp > PHASES[0] ? 2.6 * band(s.dist, 0, 8, 3) : 0) },
+      { id: 'skyrun', name: '空駆け', fit: (s) => (s.hp > PHASES[0] ? 1.1 + (s.far > 5 ? 0.6 : 0) : 0) },
+      { id: 'iai', name: '居合の連ね', fit: (s) => (s.hp <= PHASES[0] ? 0.3 + 2.2 * band(s.dist, 0, 9, 3) : 0) },
+      { id: 'afterglow', name: '遅れ斬り', fit: (s) => (s.hp <= PHASES[0] ? 1.5 * band(s.dist, 6, 60) : 0) },
+      { id: 'frost', name: '氷の太刀筋', fit: (s) => (s.hp <= PHASES[0] ? 1.2 * band(s.dist, 6, 40) + (s.far > 5 ? 0.6 : 0) : 0) },
+      { id: 'dice', name: '賽の目斬り', fit: (s) => (s.hp <= PHASES[0] ? 1.0 + (s.still > 3 ? 1.2 : 0) : 0) },
+      { id: 'cleave', name: '兜割り', fit: (s) => (s.hp <= PHASES[0] ? 1.2 * band(s.dist, 5, 30) : 0) },
+      { id: 'thousand', name: '千の太刀', fit: (s) => (s.hp <= PHASES[1] ? 1.9 : 0) },
     ],
   },
 };

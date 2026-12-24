@@ -9,7 +9,7 @@ import type { Settings } from '../core/settings';
 import crowdUrl from '../assets/audio/crowd.mp3?inline';
 import townMusicUrl from '../assets/audio/town.mp3?inline';
 
-export type EntityVoiceKind = 'growl' | 'giggle' | 'help' | 'hum' | 'step' | 'hiss' | 'boom' | 'stomp' | 'groan' | 'shot' | 'zap' | 'thunder' | 'glitch' | 'aim' | 'snipe' | 'skitter' | 'roar' | 'swish' | 'stamp' | 'whirr' | 'whoosh' | 'spaan';
+export type EntityVoiceKind = 'growl' | 'giggle' | 'help' | 'hum' | 'step' | 'hiss' | 'boom' | 'stomp' | 'groan' | 'shot' | 'zap' | 'thunder' | 'glitch' | 'aim' | 'snipe' | 'skitter' | 'roar' | 'swish' | 'stamp' | 'whirr' | 'whoosh' | 'spaan' | 'neigh';
 
 /** Random entities' sounds: highest tone, highest noise band and the low-pass on everything (Hz). */
 export const MOD_TONE_MAX = 1200;
@@ -92,7 +92,7 @@ export class AudioSystem {
     if (!this.ctx) return;
     this.master.gain.value = s.masterVolume;
     this.ambienceBus.gain.value = s.ambienceVolume;
-    this.musicBus.gain.value = s.musicVolume * 0.6; // (kept behind the birds and voices)
+    this.musicBus.gain.value = s.musicVolume * 0.33; // (kept behind the birds and voices)
     this.sfxBus.gain.value = s.sfxVolume;
     this.entityBus.gain.value = s.entityVolume;
     this.humStrength = s.humStrength;
@@ -929,6 +929,14 @@ export class AudioSystem {
         const vv = Math.min(1, 20 / (dist + 4));
         this.tone(t, 'sawtooth', 120, 85, 0.7, this.env(t, 0.22 * vv, 0.05, 0.5), p);
         this.noise(t, 0.7, 'bandpass', 500, 1.5, p, this.env(t, 0.25 * vv, 0.05, 0.5));
+        break;
+      }
+      case 'neigh': {
+        // A hollow, trembling whinny that falls away (kept low: no shrillness).
+        const vv = Math.min(1, 24 / (dist + 4));
+        const f = [430, 560, 520, 470, 430, 380, 330, 270, 210];
+        for (let i = 0; i + 1 < f.length; i++) this.tone(t + i * 0.12, 'triangle', f[i], f[i + 1], 0.14, this.env(t + i * 0.12, 0.2 * vv * (1 - i * 0.07), 0.03, 0.1), p);
+        this.noise(t, 1.1, 'bandpass', 620, 1.6, p, this.env(t, 0.3 * vv, 0.08, 0.95));
         break;
       }
       case 'swish': {

@@ -32,7 +32,7 @@ const smallPole = (h: number) => () => {
 };
 
 /** The crescent a sweep of the staff leaves in the air. `from` -> `to`: angles from straight ahead (+ = left); `rise` tips it upright. */
-function crescent(r: number, from: number, to: number, color: number): THREE.Mesh {
+export function crescent(r: number, from: number, to: number, color: number): THREE.Mesh {
   const n = 36;
   const pos: number[] = [];
   const col: number[] = [];

@@ -426,6 +426,36 @@ const EMBLEMS: Record<string, (c: CanvasRenderingContext2D) => void> = {
     for (const [x, y, r] of [[-18, 34, 9], [-4, 30, 12], [12, 32, 10], [24, 36, 7]]) c.moveTo(x + r, y), c.arc(x, y, r, 0, 7);
     c.fill();
   },
+  // A horse's skull before a sword.
+  elder(c) {
+    c.save();
+    c.rotate(-0.7);
+    c.fillRect(-48, -3, 96, 6);
+    c.fillRect(20, -12, 6, 24);
+    c.restore();
+    c.fillStyle = '#2a0c10';
+    for (const k of [1, 0]) {
+      c.beginPath();
+      c.moveTo(-9 - k * 6, -44 - k * 6);
+      c.lineTo(-17 - k * 6, -20);
+      c.lineTo(-10 - k * 6, 8);
+      c.lineTo(-11 - k * 5, 36 + k * 6);
+      c.lineTo(11 + k * 5, 36 + k * 6);
+      c.lineTo(10 + k * 6, 8);
+      c.lineTo(17 + k * 6, -20);
+      c.lineTo(9 + k * 6, -44 - k * 6);
+      c.lineTo(0, -28);
+      c.fill();
+      c.fillStyle = '#ffd060';
+    }
+    c.fillStyle = '#2a0c10';
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.ellipse(s * 9, -12, 4.5, 7, s * -0.3, 0, 7);
+      c.ellipse(s * 4.5, 27, 2, 5, s * 0.2, 0, 7);
+      c.fill();
+    }
+  },
 };
 
 /** Over a named boss's door: a medallion with its sign, no words. */

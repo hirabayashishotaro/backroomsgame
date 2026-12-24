@@ -195,7 +195,7 @@ function build(): Out {
   box(decor, -24.15, 4.2, -49.4, -23.85, 5.3, -38.6, 'sg-range');
 
   roundFountain(o, SQUARE.x, SQUARE.z, 3.8);
-  // Where the bosses' doors will rise: seven worn slabs in the paving.
+  // Where the bosses' doors will rise: one worn slab for each in the paving.
   for (const id of BOSS_IDS) {
     const [x, z] = doorPlace(id);
     prism(P, x, z, 1.5, 1.45, 0, 0.05, 12, 'fountain-stone', { shade: 0.86 });
@@ -410,7 +410,7 @@ function buildApartment(o: Out): void {
 
 /** Where a boss's door stands: x, z, the way it faces. */
 export function doorPlace(id: BossId): [number, number, number] {
-  const a = (((BOSS_IDS as BossId[]).indexOf(id) + 1) * Math.PI) / 4; // from the south, going round
+  const a = (((BOSS_IDS as BossId[]).indexOf(id) + 1) * Math.PI * 2) / (BOSS_IDS.length + 1); // from the south, going round
   return [SQUARE.x + Math.sin(a) * SQUARE.ring, SQUARE.z + Math.cos(a) * SQUARE.ring, a + Math.PI];
 }
 

@@ -94,6 +94,7 @@ export class Hud {
   readonly root: HTMLDivElement;
   private healthBar: HTMLElement;
   private dashBar: HTMLElement;
+  private guardBar: HTMLElement;
   private slots: HTMLDivElement[] = [];
   private held: HTMLDivElement;
   private msg: HTMLDivElement;
@@ -147,6 +148,8 @@ export class Hud {
     };
     this.healthBar = mkBar(t('stat.health'), 'linear-gradient(90deg,#b8323a,#e0565c)');
     this.dashBar = mkBar(t('stat.dash'), 'linear-gradient(90deg,#c9b23a,#f0dc6a)');
+    this.guardBar = mkBar(t('stat.guard'), 'linear-gradient(90deg,#4a86b8,#9fd4f4)');
+    this.setGuard(null, false);
 
     const slotRow = this.div('hud-slots');
     for (let i = 0; i < SLOTS; i++) {
@@ -435,6 +438,21 @@ export class Hud {
 
   get fadeDone(): boolean {
     return Math.abs(this.fadeValue - this.fadeTarget) < 0.01;
+  }
+
+  /** The guard's gauge (null: nothing in hand to guard with). */
+  setGuard(v: number | null, up: boolean): void {
+    const row = this.guardBar.parentElement!;
+    row.style.display = v === null ? 'none' : '';
+    if (v === null) return;
+    (this.guardBar.firstChild as HTMLElement).style.width = v.toFixed(1) + '%';
+    this.guardBar.style.borderColor = up ? '#ffe8a0' : '';
+    this.guardBar.classList.toggle('low', v < 15);
+  }
+
+  /** Too little in the dash gauge for that. */
+  dashShort(): void {
+    this.dashBar.animate?.([{ boxShadow: '0 0 0 2px #ff6a50' }, { boxShadow: '0 0 0 2px transparent' }], { duration: 450 });
   }
 
   update(dt: number, stats: Stats): void {

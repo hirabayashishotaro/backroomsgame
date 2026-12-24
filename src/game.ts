@@ -241,7 +241,6 @@ export class Game {
   private autosaveTimer = 0;
   private paused = false;
   private journalOpen = false;
-  private sprintLatched = false;
   private crouchLatched = false;
   private lastFrameAt = 0;
   private launchLevel: string;
@@ -281,7 +280,7 @@ export class Game {
   private unhurtT = 0;
   private abilities!: Abilities;
   private statusScreen!: StatusScreen;
-  /** Forward tapped twice: dashing until you let go. */
+  /** Forward tapped twice (until you let go): the next blow is a charge. */
   private dashing = false;
   private tapT = -9;
   private heldPrev: string | null | undefined = undefined; // undefined: nothing shown yet (so empty hands show the fist)
@@ -367,10 +366,7 @@ export class Game {
       onLeech: (hp) => this.stats.heal(hp),
       onRangedHit: (_kind, dmg) => {
         if (this.level.id === SAFE_LEVEL) return; // nothing hurts here, not even your own rocket
-        if (this.warded()) return;
-        if (dmg > 0) this.run.hurt++;
-        const k = this.settings.difficulty === 'easy' ? 0.7 : this.settings.difficulty === 'hard' ? 1.3 : 1;
-        this.stats.damage(dmg * k);
+        if (!this.takeBlow(dmg)) return;
         this.audio.hurt();
         this.hud.hurtFlash();
       },
@@ -1579,15 +1575,24 @@ export class Game {
     if (this.abilities.left(id) <= 0) this.hud.message(t('ability.none'), 1.2);
   }
 
-  /** Does something protect you right now? (A blow on your guard rings.) */
-  private warded(): boolean {
-    if (this.fighter.guarding) {
-      this.audio.bossNote('bell', 880, 0.35, 0, 2);
-      const p = this.player;
-      for (let i = -2; i <= 2; i++) this.ents.puff(p.x + p.dirX * 1.1 - p.dirZ * i * 0.16, p.y + p.eye - 0.2 + (i % 2) * 0.12, p.z + p.dirZ * 1.1 + p.dirX * i * 0.16, 0xffe8a0, 1.4, 0.2);
-      return true;
+  /** A blow lands on you. True if it is felt in full: a guard lets a fifth through, and thrown back at the right moment, nothing. */
+  private takeBlow(dmg: number): boolean {
+    if (this.unhurtT > 0 || this.abilities.on.ward > 0) return false;
+    const held = dmg > 0 ? this.fighter.blow(dmg) : null;
+    if (held === 'just') {
+      this.parryOf = Math.max(this.parryOf, dmg);
+      return false;
     }
-    return this.unhurtT > 0 || this.abilities.on.ward > 0;
+    if (dmg > 0) this.run.hurt++;
+    const k = this.settings.difficulty === 'easy' ? 0.7 : this.settings.difficulty === 'hard' ? 1.3 : 1;
+    const loss = Math.min(this.stats.health, dmg * k * (held ? GUARD.share : 1));
+    this.stats.damage(loss);
+    if (!held) return true;
+    this.guardLoss = loss;
+    this.audio.bossNote('bell', 330, 0.3, 0, 2);
+    const p = this.player;
+    for (let i = -2; i <= 2; i++) this.ents.puff(p.x + p.dirX * 1.1 - p.dirZ * i * 0.16, p.y + p.eye - 0.2 + (i % 2) * 0.12, p.z + p.dirZ * 1.1 + p.dirX * i * 0.16, 0xffe8a0, 1.4, 0.2);
+    return false;
   }
 
   /** However high you leap, landing does not hurt. */
@@ -1908,6 +1913,8 @@ export class Game {
     const def = id ? weaponOf(id) : null;
     const v = this.viewmodel;
     const cls = id && meleeClass(id);
+    this.updateParry(dt);
+    this.hud.setGuard(cls && STYLES[cls].blade ? f.gauge : null, f.guarding);
     if (!id || !cls) {
       if (f.guarding || f.charge > 0 || f.spin >= 0) f.reset();
       f.idle(dt, this.player.grounded);
@@ -1921,8 +1928,9 @@ export class Game {
       guardPress: active && inp.wasPressed('aim'),
       guardHeld: active && inp.isDown('aim'),
       back: active && (inp.isDown('back') || inp.padMove.y > 0.5),
-      dashing: this.dashing || this.runningNow,
+      dashing: this.dashing,
       grounded: this.player.grounded,
+      breath: this.stats.stamina,
     });
     for (const a of acts) this.carryOut(a, id, def!);
     v.stance = f.guarding ? 'guard' : f.spin >= 0 ? 'spin' : f.charge > 0 ? 'charge' : null;
@@ -1942,6 +1950,7 @@ export class Game {
         this.fireWeapon(id);
         return;
       }
+      this.stats.spend(a.cost);
       this.struck.clear();
       this.viewmodel.play(m.motion, m.dur);
       this.audio.swing();
@@ -1984,7 +1993,34 @@ export class Game {
       volley(STYLES[cls].blade!, w);
       if (magic) this.audio.staffBolt();
       else this.audio.entityVoice('spaan', 0, 6);
+    } else if (a.k === 'short') {
+      this.hud.dashShort();
+    } else if (a.k === 'late') {
+      // A hair too late: the blow is thrown back all the same.
+      this.stats.heal(this.guardLoss);
+      if (this.guardLoss > 0) this.run.hurt = Math.max(0, this.run.hurt - 1);
+      this.guardLoss = 0;
+      this.parryOf = Math.max(this.parryOf, 20);
     } else this.audio.throwWhoosh();
+  }
+
+  /** What got through your guard in the last blow; the strength of a blow to be thrown back now (-1: none). */
+  private guardLoss = 0;
+  private parryOf = -1;
+  private parryT = 0;
+  private updateParry(dt: number): void {
+    this.parryT -= dt;
+    if (this.parryOf < 0) return;
+    const dmg = this.parryOf;
+    this.parryOf = -1;
+    if (this.parryT > 0) return;
+    this.parryT = 0.4;
+    this.ents.parry(dmg);
+    this.viewmodel.play('blade', 0.4);
+    this.audio.bossNote('bell', 440, 0.9, 0, 0);
+    this.audio.bossNote('bell', 660, 0.9, 0, 0);
+    this.audio.swing();
+    this.hud.message(t('guard.just'), 0.9);
   }
 
   /** One shot of a random weapon: its rays or projectiles, its sound. */
@@ -2005,7 +2041,6 @@ export class Game {
 
   /** The rest of a burst under way. */
   private burst: { id: WeaponId; left: number; t: number } | null = null;
-  private runningNow = false;
   private updateBurst(dt: number, id: WeaponId | null): void {
     const b = this.burst;
     if (!b) return;
@@ -2414,11 +2449,11 @@ export class Game {
     else if (beam) this.hud.setCooldown(this.tank(beam).fuel, held0!.fx ? rgb(held0!.fx.color) : '110,235,255');
     else if (id && held0?.relic) this.hud.setCooldown(1 - (this.relicCd.get(id) ?? 0) / held0.relic.cooldown, '255,214,120');
     else if (cls && STYLES[cls].blade) {
-      // The guard: how long it holds, then until it is ready again; a charge shows in its place.
+      // The guard's gauge, while it is not full; a charge shows in its place.
       const f = this.fighter;
-      if (f.guarding) this.hud.setCooldown(f.guardT / GUARD.time, '255,244,190');
+      if (f.guarding) this.hud.setCooldown(f.gauge / 100, f.gauge < 25 ? '255,110,90' : '255,244,190');
       else if (f.charge > 0) this.hud.setCooldown(f.charge, '255,150,70');
-      else this.hud.setCooldown(1 - f.guardCd / GUARD.cooldown, '150,210,255');
+      else this.hud.setCooldown(f.gauge < 100 ? f.gauge / 100 : null, '150,210,255');
     } else this.hud.setCooldown(cls && this.fighter.charge > 0 ? this.fighter.charge : null, '255,150,70');
     this.unhurtT = Math.max(0, this.unhurtT - dt);
     this.abilities.update(dt);
@@ -2453,7 +2488,7 @@ export class Game {
         }
         else if (weaponOf(id).kind === 'spell') {
           // (Back or in a dash, the press is a move of its own.)
-          if (!this.fighter.busy && !(this.input.wasPressed('attack') && (this.input.isDown('back') || this.dashing || this.runningNow))) this.updateStaff(weaponOf(id));
+          if (!this.fighter.busy && !(this.input.wasPressed('attack') && (this.input.isDown('back') || this.dashing))) this.updateStaff(weaponOf(id));
         }
         else if (weaponOf(id).kind === 'beam') {
           /* the laser fires in updateLaserFuel */
@@ -2506,10 +2541,7 @@ export class Game {
   }
 
   private onEntityHit(kind: EntityKind, dmg: number, name?: string): void {
-    if (this.level.id === SAFE_LEVEL || this.warded()) return;
-    if (dmg > 0) this.run.hurt++;
-    const k = this.settings.difficulty === 'easy' ? 0.7 : this.settings.difficulty === 'hard' ? 1.3 : 1;
-    this.stats.damage(dmg * k);
+    if (this.level.id === SAFE_LEVEL || !this.takeBlow(dmg)) return;
     this.hud.jumpscare(this.settings.jumpscare, kind === 'smiler' ? '#f0f0e8' : kind === 'faceling' ? '#d8cfc4' : '#c8b8a8');
     this.audio.sting(this.settings.jumpscare === 'full' ? 1 : this.settings.jumpscare === 'mild' ? 0.5 : 0);
     this.audio.hurt();
@@ -3137,20 +3169,17 @@ export class Game {
       // Moving (or jumping, crouching) while looking at yourself: back to first person.
       if (this.thirdPerson && (moving || this.input.isDown('jump') || this.input.isDown('crouch'))) this.setInspect(false);
       // Hold or toggle (SPEC §10.1)
-      if (s.sprintToggle) {
-        if (this.input.wasPressed('sprint')) this.sprintLatched = !this.sprintLatched;
-        if (forward <= 0) this.sprintLatched = false;
-      }
       if (s.crouchToggle && this.input.wasPressed('crouch')) this.crouchLatched = !this.crouchLatched;
-      // Forward twice, quickly: dash until you let go (or are out of breath).
+      // Forward twice, quickly (or the key for it): ready to charge until you let go.
       if (this.input.wasPressed('forward')) {
-        if (this.time - this.tapT < 0.3) this.dashing = true;
+        if (this.time - this.tapT < 0.35) this.dashing = true;
         this.tapT = this.time;
       }
-      if (forward <= 0.05 || !this.stats.canRun) this.dashing = false;
-      const sprintHeld = this.dashing || (s.sprintToggle ? this.sprintLatched : this.input.isDown('sprint'));
+      if (this.input.wasPressed('sprint')) this.dashing = true;
+      if (forward <= 0.05) this.dashing = false;
       const crouch = s.crouchToggle ? this.crouchLatched : this.input.isDown('crouch');
-      running = sprintHeld && this.stats.canRun && forward > 0;
+      // You run whenever you go forward and have the breath for it (not crouched, guarding or aiming).
+      running = forward > 0.6 && this.stats.canRun && !crouch && !this.fighter.guarding && this.adsT < 0.5;
       this.ensureGround();
       this.player.step(dt, { forward, strafe: r, sprint: running, crouch, jump: this.input.wasPressed('jump') }, this.world);
       // Hard landings hurt (water breaks the fall).
@@ -3200,7 +3229,6 @@ export class Game {
       (glow.material as THREE.MeshBasicMaterial).opacity = 0.45 + Math.sin(this.time * 2) * 0.12;
     }
 
-    this.runningNow = running;
     // No fighting while looking at yourself.
     this.updateWeapons(worldDt, active && !isEndingLevel(this.level.id) && !this.thirdPerson);
 

@@ -58,12 +58,12 @@ export class PlayerController {
   /** How much faster you move for now (an ability). */
   haste = 1;
   /** Thrown along at a steady speed (a lunge): walking has no say until it ends. */
-  private rush = { x: 0, z: 0, t: 0 };
+  private rush = { x: 0, y: 0, z: 0, t: 0 };
 
-  /** Lunge along (dx, dz) at `speed` for `time` seconds; walls still stop you. */
-  lunge(dx: number, dz: number, speed: number, time: number): void {
+  /** Lunge along (dx, dz) at `speed` for `time` seconds, rising at `up` m/s if given; walls still stop you. */
+  lunge(dx: number, dz: number, speed: number, time: number, up = 0): void {
     const l = Math.hypot(dx, dz) || 1;
-    this.rush = { x: (dx / l) * speed, z: (dz / l) * speed, t: time };
+    this.rush = { x: (dx / l) * speed, y: up, z: (dz / l) * speed, t: time };
   }
   get lunging(): boolean {
     return this.rush.t > 0;
@@ -116,6 +116,13 @@ export class PlayerController {
       mx = this.rush.x * t;
       mz = this.rush.z * t;
       this.rush.t -= dt;
+      if (this.rush.y) {
+        if (this.rush.y > 0) this.grounded = false;
+        this.vy = this.rush.y + GRAVITY * dt; // (gravity has no say either)
+      }
+    } else if (this.rush.y) {
+      this.vy *= 0.2;
+      this.rush.y = 0;
     }
     if (this.kx !== 0 || this.kz !== 0) {
       const decay = Math.exp(-dt * (this.grounded ? 6 : 1.2));

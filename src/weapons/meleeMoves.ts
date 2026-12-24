@@ -5,10 +5,11 @@
  *
  * - tap: a cut (they alternate sides); hold: charge, then the big one (an axe
  *   spins for as long as you hold);
- * - back + attack: an upward cut (a sword carries you up with it, once per landing);
- * - attack while dashing: a whole-body cut that throws you forward;
- * - right button: guard, one second at most, then five to recover; attack while
- *   guarding: a blade of light, different for every kind of weapon.
+ * - back + attack (costs dash gauge): an upward cut (a sword carries you up with it, once per landing);
+ * - forward twice, then attack (costs dash gauge): a whole-body cut that throws you forward;
+ * - right button: guard for as long as its gauge lasts; let go just before the
+ *   blow lands and it is thrown back. Attack while guarding: a blade of light,
+ *   different for every kind of weapon.
  */
 import type { WeaponDef, WeaponId } from './weaponDefs';
 import { isGun } from './weaponIndex';
@@ -17,7 +18,15 @@ import { weaponGenome } from './weaponGenome';
 export type MeleeClass = 'sword' | 'axe' | 'hammer' | 'spear' | 'scythe' | 'fist' | 'wand' | 'disc' | 'staff';
 export type Motion = 'jab' | 'cutL' | 'cutR' | 'chop' | 'thrust' | 'lunge' | 'rise' | 'slam' | 'blade';
 
-export const GUARD = { time: 1, cooldown: 5 };
+/**
+ * The guard's gauge (0..100): what holding (per second), raising it, each point
+ * of damage held off and the blade of light take; what comes back per second,
+ * after `rest` seconds. `share` of a blow still gets through. Let go within
+ * `just` seconds before a blow (or `late` after) and it is thrown back.
+ */
+export const GUARD = { hold: 14, raise: 6, hit: 0.7, blade: 35, back: 22, rest: 0.7, share: 0.2, just: 0.22, late: 0.1, reward: 35 };
+/** What the big moves take from the dash gauge. */
+export const COST = { rise: 22, dash: 28 };
 /** Holding longer than this starts a charge. */
 export const CHARGE_FROM = 0.22;
 /** A press this long before you are ready still counts. */
@@ -181,12 +190,19 @@ export interface FightInput {
   guardPress: boolean;
   guardHeld: boolean;
   back: boolean;
+  /** Forward was tapped twice. */
   dashing: boolean;
   grounded: boolean;
+  /** What is left in the dash gauge. */
+  breath: number;
 }
 
 export type Act =
-  | { k: 'start'; move: Move }
+  | { k: 'start'; move: Move; cost: number }
+  /** Too little in the dash gauge for the move asked for. */
+  | { k: 'short' }
+  /** Let go a moment after the blow: it is thrown back after all. */
+  | { k: 'late' }
   | { k: 'cut'; cut: Cut; move: Move; scale: number }
   | { k: 'spin'; cut: Cut; first: boolean }
   | { k: 'blade' }
@@ -199,8 +215,16 @@ export class Fighter {
   charge = 0;
   /** Seconds of spinning so far (-1 = not spinning). */
   spin = -1;
-  guardT = 0;
-  guardCd = 0;
+  /** The guard's gauge, 0..100. */
+  gauge = 100;
+  guarding = false;
+  private guardT = 0;
+  private restT = 9;
+  /** Seconds left in which a blow is thrown back. */
+  private justT = 0;
+  private rewarded = false;
+  /** Seconds since a blow landed on the guard. */
+  private struckT = 9;
   private hold = -1;
   private wish = 0;
   private combo = 0;
@@ -215,15 +239,32 @@ export class Fighter {
     return !!this.cur;
   }
 
-  get guarding(): boolean {
-    return this.guardT > 0;
-  }
-
   /** Another weapon in hand: whatever was under way stops (the waits stay). */
   reset(): void {
     this.cur = null;
     this.stopCharge();
-    if (this.guardT > 0) this.dropGuard();
+    if (this.guarding) this.dropGuard();
+    this.justT = 0;
+  }
+
+  /** A blow of `dmg` comes: 'just' = thrown back, 'guard' = GUARD.share of it gets through. */
+  blow(dmg: number): 'just' | 'guard' | null {
+    if (this.justT > 0) {
+      this.reward();
+      return 'just';
+    }
+    if (!this.guarding) return null;
+    this.gauge = Math.max(0, this.gauge - dmg * GUARD.hit);
+    this.struckT = 0;
+    return 'guard';
+  }
+
+  private reward(): void {
+    if (this.rewarded) return;
+    this.rewarded = true;
+    this.gauge = Math.min(100, this.gauge + GUARD.reward);
+    // (Whatever else lands in the same moment is turned away too.)
+    this.justT = Math.max(this.justT, 0.25);
   }
 
   private stopCharge(): void {
@@ -233,20 +274,28 @@ export class Fighter {
     this.wish = 0;
   }
   private dropGuard(): void {
-    this.guardT = 0;
-    this.guardCd = GUARD.cooldown;
+    this.guarding = false;
+    this.restT = 0;
   }
 
-  private start(out: Act[], move: Move, wait: number, scale = 1): void {
+  private tick(dt: number): void {
+    this.cd = Math.max(0, this.cd - dt);
+    this.justT -= dt;
+    this.struckT += dt;
+    if (this.guarding) return;
+    this.restT += dt;
+    if (this.restT > GUARD.rest) this.gauge = Math.min(100, this.gauge + dt * GUARD.back);
+  }
+
+  private start(out: Act[], move: Move, wait: number, scale = 1, cost = 0): void {
     this.cur = { move, t: 0, next: 0, scale };
     this.cd = wait;
-    out.push({ k: 'start', move });
+    out.push({ k: 'start', move, cost });
   }
 
   /** Time passes without a melee weapon in hand. */
   idle(dt: number, grounded: boolean): void {
-    this.cd = Math.max(0, this.cd - dt);
-    this.guardCd = Math.max(0, this.guardCd - dt);
+    this.tick(dt);
     if (grounded) this.risen = false;
   }
 
@@ -254,8 +303,7 @@ export class Fighter {
     const S = STYLES[cls];
     const out: Act[] = [];
     if (dt <= 0) return out;
-    this.cd = Math.max(0, this.cd - dt);
-    this.guardCd = Math.max(0, this.guardCd - dt);
+    this.tick(dt);
     this.comboT -= dt;
     this.wish = i.press ? BUFFER : Math.max(0, this.wish - dt);
     // (Counted on the ground for a moment, so that the leap itself does not end it.)
@@ -263,17 +311,29 @@ export class Fighter {
     if (this.air > 0.06) this.risen = false;
 
     // --- guard ---
-    if (this.guardT > 0) {
-      this.guardT -= dt;
-      if (i.press && S.blade) {
+    if (this.guarding) {
+      this.guardT += dt;
+      this.gauge = Math.max(0, this.gauge - dt * GUARD.hold);
+      if (i.press && S.blade && this.gauge >= GUARD.blade) {
+        this.gauge -= GUARD.blade;
         this.dropGuard();
         this.wish = 0;
         this.cd = 0.45;
         out.push({ k: 'blade' });
-      } else if (!i.guardHeld || this.guardT <= 0) this.dropGuard();
-    } else if (S.blade && i.guardPress && this.guardCd <= 0 && !this.cur) {
+      } else if (!i.guardHeld) {
+        this.dropGuard();
+        this.rewarded = false;
+        if (this.struckT < GUARD.late) {
+          this.reward();
+          out.push({ k: 'late' });
+        } else if (this.guardT > 0.08) this.justT = GUARD.just;
+      } else if (this.gauge <= 0) this.dropGuard();
+    } else if (S.blade && i.guardPress && this.gauge > GUARD.raise * 2 && !this.cur) {
       this.stopCharge();
-      this.guardT = GUARD.time;
+      this.guarding = true;
+      this.guardT = 0;
+      this.struckT = 9;
+      this.gauge -= GUARD.raise;
       out.push({ k: 'guard' });
     }
 
@@ -284,17 +344,20 @@ export class Fighter {
       while (c.next < c.move.cuts.length && c.move.cuts[c.next].at <= c.t) out.push({ k: 'cut', cut: c.move.cuts[c.next++], move: c.move, scale: c.scale });
       if (c.t >= c.move.dur) this.cur = null;
     }
-    if (this.guardT > 0) return out;
+    if (this.guarding) return out;
 
     // --- a press ---
     if (this.wish > 0 && this.cd <= 0 && this.spin < 0) {
       this.wish = 0;
-      if (i.back && !(S.rise.jump && this.risen)) {
+      const rise = i.back && !(S.rise.jump && this.risen);
+      const enough = i.breath >= (rise ? COST.rise : COST.dash);
+      if ((rise || i.dashing) && !enough) out.push({ k: 'short' });
+      if (rise && enough) {
         if (S.rise.jump) (this.risen = true), (this.air = 0);
-        this.start(out, S.rise, Math.max(interval, S.rise.dur));
+        this.start(out, S.rise, Math.max(interval, S.rise.dur), 1, COST.rise);
         this.hold = -1;
-      } else if (i.dashing) {
-        this.start(out, S.dash, Math.max(interval, S.dash.dur) + 0.1);
+      } else if (i.dashing && !i.back && enough) {
+        this.start(out, S.dash, Math.max(interval, S.dash.dur) + 0.1, 1, COST.dash);
         this.hold = -1;
       } else if (S.light.length) {
         if (this.comboT <= 0) this.combo = 0;

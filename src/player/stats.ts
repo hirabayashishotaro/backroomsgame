@@ -20,26 +20,50 @@ export type DeathCause = 'exhaustion' | 'entity' | 'fall';
 /** Health drained per second on Normal: 100 -> 0 in about 9 minutes. */
 export const BASE_DRAIN = 0.185;
 
+/**
+ * You run whenever you go forward (user design), so running eases off at
+ * RUN_KEEP (a move's worth stays for the moves) and picks up again at RUN_AGAIN.
+ */
+export const RUN_DRAIN = 12;
+export const RUN_KEEP = 30;
+export const RUN_AGAIN = 60;
+
 export class Stats {
   health = 100;
   stamina = 100;
   private sinceRun = 10;
+  private winded = false;
 
   get canRun(): boolean {
-    return this.stamina > 3;
+    return !this.winded;
+  }
+
+  /** Pay for a move out of the dash gauge. False (and nothing paid) if there is too little. */
+  spend(n: number): boolean {
+    if (this.stamina < n) return false;
+    this.stamina -= n;
+    this.sinceRun = 0;
+    this.breath();
+    return true;
+  }
+
+  private breath(): void {
+    if (this.stamina <= RUN_KEEP) this.winded = true;
+    else if (this.stamina >= RUN_AGAIN) this.winded = false;
   }
 
   /** Advance stats. Returns a death cause if the player died this step. */
   update(dt: number, env: StatEnv): DeathCause | null {
     this.health -= dt * BASE_DRAIN * DIFFICULTY[env.difficulty].drain * env.drainMul;
     if (env.running) {
-      this.stamina -= dt * 20;
+      this.stamina -= dt * RUN_DRAIN;
       this.sinceRun = 0;
     } else {
       this.sinceRun += dt;
       if (this.sinceRun > 0.8) this.stamina += dt * 25;
     }
     this.clamp();
+    this.breath();
     return this.health <= 0 ? 'exhaustion' : null;
   }
 

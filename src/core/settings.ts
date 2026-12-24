@@ -74,7 +74,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   back: ['KeyS'],
   left: ['KeyA'],
   right: ['KeyD'],
-  sprint: [], // tap forward twice; a key of its own is optional
+  sprint: [], // instead of tapping forward twice before an attack; optional
   ability1: ['ShiftLeft', 'Mouse3'],
   ability2: ['KeyE', 'Mouse4'], // (E picks things up and opens doors when there is one in front of you)
   crouch: ['ControlLeft', 'KeyC'],
@@ -134,7 +134,6 @@ export interface Settings {
   sensitivityY: number;
   invertY: boolean;
   fov: number;
-  sprintToggle: boolean;
   crouchToggle: boolean;
   padSensitivity: number;
   padDeadzone: number;
@@ -194,7 +193,6 @@ export const SETTINGS_SCHEMA: Field[] = [
   { key: 'sensitivityY', type: 'range', min: 0.1, max: 10, step: 0.1, def: 1, tab: 'controls', label: 'マウス感度(縦 Y)' },
   { key: 'invertY', type: 'bool', def: false, tab: 'controls', label: 'Y軸反転' },
   { key: 'fov', type: 'range', min: 60, max: 110, step: 1, def: 75, tab: 'controls', label: '視野角(FOV)' },
-  { key: 'sprintToggle', type: 'bool', def: false, tab: 'controls', label: 'ダッシュキーをトグルにする', note: '前進の2回押しとは別に、ダッシュにキーを割り当てたとき用' },
   { key: 'crouchToggle', type: 'bool', def: false, tab: 'controls', label: 'しゃがみをトグルにする' },
   { key: 'adsSensitivity', type: 'range', min: 0.1, max: 3, step: 0.05, def: 1, tab: 'controls', label: 'エイム時の感度倍率', note: '右クリックで覗き込んでいるときの感度(ズーム率に合わせて補正済み)' },
   { key: 'crosshairSize', type: 'range', min: 0.5, max: 2, step: 0.05, def: 1, tab: 'controls', label: 'レティクルの大きさ', fmt: pct },

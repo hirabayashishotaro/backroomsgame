@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { abilityOf, allAbilities, BASE_ABILITIES, bossPart, isAbility, scrollAbility, SCROLL_ABILITIES, seenAbility, type AbilityId } from '../src/abilities/abilityDefs';
 import { DEFAULT_SETTINGS, findConflict, sanitizeSettings } from '../src/core/settings';
-import { bladeOf, Fighter, GUARD, meleeClass, STYLES, type Act, type FightInput, type MeleeClass } from '../src/weapons/meleeMoves';
+import { bladeOf, Fighter, COST, GUARD, meleeClass, STYLES, type Act, type FightInput, type MeleeClass } from '../src/weapons/meleeMoves';
 import { weaponOf } from '../src/weapons/weaponIndex';
 import { weaponGenome } from '../src/weapons/weaponGenome';
 import type { WeaponId } from '../src/weapons/weaponDefs';
 import { relicMoves } from '../src/weapons/relicDefs';
+import { Stats } from '../src/player/stats';
 import { Profile } from '../src/systems/profile';
 import { PlayerController, WALK } from '../src/player/controller';
 
-const none: FightInput = { press: false, held: false, guardPress: false, guardHeld: false, back: false, dashing: false, grounded: true };
+const none: FightInput = { press: false, held: false, guardPress: false, guardHeld: false, back: false, dashing: false, grounded: true, breath: 100 };
 const DT = 1 / 60;
 function run(f: Fighter, cls: MeleeClass, sec: number, i: Partial<FightInput>, first: Partial<FightInput> = {}): Act[] {
   const out: Act[] = [];
@@ -66,21 +67,53 @@ describe('melee moves', () => {
     expect(meleeClass('pistol')).toBeNull();
     expect(meleeClass('staff')).toBe('staff');
   });
-  it('the guard holds one second at most, ends when let go, and takes five to come back', () => {
+  it('the guard lasts as long as its gauge, ends whenever you let go, and fills again', () => {
     const f = new Fighter();
-    run(f, 'sword', 0.95, { guardHeld: true }, { guardPress: true });
-    expect(f.guarding).toBe(true);
-    run(f, 'sword', 0.1, { guardHeld: true });
-    expect(f.guarding).toBe(false);
-    run(f, 'sword', 4.7, {});
-    run(f, 'sword', 0.05, { guardHeld: true }, { guardPress: true });
-    expect(f.guarding).toBe(false);
-    run(f, 'sword', 0.4, {});
-    run(f, 'sword', 0.05, { guardHeld: true }, { guardPress: true });
+    run(f, 'sword', 3, { guardHeld: true }, { guardPress: true });
     expect(f.guarding).toBe(true);
     run(f, 'sword', 0.05, {});
     expect(f.guarding).toBe(false);
-    expect(f.guardCd).toBeGreaterThan(GUARD.cooldown - 0.2);
+    const g = f.gauge;
+    // No wait before it can be raised again
+    run(f, 'sword', 0.05, { guardHeld: true }, { guardPress: true });
+    expect(f.guarding).toBe(true);
+    expect(f.gauge).toBeLessThan(g);
+    run(f, 'sword', 9, { guardHeld: true });
+    expect(f.guarding).toBe(false);
+    run(f, 'sword', 8, {});
+    expect(f.gauge).toBe(100);
+  });
+  it('a blow on the guard costs gauge; let go just before it and it is thrown back; too early does nothing', () => {
+    const f = new Fighter();
+    expect(f.blow(30)).toBeNull();
+    run(f, 'sword', 0.5, { guardHeld: true }, { guardPress: true });
+    const g = f.gauge;
+    expect(f.blow(30)).toBe('guard');
+    expect(f.gauge).toBeCloseTo(g - 30 * GUARD.hit);
+    run(f, 'sword', 0.3, { guardHeld: true });
+    run(f, 'sword', 0.1, {});
+    expect(f.blow(30)).toBe('just');
+    run(f, 'sword', 1, {});
+    run(f, 'sword', 0.5, { guardHeld: true }, { guardPress: true });
+    run(f, 'sword', 0.4, {});
+    expect(f.blow(30)).toBeNull();
+    // A hair late
+    run(f, 'sword', 0.5, { guardHeld: true }, { guardPress: true });
+    f.blow(10);
+    expect(run(f, 'sword', 0.05, {}).some((a) => a.k === 'late')).toBe(true);
+  });
+  it('the big moves need dash gauge: without it, a plain cut', () => {
+    expect(run(new Fighter(), 'sword', 0.05, { back: true }, { press: true })).toContainEqual({ k: 'start', move: STYLES.sword.rise, cost: COST.rise });
+    for (const i of [{ back: true }, { dashing: true }]) {
+      const a = run(new Fighter(), 'sword', 0.05, { ...i, breath: 10 }, { press: true });
+      expect(a.some((x) => x.k === 'short')).toBe(true);
+      expect(starts(a)).toEqual(['']);
+    }
+    // Running always leaves enough for one.
+    const s = new Stats();
+    for (let t = 0; t < 60; t += 0.1) s.update(0.1, { running: s.canRun, drainMul: 0, difficulty: 'normal' });
+    expect(s.stamina).toBeGreaterThanOrEqual(Math.max(COST.rise, COST.dash));
+    expect(s.spend(200)).toBe(false);
   });
   it('attack while guarding lets a blade of light go; bare hands have none', () => {
     const f = new Fighter();
@@ -186,5 +219,15 @@ describe('keys and moving', () => {
     for (let i = 0; i < 30; i++) p.step(DT, { forward: 0, strafe: 0, sprint: false, crouch: false, jump: false } as never, world as never);
     expect(p.x).toBeCloseTo(5, 0);
     expect(p.lunging).toBe(false);
+    // Upward: it rises, then falls back without flying on.
+    p.lunge(0, 0, 0, 0.3, 32);
+    let top = 0;
+    for (let i = 0; i < 180; i++) {
+      p.step(DT, { forward: 0, strafe: 0, sprint: false, crouch: false, jump: false } as never, world as never);
+      top = Math.max(top, p.y);
+    }
+    expect(top).toBeGreaterThan(9);
+    expect(top).toBeLessThan(13);
+    expect(p.y).toBe(0);
   });
 });

@@ -528,6 +528,15 @@ export class BossSystem {
     this.say(b, 'swish', 0.9);
   }
 
+  /** Everything of its flying within `r` m of (x, z) is swept away. */
+  sweepShots(x: number, z: number, r: number): void {
+    for (const s of this.shots) {
+      if (s.gone || s.t < (s.delay ?? 0) || Math.hypot(s.x - x, s.z - z) > r) continue;
+      s.gone = true;
+      this.host.spark(s.x, s.y, s.z, s.color, 8, 0.25);
+    }
+  }
+
   /** Things of its that can be shot down (big bubbles). */
   private shootDown(o: [number, number, number], d: [number, number, number], b: Boss): void {
     const to = Math.hypot(b.x - o[0], b.z - o[2]);

@@ -123,15 +123,19 @@ export class Abilities {
 
   private base: Record<BaseAbility, (color: number) => boolean | void> = {
     dashcut: (c) => {
-      const { ents, player: p, view, audio, aim } = this.h;
+      const { ents, player: p, view, audio, aim, soften } = this.h;
       const d = aim(0);
       view.borrow(kodachi(), 'lunge', 0.5);
-      p.lunge(d[0], d[2], 32, 0.3);
+      // Where you look, up as well (on the ground, not into it).
+      const up = p.grounded ? Math.max(0, d[1]) : d[1];
+      p.lunge(d[0], d[2], 32 * (up === 0 ? 1 : Math.hypot(d[0], d[2])), 0.3, up > 0.12 || !p.grounded ? 32 * up : 0);
+      soften();
       this.on.ward = Math.max(this.on.ward, 0.4);
       audio.entityVoice('spaan', 0, 0);
+      ents.shootFrom(def(120, c, { speed: 80, range: 45, size: 1.1, pierce: 99, push: 5, fx: { color: c, second: 0xffffff, shape: 'wave' } }), 1.7);
       const once = new Set<object>();
-      const w = def(190, c, { kind: 'melee', reach: 3.2 });
-      for (let i = 0; i < 7; i++) this.then(i * 0.05, () => ents.cut(w, { arc: 3.6, once, quiet: i % 2 === 1, tilt: 0.25 }));
+      const w = def(150, c, { kind: 'melee', reach: 3.4 });
+      for (let i = 0; i < 7; i++) this.then(i * 0.05, () => ents.cut(w, { arc: 3.6, round: true, once, quiet: i % 2 === 1, tilt: 0.25 }));
     },
     bomb: (c) => {
       const { ents, view, audio } = this.h;

@@ -1354,7 +1354,7 @@ export class EntitySystem {
    * A cut: everyone within reach and angle (more on the head you aim at).
    * `once` holds those already struck by the same move. Returns how many it hit.
    */
-  cut(def: WeaponDef, o: { power?: number; reach?: number; arc?: number; push?: number; lift?: number; pull?: number; tilt?: number; quiet?: boolean; once?: Set<object> } = {}): number {
+  cut(def: WeaponDef, o: { power?: number; reach?: number; arc?: number; push?: number; lift?: number; pull?: number; tilt?: number; quiet?: boolean; once?: Set<object>; round?: boolean } = {}): number {
     const p = this.host.player;
     const ey = p.y + p.eye;
     const cp = Math.cos(p.pitch);
@@ -1368,7 +1368,10 @@ export class EntitySystem {
       if (o.once?.has(e)) continue;
       const { r, h } = this.bulk(e);
       const gap = Math.max(0, this.gap(e, p.x, p.z) - (e.boss ? 0 : 0.3 + r));
-      if (e !== direct?.entity) {
+      if (o.round) {
+        // All about you, above and below as well.
+        if (gap > reach || e.body.y > ey + reach || e.body.y + h < p.y - reach) continue;
+      } else if (e !== direct?.entity) {
         if (gap > reach || e.body.y > ey + reach * 0.7 || e.body.y + h < p.y - 1.2) continue;
         const [dx, dz] = [e.body.x - p.x, e.body.z - p.z];
         const l = Math.hypot(dx, dz) || 1;
@@ -1411,6 +1414,32 @@ export class EntitySystem {
     const [rx, rz] = this.host.toRender(p.x + d[0] * ahead, p.z + d[2] * ahead);
     this.launch(def, [p.x, ey - 0.1, p.z], d, new THREE.Vector3(rx, ey - 0.2 + d[1] * ahead, rz), mesh);
     this.projectiles[this.projectiles.length - 1].mesh.scale.multiplyScalar(scale);
+  }
+
+  /** A blow thrown back: those near reel, what flies at you is swept away, and a flash of light finds the one who struck. */
+  parry(dmg: number): void {
+    const p = this.host.player;
+    const def: WeaponDef = { id: 'fist', name: '', kind: 'projectile', mag: 0, interval: 0, reloadTime: 0, damage: Math.max(140, dmg * 6), hipSpread: 0, adsSpread: 0, adsZoom: 1, headMultiplier: 1, range: 60, speed: 62, size: 0.9, home: 9, fx: { color: 0xffe08a, second: 0xffffff, shape: 'wave' } };
+    for (const e of this.foes()) {
+      if (e.boss || this.gap(e, p.x, p.z) > 5) continue;
+      e.brain.stunT = Math.max(e.brain.stunT, 1.6);
+      this.shove(e, p.x, p.z, 13, 3);
+    }
+    for (const s of this.shots) if (Math.hypot(s.x - p.x, s.z - p.z) < 8) s.life = 0;
+    this.bosses.sweepShots(p.x, p.z, 8);
+    const cp = Math.cos(p.pitch);
+    const o: [number, number, number] = [p.x, p.y + p.eye - 0.1, p.z];
+    let d: [number, number, number] = [-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp];
+    const e = this.aimed(o, d, 45, 0.3);
+    if (e) {
+      const v = [e.body.x - o[0], e.body.y + Math.min(1.4, this.bulk(e).h * 0.55) - o[1], e.body.z - o[2]];
+      const l = Math.hypot(v[0], v[1], v[2]) || 1;
+      d = [v[0] / l, v[1] / l, v[2] / l];
+    }
+    const [rx, rz] = this.host.toRender(p.x + d[0], p.z + d[2]);
+    this.launch(def, o, d, new THREE.Vector3(rx, o[1] + d[1], rz));
+    this.arcFx(3, Math.PI * 2, 0, 0xffe08a);
+    this.arcFx(2.2, 2.2, 0.8, 0xfff4c8);
   }
 
   /** Thrown away from (x, z) (negative: toward it) and up. Bosses and giants stand firm. */

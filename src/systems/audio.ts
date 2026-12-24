@@ -1,12 +1,13 @@
 /**
- * Procedural audio via Web Audio. No audio files, except one recording the
- * user supplied (the lecture hall audience, crowdTalk). Phase 3: electrical hum +
+ * Procedural audio via Web Audio. No audio files, except two the user
+ * supplied: the lecture hall audience (crowdTalk) and the safe town's music. Phase 3: electrical hum +
  * room noise + footsteps.
  */
 import type { AmbienceDef } from '../levels/levelDefinition';
 import type { Settings } from '../core/settings';
 
 import crowdUrl from '../assets/audio/crowd.mp3?inline';
+import townMusicUrl from '../assets/audio/town.mp3?inline';
 
 export type EntityVoiceKind = 'growl' | 'giggle' | 'help' | 'hum' | 'step' | 'hiss' | 'boom' | 'stomp' | 'groan' | 'shot' | 'zap' | 'thunder' | 'glitch' | 'aim' | 'snipe' | 'skitter' | 'roar' | 'swish' | 'stamp' | 'whirr' | 'whoosh' | 'spaan';
 
@@ -21,6 +22,7 @@ export class AudioSystem {
   private ambienceBus!: GainNode;
   private sfxBus!: GainNode;
   private entityBus!: GainNode;
+  private musicBus!: GainNode;
   private humGain!: GainNode;
   private noiseGain!: GainNode;
   private noiseFilter!: BiquadFilterNode;
@@ -45,6 +47,8 @@ export class AudioSystem {
     this.sfxBus.connect(this.master);
     this.entityBus = ctx.createGain();
     this.entityBus.connect(this.master);
+    this.musicBus = ctx.createGain();
+    this.musicBus.connect(this.master);
 
     // Noise buffer (seeded LCG; audio is not world generation but keep it deterministic).
     const len = ctx.sampleRate * 2;
@@ -88,6 +92,7 @@ export class AudioSystem {
     if (!this.ctx) return;
     this.master.gain.value = s.masterVolume;
     this.ambienceBus.gain.value = s.ambienceVolume;
+    this.musicBus.gain.value = s.musicVolume;
     this.sfxBus.gain.value = s.sfxVolume;
     this.entityBus.gain.value = s.entityVolume;
     this.humStrength = s.humStrength;
@@ -644,6 +649,54 @@ export class AudioSystem {
     c.out.gain.setTargetAtTime(0, now, 0.15);
     c.src.stop(now + 0.8);
     setTimeout(() => c.out.disconnect(), 1000);
+  }
+
+  // ---------------------------------------------------------- town music --
+
+  private music: { el: HTMLAudioElement; out: GainNode } | null = null;
+  private musicLoading = false;
+  private musicLevel = 0;
+  private musicQuiet = 0;
+
+  /**
+   * The safe town's music (a piece the user supplied; no other level has any).
+   * Call every frame with the wanted level (0..1): it fades in and out, and
+   * once silent it stops where it is and goes on from there the next time.
+   * Streamed from memory: decoded whole it would take some 60 MB.
+   */
+  townMusic(level: number, dt: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (!this.music) {
+      if (level > 0 && !this.musicLoading) {
+        this.musicLoading = true;
+        fetch(townMusicUrl)
+          .then((r) => r.blob())
+          .then((b) => {
+            const el = new Audio(URL.createObjectURL(b));
+            el.loop = true;
+            const out = ctx.createGain();
+            out.gain.value = 0;
+            ctx.createMediaElementSource(el).connect(out).connect(this.musicBus);
+            // No frames run in a hidden tab, so nothing would fade it out there.
+            document.addEventListener('visibilitychange', () => document.hidden && el.pause());
+            this.music = { el, out };
+          })
+          .catch(() => {
+            /* no music then */
+          });
+      }
+      return;
+    }
+    const { el, out } = this.music;
+    if (level !== this.musicLevel) {
+      this.musicLevel = level;
+      out.gain.setTargetAtTime(level, ctx.currentTime, level > 0 ? 1.2 : 0.35);
+    }
+    this.musicQuiet = level > 0 ? 0 : this.musicQuiet + dt;
+    if (level > 0) {
+      if (el.paused && !document.hidden) el.play().catch(() => {});
+    } else if (!el.paused && this.musicQuiet > 2) el.pause();
   }
 
   private laserNodes: { osc: OscillatorNode[]; gain: GainNode } | null = null;

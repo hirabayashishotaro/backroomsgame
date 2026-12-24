@@ -155,6 +155,7 @@ export interface Settings {
   // Audio
   masterVolume: number;
   ambienceVolume: number;
+  musicVolume: number;
   sfxVolume: number;
   entityVolume: number;
   humStrength: number;
@@ -211,6 +212,7 @@ export const SETTINGS_SCHEMA: Field[] = [
 
   { key: 'masterVolume', type: 'range', min: 0, max: 1, step: 0.05, def: 0.8, tab: 'audio', label: 'マスター音量', fmt: pct },
   { key: 'ambienceVolume', type: 'range', min: 0, max: 1, step: 0.05, def: 0.8, tab: 'audio', label: '環境音', fmt: pct },
+  { key: 'musicVolume', type: 'range', min: 0, max: 1, step: 0.05, def: 0.5, tab: 'audio', label: 'BGM(安全レベル)', fmt: pct },
   { key: 'sfxVolume', type: 'range', min: 0, max: 1, step: 0.05, def: 0.8, tab: 'audio', label: '効果音', fmt: pct },
   { key: 'entityVolume', type: 'range', min: 0, max: 1, step: 0.05, def: 0.8, tab: 'audio', label: 'エンティティの音', fmt: pct },
   { key: 'humStrength', type: 'range', min: 0, max: 1, step: 0.05, def: 0.6, tab: 'audio', label: 'ハム音の強さ', fmt: pct },

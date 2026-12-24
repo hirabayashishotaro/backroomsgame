@@ -3059,6 +3059,9 @@ export class Game {
     this.hud.update(realDt, this.stats);
     this.townLife?.update(overlay ? 0 : realDt, this.player, (x, z) => [this.origin.toRenderX(x), this.origin.toRenderZ(z)]);
     this.crowd?.update(overlay ? 0 : realDt, this.player, (x, z) => [this.origin.toRenderX(x), this.origin.toRenderZ(z)]);
+    // Music in the safe town only: silent in the pause menu (but not while its volume is being set), softer over the vault or journal.
+    const music = !this.started || this.level.id !== SAFE_LEVEL ? 0 : this.settingsScreen.visible ? 1 : this.paused ? 0 : this.journalOpen ? 0.5 : 1;
+    this.audio.townMusic(music, realDt);
     this.audio.updateReality(realDt);
     if (this.level.sky) this.sky.update(this.camera, this.time);
     waterTime.value = this.time;

@@ -26,7 +26,7 @@ export type Motion = 'jab' | 'cutL' | 'cutR' | 'chop' | 'thrust' | 'lunge' | 'ri
  */
 export const GUARD = { hold: 14, raise: 6, hit: 0.7, blade: 35, back: 22, rest: 0.7, share: 0.2, just: 0.22, late: 0.1, reward: 35 };
 /** What the big moves take from the dash gauge. */
-export const COST = { rise: 22, dash: 28 };
+export const COST = { rise: 35, dash: 28 };
 /** Holding longer than this starts a charge. */
 export const CHARGE_FROM = 0.22;
 /** A press this long before you are ready still counts. */

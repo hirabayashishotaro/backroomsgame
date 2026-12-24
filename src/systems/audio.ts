@@ -3,6 +3,7 @@
  * supplied: the lecture hall audience (crowdTalk) and the safe town's music. Phase 3: electrical hum +
  * room noise + footsteps.
  */
+import { parrySamples } from './parrySound';
 import type { AmbienceDef } from '../levels/levelDefinition';
 import type { Settings } from '../core/settings';
 
@@ -768,6 +769,25 @@ export class AudioSystem {
     if (!ctx) return;
     const t = ctx.currentTime;
     this.noise(t + 0.1, 0.2, 'bandpass', 900, 1.2, this.sfxBus, this.env(t + 0.1, 0.28, 0.06, 0.15));
+  }
+
+  private parryBuffer: AudioBuffer | null = null;
+
+  /** A perfect guard: one short "tan". */
+  parry(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (!this.parryBuffer) {
+      const s = parrySamples(ctx.sampleRate);
+      this.parryBuffer = ctx.createBuffer(1, s.length, ctx.sampleRate);
+      this.parryBuffer.getChannelData(0).set(s);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = this.parryBuffer;
+    const g = ctx.createGain();
+    g.gain.value = 0.7;
+    src.connect(g).connect(this.sfxBus);
+    src.start();
   }
 
   /** Impact on a surface or a body. */

@@ -2019,9 +2019,7 @@ export class Game {
     this.parryT = 0.4;
     this.ents.parry(dmg);
     this.viewmodel.play('blade', 0.4);
-    this.audio.bossNote('bell', 440, 0.9, 0, 0);
-    this.audio.bossNote('bell', 660, 0.9, 0, 0);
-    this.audio.swing();
+    this.audio.parry();
     this.hud.message(t('guard.just'), 0.9);
   }
 

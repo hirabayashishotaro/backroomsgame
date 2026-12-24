@@ -166,10 +166,10 @@ describe('weapons', () => {
     expect(b.canReload('magnum')).toBe(true);
   });
 
-  it('bare hands punch like a lighter, quicker axe (20 damage)', () => {
+  it('bare hands punch like a lighter, quicker axe (26 damage)', () => {
     const f = WEAPONS.fist;
     expect(f.kind).toBe('melee');
-    expect(f.damage).toBe(20);
+    expect(f.damage).toBe(26);
     expect(f.interval).toBeLessThan(WEAPONS.axe.interval);
     expect(f.reach).toBeGreaterThan(1.2);
     expect(f.mag).toBe(0);

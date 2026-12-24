@@ -12,6 +12,8 @@ export type Action =
   | 'left'
   | 'right'
   | 'sprint'
+  | 'ability1'
+  | 'ability2'
   | 'crouch'
   | 'jump'
   | 'interact'
@@ -42,6 +44,8 @@ export const ACTIONS: Action[] = [
   'right',
   'jump',
   'sprint',
+  'ability1',
+  'ability2',
   'crouch',
   'attack',
   'aim',
@@ -70,7 +74,9 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   back: ['KeyS'],
   left: ['KeyA'],
   right: ['KeyD'],
-  sprint: ['ShiftLeft'],
+  sprint: [], // tap forward twice; a key of its own is optional
+  ability1: ['ShiftLeft', 'Mouse3'],
+  ability2: ['KeyE', 'Mouse4'], // (E picks things up and opens doors when there is one in front of you)
   crouch: ['ControlLeft', 'KeyC'],
   jump: ['Space'],
   interact: ['KeyE'],
@@ -115,6 +121,8 @@ export const DEFAULT_PAD_BINDINGS: Partial<Record<Action, number[]>> = {
   pause: [9],
   journal: [8],
   recall: [12],
+  ability1: [15],
+  ability2: [2],
 };
 
 export type DisplayMode = 'window' | 'fullscreen' | 'borderless';
@@ -186,7 +194,7 @@ export const SETTINGS_SCHEMA: Field[] = [
   { key: 'sensitivityY', type: 'range', min: 0.1, max: 10, step: 0.1, def: 1, tab: 'controls', label: 'マウス感度(縦 Y)' },
   { key: 'invertY', type: 'bool', def: false, tab: 'controls', label: 'Y軸反転' },
   { key: 'fov', type: 'range', min: 60, max: 110, step: 1, def: 75, tab: 'controls', label: '視野角(FOV)' },
-  { key: 'sprintToggle', type: 'bool', def: false, tab: 'controls', label: 'ダッシュをトグルにする', note: 'オフ: 押している間だけ / オン: 押すたびに切り替え' },
+  { key: 'sprintToggle', type: 'bool', def: false, tab: 'controls', label: 'ダッシュキーをトグルにする', note: '前進の2回押しとは別に、ダッシュにキーを割り当てたとき用' },
   { key: 'crouchToggle', type: 'bool', def: false, tab: 'controls', label: 'しゃがみをトグルにする' },
   { key: 'adsSensitivity', type: 'range', min: 0.1, max: 3, step: 0.05, def: 1, tab: 'controls', label: 'エイム時の感度倍率', note: '右クリックで覗き込んでいるときの感度(ズーム率に合わせて補正済み)' },
   { key: 'crosshairSize', type: 'range', min: 0.5, max: 2, step: 0.05, def: 1, tab: 'controls', label: 'レティクルの大きさ', fmt: pct },
@@ -281,6 +289,12 @@ export function sanitizeSettings(raw: Partial<Settings> | null | undefined): Set
     }
     // Older versions drank with the left mouse button; it now fires the weapon.
     if (!('attack' in (r.bindings as object))) bindings.use = bindings.use.filter((c) => c !== 'Mouse0');
+    // Before the abilities, Shift was the dash. Their keys give way to whatever the player has set.
+    for (const a of ['ability1', 'ability2'] as const) {
+      if (a in (r.bindings as object)) continue;
+      if (a === 'ability1') bindings.sprint = bindings.sprint.filter((c) => c !== 'ShiftLeft');
+      bindings[a] = bindings[a].filter((c) => !findConflict(bindings, a, c));
+    }
   }
   const pad = out.padBindings as Partial<Record<Action, number[]>>;
   if (r.padBindings && typeof r.padBindings === 'object') {
@@ -292,9 +306,12 @@ export function sanitizeSettings(raw: Partial<Settings> | null | undefined): Set
   return out as unknown as Settings;
 }
 
+/** Picking up and the second ability may be on the same key: what is in front of you comes first. */
+const mayShare = (a: Action, b: Action): boolean => (a === 'interact' && b === 'ability2') || (a === 'ability2' && b === 'interact');
+
 /** Which other action already uses this input code (for rebind conflict warnings). */
 export function findConflict(bindings: Record<Action, string[]>, action: Action, code: string): Action | null {
-  for (const a of ACTIONS) if (a !== action && bindings[a].includes(code)) return a;
+  for (const a of ACTIONS) if (a !== action && !mayShare(a, action) && bindings[a].includes(code)) return a;
   return null;
 }
 

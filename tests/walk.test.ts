@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeGenContext, resolveLevel } from '../src/levels/registry';
-import { PlayerController, type MoveInput, type WorldQuery } from '../src/player/controller';
+import { WALK, PlayerController, type MoveInput, type WorldQuery } from '../src/player/controller';
 import { sampleTerrain } from '../src/world/terrain';
 import type { ChunkData } from '../src/world/chunkData';
 import type { FloorRect, WBox } from '../src/world/collision';
@@ -104,7 +104,7 @@ describe('walking the vertical worlds (no holes on the intended route)', () => {
       p.x = (first.minX + first.maxX) / 2;
       p.z = first.minZ - 0.6;
       p.y = cy * POOL_SLAB;
-      walk(p, w, 7, Math.PI); // yaw pi faces +z
+      walk(p, w, 22.4 / WALK, Math.PI); // yaw pi faces +z (22 m: a little past the top)
       expect(p.y, `slab ${cy}`).toBeCloseTo((cy + 1) * POOL_SLAB, 1);
       expect(p.grounded).toBe(true);
     }

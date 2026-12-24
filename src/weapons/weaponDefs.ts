@@ -96,7 +96,7 @@ export interface WeaponDef {
   /** Melee: also sends a flying cut (share of the damage, range m). */
   slash?: { share: number; range: number };
   /** Colours of what it fires (light, second), and its shape. */
-  fx?: { color: number; second: number; shape: 'bolt' | 'arrow' | 'disc' | 'nail' | 'grenade' | 'rocket' | 'flame' | 'slash' | 'tracer' | 'orb' };
+  fx?: { color: number; second: number; shape: 'bolt' | 'arrow' | 'disc' | 'nail' | 'grenade' | 'rocket' | 'flame' | 'slash' | 'wave' | 'tracer' | 'orb' };
   sound?: { kind: 'light' | 'heavy' | 'rocket' | 'zap' | 'throw' | 'flame'; pitch: number };
   /** A boss's technique: the boss, the technique, seconds until it can be used again. */
   relic?: { boss: string; move: string; cooldown: number };
@@ -263,13 +263,14 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     mag: 0,
     interval: 0.7,
     reloadTime: 0,
-    damage: 55,
-    reach: 2.1,
+    damage: 70,
+    reach: 3.3,
+    sweep: 2,
     hipSpread: 0,
     adsSpread: 0,
     adsZoom: 1,
     headMultiplier: 1.5,
-    range: 2.1,
+    range: 3.3,
   },
   /** Bare hands: used whenever the selected slot is empty (not an item). Works like the axe, weaker and quicker. */
   fist: {
@@ -279,13 +280,14 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     mag: 0,
     interval: 0.45,
     reloadTime: 0,
-    damage: 20,
-    reach: 1.7,
+    damage: 26,
+    reach: 2.4,
+    sweep: 1.2,
     hipSpread: 0,
     adsSpread: 0,
     adsZoom: 1,
     headMultiplier: 1.5,
-    range: 1.7,
+    range: 2.4,
   },
 };
 

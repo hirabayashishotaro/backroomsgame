@@ -20,6 +20,9 @@ export interface ScreenCallbacks {
   /** Developer: watch the lecture-hall ending straight away. */
   onLectureTest: () => void;
   onJournal: () => void;
+  onStatus: () => void;
+  /** The two abilities at the ready. */
+  statusLine: () => string;
   /** The bestiary shared by all runs. */
   onBestiary: () => void;
   /** The player's outfit: read and change it (saved with the settings). */
@@ -297,6 +300,7 @@ export class Screens {
       case 'pause':
         this.heading(t('menu.paused'));
         this.btn(t('menu.resume'), () => this.cb.onResume(), { primary: true });
+        this.btn(t('menu.status'), () => this.cb.onStatus(), { sub: this.cb.statusLine() });
         this.btn(t('menu.journal'), () => this.cb.onJournal());
         this.btn(t('menu.settings'), () => this.cb.onSettings());
         this.btn(t('menu.skin'), () => this.render('skin'), { sub: this.skinLabel() });

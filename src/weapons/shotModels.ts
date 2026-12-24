@@ -52,6 +52,31 @@ export function buildShotMesh(def: WeaponDef, scale = 1): THREE.Group {
       }
       break;
     }
+    case 'wave': {
+      // A blade of light: a crescent standing across its way, its tips swept back.
+      const sheet = (key: string, r0: number, r1: number, z: number, c: number, op: number) => {
+        put(
+          key,
+          () => {
+            const g = new THREE.RingGeometry(r0, r1, 28, 2, 0.3, Math.PI - 0.6);
+            const p = g.attributes.position;
+            for (let i = 0; i < p.count; i++) {
+              // (Thin at the tips, thick in the middle.)
+              const a = Math.atan2(p.getY(i), p.getX(i));
+              const k = Math.sin(((a - 0.3) / (Math.PI - 0.6)) * Math.PI);
+              const r = r1 + (Math.hypot(p.getX(i), p.getY(i)) - r1) * Math.max(0.04, k);
+              p.setXYZ(i, Math.cos(a) * r, (Math.sin(a) * r - 0.75) * 0.75, z - Math.cos(a) ** 2 * 0.7);
+            }
+            return g;
+          },
+          m(c, op, true),
+        );
+      };
+      sheet('wave', 0.55, 1, 0, color, 0.75);
+      sheet('wave-in', 0.8, 0.98, 0.03, second, 0.9);
+      sheet('wave-tail', 0.35, 0.95, -0.35, color, 0.3);
+      break;
+    }
     case 'slash':
       put('slash', () => new THREE.RingGeometry(0.62, 0.95, 20, 1, 0.35, Math.PI - 0.7).rotateX(Math.PI / 2), m(color, 0.75, true));
       put('slash-in', () => new THREE.RingGeometry(0.78, 0.9, 20, 1, 0.5, Math.PI - 1).rotateX(Math.PI / 2).translate(0, 0.01, 0), m(0xffffff, 0.8, true));

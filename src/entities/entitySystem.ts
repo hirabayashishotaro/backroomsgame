@@ -19,6 +19,7 @@ import { relicInfo } from '../weapons/relicDefs';
 import type { RelicId } from '../weapons/weaponDefs';
 import { buildShotMesh } from '../weapons/shotModels';
 import { buildEcho, RelicCast } from './relicCast';
+import type { Deed } from '../abilities/abilityDefs';
 import type { AudioSystem, EntityVoiceKind } from '../systems/audio';
 
 export interface Host {
@@ -45,6 +46,9 @@ export interface Host {
   onHit: (head: boolean, kill: boolean) => void;
   /** A weapon that drinks: health for you. */
   onLeech: (hp: number) => void;
+  /** Something was seen doing what you could learn from. */
+  onDeed: (deed: Deed, kind: EntityKind) => void;
+  onBossMove: (boss: BossId, move: string) => void;
 }
 
 interface Entity {
@@ -81,6 +85,8 @@ interface Entity {
   hopT?: number;
   /** Random entities: the genome. */
   genome?: ChimeraGenome;
+  /** The boss's technique you last saw begin. */
+  sawMove?: string | null;
   /** Bosses: their own fight logic (bossSystem.ts). */
   boss?: Boss;
   /** Slowed by a cold weapon: seconds left. */
@@ -533,6 +539,12 @@ export class EntitySystem {
     e.body.kx = e.body.kz = 0; // blasts do not move it
     e.brain.alpha = b.alpha;
     e.brain.guard = b.guard > 0 ? GUARD : 1;
+    if (b.move !== e.sawMove) {
+      e.sawMove = b.move;
+      const p = this.host.player;
+      const l = Math.hypot(b.x - p.x, b.z - p.z) || 1;
+      if (b.move && ((b.x - p.x) * p.dirX + (b.z - p.z) * p.dirZ) / l > 0.4) this.host.onBossMove(b.id, b.move);
+    }
     if (!e.seen && b.alpha > 0.6) {
       e.seen = true;
       this.host.onSeen('boss', e.name, undefined, b.id);
@@ -544,6 +556,7 @@ export class EntitySystem {
 
   update(dt: number): void {
     const step = dt;
+    this.hidden = Math.max(0, this.hidden - dt);
     const p = this.host.player;
     const vx = dt > 0 ? (p.x - this.prevPX) / dt : 0;
     const vz = dt > 0 ? (p.z - this.prevPZ) / dt : 0;
@@ -594,12 +607,16 @@ export class EntitySystem {
         e.seen = true;
         this.host.onSeen(e.kind, e.name, e.genome);
       }
-      const stop = this.aiStopped && e.brain.hp > 0;
+      const stop = (this.aiStopped || this.hidden > 0) && e.brain.hp > 0;
       const prevMode = e.brain.mode;
       const d = stop
         ? { speed: 0, gone: false }
         : think(e.brain, { dist, watched, los, playerRunning: running, playerCrouching: crouching, playerRetreat: retreat }, dt);
       if (stop) e.brain.alpha = Math.min(1, e.brain.alpha + dt);
+      if (los && facing > 0.5 && dist < 45 && e.brain.alpha > 0.5) {
+        const deed: Deed | null = d.explode ? 'explode' : d.stomp ? 'stomp' : d.fire ? 'fire' : d.cast ? 'cast' : d.toss ? 'toss' : d.snipe ? 'snipe' : d.dash ? 'dash' : d.slash ? 'slash' : d.blow ? 'blow' : d.hurl ? 'hurl' : d.gust ? 'gust' : e.brain.mode === 'chase' && prevMode !== 'chase' ? 'chase' : null;
+        if (deed) this.host.onDeed(deed, e.kind);
+      }
       if (d.explode) {
         const g0 = e.genome;
         this.explode(b.x, b.y, b.z, g0 ? BLOATER.radius * Math.max(0.7, g0.scale) : BLOATER.radius, g0 ? g0.damage : ENTITIES.bloater.damage, BLAST_KNOCK, e.kind, e);
@@ -664,6 +681,7 @@ export class EntitySystem {
             b.vy = 6.2;
             b.grounded = false;
             b.knock(rxs * hopSide, rzs * hopSide, 6.5, 0);
+            if (los && facing > 0.5) this.host.onDeed('hop', e.kind);
             e.weave += Math.PI; // swing the other way afterwards
           } else hopSide = 0;
         }
@@ -736,7 +754,7 @@ export class EntitySystem {
       const vertical = Math.abs(b.y - p.y) < 1.6;
       const contact = e.genome ? e.genome.attack === 'contact' : e.kind !== 'bloater' && e.kind !== 'giant' && e.kind !== 'gunman' && e.kind !== 'witch' && e.kind !== 'bomber' && e.kind !== 'peeker' && e.kind !== 'fanman' && e.kind !== 'namahage' && e.kind !== 'bug';
       const reachC = e.genome ? chimeraReach(e.genome) : 1.15;
-      if (!this.aiStopped && contact && dist < reachC && vertical && e.brain.alpha > 0.35 && e.brain.mode !== 'fade' && e.brain.mode !== 'flee' && e.brain.mode !== 'frozen') {
+      if (!stop && contact && dist < reachC && vertical && e.brain.alpha > 0.35 && e.brain.mode !== 'fade' && e.brain.mode !== 'flee' && e.brain.mode !== 'frozen') {
         this.host.onPlayerHit(e.kind, e.genome?.damage ?? ENTITIES[e.kind].damage, e.name);
         e.brain.mode = 'flee';
         e.brain.t = 0;
@@ -888,7 +906,8 @@ export class EntitySystem {
   damage(e: Entity, def: WeaponDef, dmg: number, head: boolean, at: [number, number, number]): void {
     // (Off a body of gold it glances.)
     if (e.boss && e.boss.guard > 0) this.spark(at[0], at[1], at[2], 0xffe08a, 5);
-    const total = dmg * (head ? def.headMultiplier : 1);
+    this.hidden = 0; // you give yourself away
+    const total = dmg * (head ? def.headMultiplier : 1) * this.might;
     const dead = hurt(e.brain, total);
     e.flash = 1;
     this.host.audio.impact(true, this.panTo(at[0], at[2]), Math.hypot(at[0] - this.host.player.x, at[2] - this.host.player.z));
@@ -940,6 +959,7 @@ export class EntitySystem {
   private wound(e: Entity, dmg: number, quiet = false): void {
     if (e.brain.hp <= 0) return;
     const dead = hurt(e.brain, dmg);
+    if (!quiet) this.hidden = 0;
     e.flash = Math.max(e.flash, quiet ? 0.35 : 1);
     if (!quiet || dead) this.host.onHit(false, dead);
     if (dead) this.host.onKilled(e.kind, { x: e.body.x, y: e.body.y, z: e.body.z }, e.name, e.genome, e.boss?.id);
@@ -994,25 +1014,32 @@ export class EntitySystem {
   /** Uses of bosses' keepsakes under way. */
   readonly casts: RelicCast<Entity>[] = [];
 
-  /** The echo's body for the keepsake in your hand, made ahead of its use. */
-  private spare: { boss: BossId; mesh: THREE.Group } | null = null;
+  /** Echoes' bodies made ahead of their use (a keepsake in your hand, abilities at the ready). */
+  private spares = new Map<BossId, THREE.Group>();
   readyRelic(id: RelicId): void {
     const r = relicInfo(id);
-    if (r && this.spare?.boss !== r.boss) this.keepEcho(r.boss, buildEcho(r.boss));
+    if (r && !this.spares.has(r.boss)) this.keepEcho(r.boss, buildEcho(r.boss));
   }
   private keepEcho(boss: BossId, mesh: THREE.Group): void {
-    if (this.spare) disposeTree(this.spare.mesh);
-    this.spare = { boss, mesh };
+    const old = this.spares.get(boss);
+    if (old) disposeTree(old);
+    this.spares.delete(boss);
+    this.spares.set(boss, mesh);
+    if (this.spares.size > 4) {
+      const [first, body] = this.spares.entries().next().value!;
+      disposeTree(body);
+      this.spares.delete(first);
+    }
   }
   private takeEcho(boss: BossId): THREE.Group {
-    const s = this.spare;
-    if (s?.boss !== boss) return buildEcho(boss);
-    this.spare = null;
-    return s.mesh;
+    const s = this.spares.get(boss);
+    if (!s) return buildEcho(boss);
+    this.spares.delete(boss);
+    return s;
   }
 
   /** You use a boss's keepsake: its technique, aimed at the enemy you look at (or at that spot). */
-  castRelic(id: RelicId, o: [number, number, number], d: [number, number, number]): boolean {
+  castRelic(id: RelicId, o: [number, number, number], d: [number, number, number], power = 1): boolean {
     const r = relicInfo(id);
     if (!r) return false;
     const p = this.host.player;
@@ -1041,7 +1068,7 @@ export class EntitySystem {
           see: (e) => ({ x: e.body.x, y: e.body.y, z: e.body.z, ...this.bulk(e), grounded: e.boss ? e.boss.y < 0.4 : e.body.grounded }),
           hurt: (e, dmg, at, kx, kz, knock, up) => {
             this.spark(at[0], at[1], at[2], r.glow, 6, 0.3);
-            this.wound(e, dmg);
+            this.wound(e, dmg * power * this.might);
             if (knock && !e.boss && e.kind !== 'giant') e.body.knock(kx || 0.01, kz, knock, up);
           },
           tug: (e, dx, dz, v, step) => {
@@ -1097,11 +1124,12 @@ export class EntitySystem {
   }
 
   /** Projectile (magnum bullet or thrown kunai). */
-  launch(def: WeaponDef, o: [number, number, number], d: [number, number, number], start: THREE.Vector3): void {
+  launch(def: WeaponDef, o: [number, number, number], d: [number, number, number], start: THREE.Vector3, look?: THREE.Object3D): void {
     this.alertBosses(o, d);
     const speed = def.speed ?? 100;
     let mesh: THREE.Object3D;
-    if (def.kind === 'thrown') {
+    if (look) mesh = look;
+    else if (def.kind === 'thrown') {
       mesh = buildWeaponModel('kunai', 1);
     } else if (def.fx) {
       mesh = buildShotMesh(def);
@@ -1317,75 +1345,186 @@ export class EntitySystem {
     this.spark(pr.x - pr.vx * 0.012, pr.y - pr.vy * 0.012, pr.z - pr.vz * 0.012, s === 'rocket' && Math.random() < 0.6 ? 0x9a9a96 : Math.random() < 0.6 ? fx.color : fx.second, s === 'rocket' ? 3.5 : 1.6, 0.4);
   }
 
-  /** A blade that sweeps: everyone within reach and angle (more on the head you aim at). */
-  private sweep(def: WeaponDef): boolean {
+  /** You are hidden for this long: entities lose sight of you (until you strike). */
+  hidden = 0;
+  /** Everything you do hurts this many times as much. */
+  might = 1;
+
+  /**
+   * A cut: everyone within reach and angle (more on the head you aim at).
+   * `once` holds those already struck by the same move. Returns how many it hit.
+   */
+  cut(def: WeaponDef, o: { power?: number; reach?: number; arc?: number; push?: number; lift?: number; pull?: number; tilt?: number; quiet?: boolean; once?: Set<object> } = {}): number {
     const p = this.host.player;
     const ey = p.y + p.eye;
     const cp = Math.cos(p.pitch);
     const d: [number, number, number] = [-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp];
-    const reach = def.reach ?? 2.5;
+    const reach = (def.reach ?? 2.5) * (o.reach ?? 1);
+    const arc = o.arc ?? def.sweep ?? 1.2;
+    const dmg = def.damage * (o.power ?? 1);
     const direct = this.castRay(p.x, ey, p.z, d[0], d[1], d[2], reach + 0.4);
-    let any = false;
+    let n = 0;
     for (const e of this.foes()) {
+      if (o.once?.has(e)) continue;
       const { r, h } = this.bulk(e);
       const gap = Math.max(0, this.gap(e, p.x, p.z) - (e.boss ? 0 : 0.3 + r));
       if (e !== direct?.entity) {
-        if (gap > reach || e.body.y > ey + reach * 0.6 || e.body.y + h < p.y - 0.8) continue;
+        if (gap > reach || e.body.y > ey + reach * 0.7 || e.body.y + h < p.y - 1.2) continue;
         const [dx, dz] = [e.body.x - p.x, e.body.z - p.z];
         const l = Math.hypot(dx, dz) || 1;
         const off = Math.acos(Math.max(-1, Math.min(1, (dx * -Math.sin(p.yaw) + dz * -Math.cos(p.yaw)) / l)));
-        if (off > def.sweep! / 2 + Math.atan2(0.3 + r + (e.boss ? e.boss.def.body : 0), l)) continue;
+        // (Right on top of you: any way you face is good enough.)
+        if (l > 1 && off > arc / 2 + Math.atan2(0.3 + r + (e.boss ? e.boss.def.body : 0), l)) continue;
         const w = this.host.rayWorld(p.x, ey, p.z, dx / l, 0, dz / l, l);
         if (w !== null && w < l - 0.6 - r) continue;
       }
-      any = true;
+      n++;
+      o.once?.add(e);
       const at: [number, number, number] = [e.body.x + (p.x - e.body.x) * 0.3, e.body.y + Math.min(1.2, h * 0.6), e.body.z + (p.z - e.body.z) * 0.3];
-      this.damage(e, def, def.damage, e === direct?.entity && direct.head, at);
+      this.damage(e, def, dmg, e === direct?.entity && direct.head, at);
+      this.shove(e, p.x, p.z, o.pull ? -o.pull : (o.push ?? 0), o.lift ?? 0);
     }
-    if (def.fx || any) {
-      // The arc of the cut.
-      const c = def.fx?.color ?? 0xf4f0e0;
-      for (let i = 0; i <= 8; i++) {
-        const a = p.yaw + (i / 8 - 0.5) * def.sweep!;
-        this.spark(p.x - Math.sin(a) * reach * 0.8, ey - 0.35 + d[1] * reach * 0.6 - Math.abs(i - 4) * 0.02, p.z - Math.cos(a) * reach * 0.8, c, 1.6, 0.18);
-      }
-    }
-    if (!any && direct) {
+    if (!o.quiet) this.arcFx(reach, arc, o.tilt ?? 0, def.fx?.color ?? 0xf4f0e0);
+    if (!n && direct && !o.quiet) {
       this.spark(p.x + d[0] * (direct.t - 0.05), ey + d[1] * (direct.t - 0.05), p.z + d[2] * (direct.t - 0.05), 0xffe0a0);
       this.host.audio.impact(false, 0, direct.t);
     }
-    if (def.slash) {
-      const flying: WeaponDef = { ...def, kind: 'projectile', damage: def.damage * def.slash.share, range: def.slash.range, speed: 26, size: 0.6, pierce: 99, sweep: undefined, slash: undefined, fx: { ...(def.fx ?? { color: 0xf4f0e0, second: 0xffffff }), shape: 'slash' } };
-      const [rx, rz] = this.host.toRender(p.x + d[0], p.z + d[2]);
-      this.launch(flying, [p.x, ey - 0.1, p.z], d, new THREE.Vector3(rx, ey - 0.2 + d[1], rz));
-    }
-    return any;
+    return n;
   }
 
-  /** Melee swing: nearest entity in front within reach. */
-  melee(def: WeaponDef): boolean {
-    if (def.sweep) return this.sweep(def);
+  /** The cut that flies off a weapon that slashes the air. */
+  airSlash(def: WeaponDef): void {
+    if (!def.slash) return;
+    const flying: WeaponDef = { ...def, kind: 'projectile', damage: def.damage * def.slash.share, range: def.slash.range, speed: 26, size: 0.6, pierce: 99, sweep: undefined, slash: undefined, fx: { ...(def.fx ?? { color: 0xf4f0e0, second: 0xffffff }), shape: 'slash' } };
+    this.shootFrom(flying);
+  }
+
+  /** Something flies from your hands along your aim. */
+  shootFrom(def: WeaponDef, scale = 1, mesh?: THREE.Object3D, up = 0): void {
     const p = this.host.player;
+    const cp = Math.cos(p.pitch + up);
+    const d: [number, number, number] = [-Math.sin(p.yaw) * cp, Math.sin(p.pitch + up), -Math.cos(p.yaw) * cp];
     const ey = p.y + p.eye;
-    const cp = Math.cos(p.pitch);
-    const d: [number, number, number] = [-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp];
-    // A few rays in a small fan make the axe forgiving.
-    for (const off of [0, -0.12, 0.12, -0.25, 0.25]) {
-      const c = Math.cos(off);
-      const s = Math.sin(off);
-      const dir: [number, number, number] = [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c];
-      const h = this.castRay(p.x, ey, p.z, dir[0], dir[1], dir[2], def.reach ?? 2);
-      if (h?.entity) {
-        this.damage(h.entity, def, def.damage, h.head, [p.x + dir[0] * h.t, ey + dir[1] * h.t, p.z + dir[2] * h.t]);
-        return true;
-      }
-      if (h && off === 0) {
-        this.spark(p.x + dir[0] * (h.t - 0.05), ey + dir[1] * (h.t - 0.05), p.z + dir[2] * (h.t - 0.05), 0xffe0a0);
-        this.host.audio.impact(false, 0, h.t);
-        return false;
-      }
+    const [rx, rz] = this.host.toRender(p.x + d[0], p.z + d[2]);
+    this.launch(def, [p.x, ey - 0.1, p.z], d, new THREE.Vector3(rx, ey - 0.2 + d[1], rz), mesh);
+    this.projectiles[this.projectiles.length - 1].mesh.scale.multiplyScalar(scale);
+  }
+
+  /** Thrown away from (x, z) (negative: toward it) and up. Bosses and giants stand firm. */
+  private shove(e: Entity, x: number, z: number, push: number, lift: number): void {
+    if ((!push && !lift) || e.boss || e.kind === 'giant' || e.kind === 'bot' || e.brain.hp <= 0) return;
+    const s = Math.sign(push) || 1;
+    e.body.knock((e.body.x - x || 0.01) * s, (e.body.z - z) * s, Math.abs(push), lift);
+  }
+
+  /** A shock on the ground round (x, z): everyone near is hurt and thrown. */
+  quake(x: number, y: number, z: number, radius: number, def: WeaponDef, dmg: number, push = 0, lift = 0): number {
+    let n = 0;
+    for (const e of this.foes()) {
+      const d = this.gap(e, x, z) - (e.boss ? 0 : 0.3);
+      if (d >= radius || Math.abs(e.body.y - y) > 3.5) continue;
+      n++;
+      this.damage(e, def, dmg * (1 - 0.35 * Math.max(0, d / radius)), false, [e.body.x, e.body.y + 1, e.body.z]);
+      this.shove(e, x, z, push, lift);
     }
-    return false;
+    const c = def.fx?.color ?? 0xd8c8a0;
+    const g = new THREE.Group();
+    for (const [k, op] of [[1, 0.8], [0.72, 0.45], [0.42, 0.3]] as const) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 40), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.scale.setScalar(radius * k);
+      g.add(ring);
+    }
+    const [rx, rz] = this.host.toRender(x, z);
+    g.position.set(rx, y + 0.12, rz);
+    this.host.fx.add(g);
+    this.flashes.push({ obj: g, t: 0.45, max: 0.45, grow: 0.25 });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      this.spark(x + Math.cos(a) * radius * 0.6, y + 0.25, z + Math.sin(a) * radius * 0.6, i % 2 ? c : 0x9a8e78, 6, 0.4);
+    }
+    return n;
+  }
+
+  /** The streak a blade leaves before your eyes: brighter at the edge, thinning out behind. */
+  private arcFx(reach: number, arc: number, tilt: number, color: number): void {
+    const p = this.host.player;
+    const [r0, r1] = [reach * 0.62, reach];
+    const seg = Math.max(12, Math.round(arc * 9));
+    const pos: number[] = [];
+    const idx: number[] = [];
+    for (let i = 0; i <= seg; i++) {
+      const u = i / seg;
+      const a = (u - 0.5) * arc;
+      // (Pointed at both ends.)
+      const w = Math.sin(Math.min(1, u * 1.15) * Math.PI) ** 0.6;
+      const inner = r1 - (r1 - r0) * w;
+      for (const r of [inner, r1]) pos.push(-Math.sin(a) * r, 0, -Math.cos(a) * r);
+      if (i) idx.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
+    }
+    const mk = (c: number, op: number, y: number) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setIndex(idx);
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+      m.position.y = y;
+      return m;
+    };
+    const g = new THREE.Group();
+    g.rotation.order = 'YXZ';
+    g.add(mk(color, 0.42, 0), mk(0xffffff, 0.22, 0.015));
+    const [rx, rz] = this.host.toRender(p.x, p.z);
+    g.position.set(rx, p.y + p.eye - 0.42, rz);
+    g.rotation.set(p.pitch * 0.7, p.yaw, tilt);
+    this.host.fx.add(g);
+    this.flashes.push({ obj: g, t: 0.2, max: 0.2, grow: 0 });
+  }
+
+  // ---------------------------------------------------- your own abilities --
+
+  /** Everyone in front of you within `max` is stunned (bosses are only hurt). */
+  daze(max: number, cone: number, time: number, def: WeaponDef): number {
+    const p = this.host.player;
+    let n = 0;
+    for (const e of this.foes()) {
+      const [dx, dz] = [e.body.x - p.x, e.body.z - p.z];
+      const l = Math.hypot(dx, dz) || 1;
+      if (this.gap(e, p.x, p.z) > max || (dx * p.dirX + dz * p.dirZ) / l < cone) continue;
+      const w = this.host.rayWorld(p.x, p.y + p.eye, p.z, dx / l, 0, dz / l, l);
+      if (w !== null && w < l - 0.8) continue;
+      n++;
+      this.damage(e, def, def.damage, false, [e.body.x, e.body.y + 1.2, e.body.z]);
+      if (!e.boss) e.brain.stunT = Math.max(e.brain.stunT, time);
+    }
+    return n;
+  }
+
+  /** Time runs slow for everyone near. */
+  slow(max: number, time: number): number {
+    const p = this.host.player;
+    const near = this.foes().filter((e) => this.gap(e, p.x, p.z) < max);
+    for (const e of near) {
+      e.chillT = Math.max(e.chillT ?? 0, time);
+      this.spark(e.body.x, e.body.y + 1.2, e.body.z, 0x90c0e8, 14, 0.5);
+    }
+    return near.length;
+  }
+
+  /** Strength drawn out of the one you aim at. */
+  drain(max: number, def: WeaponDef, to: THREE.Vector3): boolean {
+    const p = this.host.player;
+    const cp = Math.cos(p.pitch);
+    const e = this.aimed([p.x, p.y + p.eye, p.z], [-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp], max, 0.7);
+    if (!e) return false;
+    const at: [number, number, number] = [e.body.x, e.body.y + 1.1, e.body.z];
+    this.beam(to, at, def.fx!.color);
+    for (let i = 1; i < 8; i++) this.spark(p.x + ((at[0] - p.x) * i) / 8, p.y + 1.2 + ((at[1] - p.y - 1.2) * i) / 8, p.z + ((at[2] - p.z) * i) / 8, def.fx!.color, 3, 0.2 + i * 0.05);
+    this.damage(e, def, def.damage, false, at);
+    return true;
+  }
+
+  puff(x: number, y: number, z: number, color: number, size: number, life: number): void {
+    this.spark(x, y, z, color, size, life);
   }
 
   private spark(x: number, y: number, z: number, color: number, size = 1, life = 0.25): void {
@@ -2184,13 +2323,13 @@ export class EntitySystem {
   }
 
   /** The player's lightning: falls `def.spell.delay` s later on the circle, hurts and stuns entities only. */
-  castPlayerStrike(def: WeaponDef, at: [number, number, number]): void {
+  castPlayerStrike(def: WeaponDef, at: [number, number, number], quiet = false): void {
     const sp = def.spell!;
-    const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: 0xd8a8ff, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false }));
+    const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: def.fx?.color ?? 0xd8a8ff, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2;
     this.host.fx.add(ring);
-    this.strikes.push({ x: at[0], y: at[1], z: at[2], t: sp.delay, warn: sp.delay, radius: sp.radius, damage: sp.damage, stun: sp.stun, owner: 'player', def, ring, bolt: null });
-    this.host.audio.entityVoice('zap', 0, 0);
+    this.strikes.push({ x: at[0], y: at[1], z: at[2], t: sp.delay, warn: sp.delay, radius: sp.radius, damage: sp.damage, stun: sp.stun, owner: 'player', def, ring, bolt: null, colors: def.fx && [def.fx.color, def.fx.second] });
+    if (!quiet) this.host.audio.entityVoice('zap', 0, 0);
   }
 
   /** The staff's bolt: an instant beam from the orb to what it hit. */
@@ -2222,7 +2361,8 @@ export class EntitySystem {
     const end: [number, number, number] = [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
     if (h?.entity) {
       const e = h.entity;
-      const dead = hurt(e.brain, def.damage * dt * (h.head ? def.headMultiplier : 1));
+      this.hidden = 0;
+      const dead = hurt(e.brain, def.damage * dt * (h.head ? def.headMultiplier : 1) * this.might);
       e.flash = Math.max(e.flash, 0.6);
       this.laserHitT -= dt;
       if (dead) {

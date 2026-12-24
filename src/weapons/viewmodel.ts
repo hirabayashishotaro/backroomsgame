@@ -5,6 +5,7 @@ import { itemOf } from '../items/itemDefs';
 import { buildWeaponModel } from './weaponModels';
 import { weaponGenome, type Hold } from './weaponGenome';
 import { isGun, isRelic } from './weaponIndex';
+import type { Motion } from './meleeMoves';
 import { buildItemMesh } from '../world/objectMeshes';
 
 interface Pose {
@@ -46,6 +47,30 @@ function poseOf(id: ItemId | null | undefined): Pose {
   return POSES[id] ?? POSES.pistol;
 }
 
+/** Offsets from the held pose: [time 0..1, x, y, z, rx, ry, rz]. */
+type Key = [number, number, number, number, number, number, number];
+export type HandMotion = Motion | 'throw' | 'cast' | 'stab';
+const MOTIONS: Record<HandMotion, Key[]> = {
+  jab: [[0, 0, 0, 0, 0, 0, 0], [0.35, -0.1, 0.04, -0.22, -0.15, 0, 0], [1, 0, 0, 0, 0, 0, 0]],
+  cutL: [[0, 0, 0, 0, 0, 0, 0], [0.2, 0.12, 0.08, 0.04, -0.2, -1.1, -1.1], [0.55, -0.42, 0.02, -0.12, -0.5, 1.5, -1.3], [0.7, -0.44, -0.04, -0.05, -0.5, 1.7, -1.2], [1, 0, 0, 0, 0, 0, 0]],
+  cutR: [[0, 0, 0, 0, 0, 0, 0], [0.2, -0.42, 0.06, 0, -0.3, 1.4, 1], [0.55, 0.14, 0.03, -0.14, -0.5, -1.0, 1.2], [0.7, 0.16, -0.03, -0.05, -0.5, -1.2, 1.1], [1, 0, 0, 0, 0, 0, 0]],
+  chop: [[0, 0, 0, 0, 0, 0, 0], [0.25, 0, 0.12, 0.1, 1.1, 0.1, 0], [0.55, -0.14, -0.02, -0.18, -1.35, 0.35, 0.1], [0.7, -0.14, -0.08, -0.15, -1.45, 0.35, 0.1], [1, 0, 0, 0, 0, 0, 0]],
+  thrust: [[0, 0, 0, 0, 0, 0, 0], [0.2, 0.02, 0.02, 0.2, -0.45, 0, 0], [0.42, -0.14, 0.08, -0.5, -0.52, 0.05, 0], [0.65, -0.14, 0.08, -0.46, -0.52, 0.05, 0], [1, 0, 0, 0, 0, 0, 0]],
+  stab: [[0, 0, 0, 0, 0, 0, 0], [0.42, -0.14, 0.08, -0.4, -0.4, 0.05, 0], [1, 0, 0, 0, 0, 0, 0]],
+  lunge: [[0, 0.14, 0.1, 0.1, -0.1, -1.3, -1.2], [0.15, 0.16, 0.1, 0.1, -0.2, -1.5, -1.3], [0.5, -0.5, 0.02, -0.2, -0.5, 1.7, -1.4], [0.75, -0.52, -0.02, -0.1, -0.5, 1.9, -1.3], [1, 0, 0, 0, 0, 0, 0]],
+  rise: [[0, 0, 0, 0, 0, 0, 0], [0.16, -0.06, -0.16, 0, -1.4, 0.2, 0.2], [0.5, -0.16, 0.24, -0.16, 1.0, 0.1, 0.1], [0.75, -0.14, 0.26, -0.1, 1.2, 0.1, 0.1], [1, 0, 0, 0, 0, 0, 0]],
+  slam: [[0, -0.1, 0.2, 0.12, 1.3, 0.1, 0], [0.22, -0.1, 0.24, 0.12, 1.5, 0.1, 0], [0.4, -0.18, -0.12, -0.25, -1.5, 0.2, 0], [0.7, -0.18, -0.16, -0.22, -1.55, 0.2, 0], [1, 0, 0, 0, 0, 0, 0]],
+  blade: [[0, -0.26, 0.1, 0, -0.2, 1.2, 1.2], [0.35, 0.14, 0.08, -0.3, -0.4, -1.1, 1.3], [0.6, 0.16, 0.04, -0.24, -0.4, -1.3, 1.2], [1, 0, 0, 0, 0, 0, 0]],
+  throw: [[0, 0.02, 0.12, 0.2, 0.9, 0, 0], [0.25, 0.02, 0.14, 0.22, 1, 0, 0], [0.45, -0.06, 0.06, -0.4, -0.6, 0, 0], [1, 0, -0.4, 0, 0, 0, 0]],
+  cast: [[0, 0, -0.2, 0, 0, 0, 0], [0.3, -0.1, 0.1, -0.18, 0.3, 0, 0], [0.7, -0.1, 0.1, -0.18, 0.3, 0, 0], [1, 0, -0.35, 0, 0, 0, 0]],
+};
+export type Stance = 'guard' | 'charge' | 'spin';
+const STANCES: Record<Stance, number[]> = {
+  guard: [-0.2, 0.16, -0.14, 0.15, 0.75, 1.15],
+  charge: [0.1, 0.06, 0.1, 0.25, -1.0, -0.8],
+  spin: [0.02, 0.06, -0.12, -0.45, 0, -1.4],
+};
+
 export class ViewModel {
   readonly root = new THREE.Group();
   private holder = new THREE.Group();
@@ -56,13 +81,44 @@ export class ViewModel {
   private flashT = 0;
   private kickT = 0;
   private kickAmt = 0;
-  private swingT = -1;
   private throwT = -1;
   private raiseT = 1;
   private reloadT = -1;
   private reloadDur = 1;
   /** 0 = hip, 1 = fully aimed. */
   ads = 0;
+  private act: { keys: Key[]; t: number; dur: number } | null = null;
+  /** How the weapon is held between moves, and how far into it (0..1). */
+  stance: Stance | null = null;
+  private stances: Record<Stance, number> = { guard: 0, charge: 0, spin: 0 };
+  private turn = 0;
+  /** Something an ability puts in your hands for a moment. */
+  private borrowed: { model: THREE.Object3D; left: number; free: () => void } | null = null;
+
+  /** Play a move with what is in your hands. */
+  play(motion: HandMotion, dur: number): void {
+    this.act = { keys: MOTIONS[motion], t: 0, dur };
+  }
+
+  /** Take out something else for `dur` seconds (null: the bare hand), and use it. */
+  borrow(model: THREE.Object3D | null, motion: HandMotion, dur: number): void {
+    this.giveBack();
+    const own = !model;
+    const m = model ?? buildFist(this.hands);
+    if (this.model) this.model.visible = false;
+    this.holder.add(m);
+    // (The hand's materials belong to the outfit.)
+    this.borrowed = { model: m, left: dur, free: () => m.traverse((o) => ((o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).geometry.dispose(), own || ((o as THREE.Mesh).material as THREE.Material).dispose()) : undefined)) };
+    this.play(motion, dur);
+  }
+  private giveBack(): void {
+    if (!this.borrowed) return;
+    this.borrowed.model.removeFromParent();
+    this.borrowed.free();
+    this.borrowed = null;
+    if (this.model) this.model.visible = true;
+    this.raiseT = 0.3;
+  }
 
   constructor(camera: THREE.Camera) {
     camera.add(this.root);
@@ -91,6 +147,8 @@ export class ViewModel {
   set(id: ItemId | null): void {
     if (id === this.current) return;
     this.current = id;
+    this.act = null;
+    this.stance = null;
     if (this.model) {
       this.model.removeFromParent();
       this.model.traverse((o) => {
@@ -100,6 +158,7 @@ export class ViewModel {
     }
     this.model = null;
     this.reloadT = -1;
+    this.giveBack();
     if (!id) {
       // Empty hands: a fist ready to punch.
       this.model = buildFist(this.hands);
@@ -118,15 +177,14 @@ export class ViewModel {
   }
 
   /** Fired: visual kick (and flash for guns). */
-  fire(kind: 'hitscan' | 'projectile' | 'thrown' | 'melee' | 'spell' | 'beam' | 'relic', strength: number): void {
+  fire(kind: 'hitscan' | 'projectile' | 'thrown' | 'spell' | 'beam' | 'relic', strength: number): void {
     if (kind === 'beam') {
       // Firing the laser: a steady tremble.
       this.kickT = 0;
       this.kickAmt = strength;
       return;
     }
-    if (kind === 'melee') this.swingT = 0;
-    else if (kind === 'thrown' || kind === 'spell' || kind === 'relic') this.throwT = 0;
+    if (kind === 'thrown' || kind === 'spell' || kind === 'relic') this.throwT = 0;
     else {
       this.kickT = 0;
       this.kickAmt = strength;
@@ -141,7 +199,7 @@ export class ViewModel {
   }
 
   update(dt: number, opts: { aiming: boolean; bob: number; speed: number; lookDX: number; lookDY: number }): void {
-    const pose = poseOf(this.current);
+    const pose = this.borrowed ? POSES.pistol : poseOf(this.current);
     this.ads += ((opts.aiming ? 1 : 0) - this.ads) * Math.min(1, dt * 14);
     const p = pose.hip.clone().lerp(pose.ads, this.ads);
     // Sway and bob (smaller while aiming)
@@ -173,27 +231,6 @@ export class ViewModel {
       rot.x += 0.3 * d;
       if (t >= 1) this.reloadT = -1;
     }
-    // Punch: a quick jab straight ahead
-    if (this.swingT >= 0 && this.current === null) {
-      this.swingT += dt;
-      const t = this.swingT / 0.32;
-      const a = t < 0.35 ? t / 0.35 : Math.max(0, 1 - (t - 0.35) / 0.65);
-      p.z -= 0.22 * a;
-      p.x -= 0.1 * a;
-      p.y += 0.04 * a;
-      rot.x -= 0.15 * a;
-      if (t > 1) this.swingT = -1;
-    }
-    // Axe swing: wind up, chop down across
-    if (this.swingT >= 0) {
-      this.swingT += dt;
-      const t = this.swingT / 0.45;
-      const a = t < 0.3 ? -t / 0.3 : t < 0.6 ? -1 + ((t - 0.3) / 0.3) * 2.2 : 1.2 - (t - 0.6) * 3;
-      rot.x += a * 1.1;
-      rot.y -= a * 0.4;
-      p.x -= a * 0.08;
-      if (t > 1) this.swingT = -1;
-    }
     // Kunai throw: arm forward
     if (this.throwT >= 0) {
       this.throwT += dt;
@@ -203,6 +240,38 @@ export class ViewModel {
       rot.x -= 0.5 * a;
       if (t > 1) this.throwT = -1;
     }
+    // A move, or a stance held between moves
+    const add = (o: number[], k: number) => {
+      p.x += o[0] * k;
+      p.y += o[1] * k;
+      p.z += o[2] * k;
+      rot.x += o[3] * k;
+      rot.y += o[4] * k;
+      rot.z += o[5] * k;
+    };
+    if (this.act) {
+      this.act.t += dt / this.act.dur;
+      const { keys, t } = this.act;
+      const i = Math.max(1, keys.findIndex((q) => q[0] >= t));
+      const [a, b] = [keys[i - 1], keys[i]];
+      const u = Math.min(1, (t - a[0]) / (b[0] - a[0]));
+      const e = u * u * (3 - 2 * u);
+      add(a.slice(1).map((v, n) => v + (b[n + 1] - v) * e), 1);
+      if (t >= 1) this.act = null;
+    }
+    for (const s of ['guard', 'charge', 'spin'] as const) {
+      this.stances[s] += ((this.stance === s ? 1 : 0) - this.stances[s]) * Math.min(1, dt * (s === 'guard' ? 26 : 14));
+      if (this.stances[s] > 0.004) add(STANCES[s], this.stances[s]);
+    }
+    if (this.stance === 'charge') {
+      p.x += (Math.random() - 0.5) * 0.004;
+      p.y += (Math.random() - 0.5) * 0.004;
+    }
+    // Spinning: the weapon goes round you.
+    if (this.stance === 'spin') this.turn = (this.turn + dt * 26) % (Math.PI * 2);
+    else if (this.turn) this.turn = this.turn + dt * 26 >= Math.PI * 2 ? 0 : this.turn + dt * 26;
+    this.root.rotation.y = this.turn;
+    if (this.borrowed && (this.borrowed.left -= dt) <= 0) this.giveBack();
     this.holder.position.copy(p);
     this.holder.rotation.copy(rot);
     // Muzzle flash
@@ -212,7 +281,7 @@ export class ViewModel {
   }
 
   get muzzleWorld(): THREE.Vector3 {
-    const m = this.model?.getObjectByName('muzzle');
+    const m = (this.borrowed?.model ?? this.model)?.getObjectByName('muzzle');
     return m ? m.getWorldPosition(new THREE.Vector3()) : this.root.getWorldPosition(new THREE.Vector3());
   }
 }

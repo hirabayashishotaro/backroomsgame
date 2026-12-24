@@ -32,7 +32,7 @@ export const CROUCH_EYE = 1.0;
 export const STEP_HEIGHT = 0.45;
 export const JUMP_SPEED = 6.0; // ~1.1m jump
 export const GRAVITY = 16;
-const WALK = 3.2;
+export const WALK = 3.84; // 1.2x the first design (user request)
 const RUN = 6.0;
 const CROUCH = 1.6;
 
@@ -54,6 +54,23 @@ export class PlayerController {
   /** Knockback velocity (m/s), decays quickly on the ground. */
   kx = 0;
   kz = 0;
+
+  /** How much faster you move for now (an ability). */
+  haste = 1;
+  /** Thrown along at a steady speed (a lunge): walking has no say until it ends. */
+  private rush = { x: 0, z: 0, t: 0 };
+
+  /** Lunge along (dx, dz) at `speed` for `time` seconds; walls still stop you. */
+  lunge(dx: number, dz: number, speed: number, time: number): void {
+    const l = Math.hypot(dx, dz) || 1;
+    this.rush = { x: (dx / l) * speed, z: (dz / l) * speed, t: time };
+  }
+  get lunging(): boolean {
+    return this.rush.t > 0;
+  }
+  stopLunge(): void {
+    this.rush.t = 0;
+  }
 
   /** Push away horizontally along (dx, dz) at `horiz` m/s and pop up at `up` m/s. */
   knock(dx: number, dz: number, horiz: number, up: number): void {
@@ -89,11 +106,17 @@ export class PlayerController {
       fx /= len;
       sx /= len;
     }
-    const spd = input.speed ?? (input.crouch ? CROUCH : input.sprint && fx > 0 ? RUN : WALK);
+    const spd = input.speed ?? (input.crouch ? CROUCH : input.sprint && fx > 0 ? RUN : WALK) * this.haste;
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
-    const mx = (-sin * fx + cos * sx) * spd * dt + this.kx * dt;
-    const mz = (-cos * fx - sin * sx) * spd * dt + this.kz * dt;
+    let mx = (-sin * fx + cos * sx) * spd * dt + this.kx * dt;
+    let mz = (-cos * fx - sin * sx) * spd * dt + this.kz * dt;
+    if (this.rush.t > 0) {
+      const t = Math.min(dt, this.rush.t);
+      mx = this.rush.x * t;
+      mz = this.rush.z * t;
+      this.rush.t -= dt;
+    }
     if (this.kx !== 0 || this.kz !== 0) {
       const decay = Math.exp(-dt * (this.grounded ? 6 : 1.2));
       this.kx *= decay;

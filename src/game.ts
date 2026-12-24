@@ -44,13 +44,17 @@ import { Arsenal } from './weapons/weaponLogic';
 import { WEAPONS, type RelicId, type WeaponDef, type WeaponId } from './weapons/weaponDefs';
 import { isGun, isRelic, weaponOf } from './weapons/weaponIndex';
 import { gunFrom } from './weapons/weaponGenome';
-import { relicOf } from './weapons/relicDefs';
+import { relicMoves, relicOf } from './weapons/relicDefs';
 import { ViewModel } from './weapons/viewmodel';
 import { EntitySystem } from './entities/entitySystem';
 import { CHIMERA_HAND_WEIGHT, Director, entityTableFor, giantAllowed, isHandTable } from './entities/director';
 import { chimeraGenome, chimeraSpecies, type ChimeraGenome } from './entities/chimera';
 import { ALL_ENTITIES, ENTITIES, type EntityKind } from './entities/entityDefs';
 import { ARENA_THEMES, arenaSlots, bossTestArena, isBossLevel, isBossTest } from './levels/hand/bossArena';
+import { Abilities } from './abilities/cast';
+import { abilityOf, BASE_ABILITIES, bossPart, isAbility, LEARN_P, scrollAbility, seenAbility, type AbilityId } from './abilities/abilityDefs';
+import { bladeOf, Fighter, GUARD, meleeClass, STYLES, type Act } from './weapons/meleeMoves';
+import { StatusScreen, hex } from './ui/statusScreen';
 import { augmentLoot } from './items/weaponLoot';
 import { isWeapon } from './items/itemDefs';
 import { buildAvatar, handMaterials, holdAngleFor, holdInHand, poseAvatar, type Skin } from './player/avatar';
@@ -270,7 +274,16 @@ export class Game {
   private entityTable: EntityKind[] = [];
   /** 0 = hip, 1 = aimed (smoothed). */
   private adsT = 0;
-  private meleePending = -1;
+  /** Blade, axe and fist work: the moves, and who the one under way has struck. */
+  private fighter = new Fighter();
+  private struck = new Set<object>();
+  /** Seconds during which nothing an entity does can hurt you (the middle of a lunge). */
+  private unhurtT = 0;
+  private abilities!: Abilities;
+  private statusScreen!: StatusScreen;
+  /** Forward tapped twice: dashing until you let go. */
+  private dashing = false;
+  private tapT = -9;
   private heldPrev: string | null | undefined = undefined; // undefined: nothing shown yet (so empty hands show the fist)
   private lastLookDY = 0;
   private lastLookDX = 0;
@@ -338,6 +351,14 @@ export class Game {
       isSafe: (x, z) => this.isSafeSpot(x, z),
       spawnRange: () => (this.level.topology === 'closed' ? [9, 22] : [30, 55]),
       isHazard: (gy) => !!this.level.lava && gy <= this.level.lava.y + 0.05,
+      onDeed: (deed, kind) => {
+        const id = seenAbility(deed, kind);
+        if (id) this.watch(id, LEARN_P.entity);
+      },
+      onBossMove: (boss, move) => {
+        const id: AbilityId = `boss:${boss}:${move}`;
+        if (bossPart(id)) this.watch(id, LEARN_P.boss);
+      },
       onPlayerHit: (kind, dmg, name) => this.onEntityHit(kind, dmg, name),
       onSelfBlast: () => {
         this.blastAirborne = true;
@@ -346,6 +367,7 @@ export class Game {
       onLeech: (hp) => this.stats.heal(hp),
       onRangedHit: (_kind, dmg) => {
         if (this.level.id === SAFE_LEVEL) return; // nothing hurts here, not even your own rocket
+        if (this.warded()) return;
         if (dmg > 0) this.run.hurt++;
         const k = this.settings.difficulty === 'easy' ? 0.7 : this.settings.difficulty === 'hard' ? 1.3 : 1;
         this.stats.damage(dmg * k);
@@ -390,6 +412,17 @@ export class Game {
         this.audio.hitTick(head, kill);
       },
     });
+    this.abilities = new Abilities({
+      ents: this.ents,
+      player: this.player,
+      stats: this.stats,
+      audio: this.audio,
+      view: this.viewmodel,
+      aim: (s) => this.aimDir(s),
+      ground: (range) => this.spellTarget(range),
+      ray: (ox, oy, oz, dx, dy, dz, max) => this.rayWorld(ox, oy, oz, dx, dy, dz, max),
+      soften: () => this.softLanding(),
+    });
     this.halluc.onSound = (k) => {
       if (this.settings.subtitles) this.hud.subtitle(t('sub.' + k));
     };
@@ -428,6 +461,18 @@ export class Game {
     this.profile.load(legacySkin());
     this.profile.save();
     this.journalScreen = new JournalScreen(container, this.journal, this.bestiary);
+    this.statusScreen = new StatusScreen(container, this.profile, () => ({
+      lines: [
+        [t('stat.health'), `${Math.ceil(this.stats.health)} / 100`],
+        [t('stat.dash'), `${Math.round(this.stats.stamina)} / 100`],
+        [t('status.held'), this.inventory.held ? itemOf(this.inventory.held).name : t('status.bare')],
+        [t('status.level'), this.level.title],
+        [t('status.levels'), String(this.journal.count)],
+        [t('status.deaths'), String(this.run.deaths)],
+      ],
+      keys: [this.keyOf('ability1'), this.keyOf('ability2')],
+      owned: this.ownedAbilities(),
+    }));
     this.vaultScreen = new VaultScreen(container, this.inventory, this.profile, (id, taken) => {
       if (taken) this.arsenal.gainWeapon(id as Extract<ItemId, WeaponId>);
       this.audio.pickup();
@@ -451,6 +496,8 @@ export class Game {
         this.endingTimer = 0;
       },
       onJournal: () => this.journalScreen.show(() => {}),
+      onStatus: () => this.statusScreen.show(() => this.screens.refresh()),
+      statusLine: () => this.profile.data.equip.map((id, i) => `${this.keyOf(i ? 'ability2' : 'ability1')}: ${id ? abilityOf(id)!.name : t('status.empty')}`).join(' / '),
       onBestiary: () => this.journalScreen.show(() => {}, { bestiaryOnly: true }),
       getSkin: () => this.profile.data.skin,
       setSkin: (skin) => this.profile.setSkin(skin),
@@ -486,6 +533,8 @@ export class Game {
 
   /** Reset everything that belongs to a run. */
   private resetRun(seed: number): void {
+    this.abilities.clear(true);
+    this.fighter = new Fighter();
     this.worldSeed = seed;
     this.rng = new Rng(seed ^ 0x5eed);
     this.inventory.load({ slots: [], selected: 0 });
@@ -681,6 +730,7 @@ export class Game {
 
   private start(): void {
     this.started = true;
+    this.readyAbilities();
     this.paused = false;
     this.screens.hide();
     this.audio.start();
@@ -1082,6 +1132,8 @@ export class Game {
 
   /** Load a level and place the player (default spawn, or `at`). */
   enterLevel(id: string, at?: SpawnPoint): void {
+    this.abilities.clear();
+    this.player.stopLunge();
     if (this.chunks) this.chunks.clear();
     this.mats?.dispose();
     this.halluc.clear();
@@ -1481,9 +1533,82 @@ export class Game {
   // Items
   // ---------------------------------------------------------------------------
 
+  // --- Abilities (abilities/abilityDefs.ts) ---
+
+  private keyOf(a: Action): string {
+    return this.settings.bindings[a].map(codeLabel)[0] ?? '-';
+  }
+
+  /** What may be put at the ready: everything learnt (with the developer passphrase: everything there is). */
+  private ownedAbilities(): AbilityId[] {
+    const mine = this.profile.data.abilities;
+    if (!isDevUnlocked()) return mine;
+    const all: AbilityId[] = [...BASE_ABILITIES, ...BOSS_IDS.flatMap((b) => relicMoves(b).map((m): AbilityId => `boss:${b}:${m.id}`))];
+    return [...all, ...mine.filter((id) => !all.includes(id))];
+  }
+
+  /** Echoes of bosses take a moment to build: before they are needed. */
+  private readyAbilities(): void {
+    for (const id of this.profile.data.equip) {
+      const b = id && bossPart(id);
+      if (b) this.ents.readyRelic(b.relic);
+    }
+  }
+
+  /** You saw it done: now and then you can do it too. (Not from the developer's fights.) */
+  private watch(id: AbilityId, p: number): void {
+    if (this.bossTest || this.inArena || this.profile.data.abilities.includes(id) || Math.random() >= p) return;
+    this.learn(id, 'ability.seen');
+  }
+
+  private learn(id: AbilityId, how: string): void {
+    if (!isAbility(id) || !this.profile.learn(id)) return;
+    const slot = this.profile.data.equip.indexOf(id);
+    const a = abilityOf(id)!;
+    this.audio.bossNote('bell', 523, 1.4, 0, 4);
+    this.audio.bossNote('bell', 784, 1.6, 0, 4);
+    this.hud.message(t(how, { name: a.name }) + '\n' + (slot >= 0 ? t('ability.ready', { key: this.keyOf(slot ? 'ability2' : 'ability1') }) : t('ability.swap')), 6);
+    this.readyAbilities();
+  }
+
+  private useAbility(slot: 0 | 1): void {
+    const id = this.profile.data.equip[slot];
+    if (!id || isEndingLevel(this.level.id) || this.thirdPerson) return;
+    if (this.fighter.guarding || this.abilities.use(id)) return;
+    if (this.abilities.left(id) <= 0) this.hud.message(t('ability.none'), 1.2);
+  }
+
+  /** Does something protect you right now? (A blow on your guard rings.) */
+  private warded(): boolean {
+    if (this.fighter.guarding) {
+      this.audio.bossNote('bell', 880, 0.35, 0, 2);
+      const p = this.player;
+      for (let i = -2; i <= 2; i++) this.ents.puff(p.x + p.dirX * 1.1 - p.dirZ * i * 0.16, p.y + p.eye - 0.2 + (i % 2) * 0.12, p.z + p.dirZ * 1.1 + p.dirX * i * 0.16, 0xffe8a0, 1.4, 0.2);
+      return true;
+    }
+    return this.unhurtT > 0 || this.abilities.on.ward > 0;
+  }
+
+  /** However high you leap, landing does not hurt. */
+  private softLanding(): void {
+    this.blastAirborne = true;
+    this.blastT = 0;
+  }
+
   private pickUp(it: WorldItem): void {
     const def = itemOf(it.id);
     let msg: string;
+    if (def.kind === 'scroll') {
+      // Read where it lies: something you do not know yet.
+      const id = scrollAbility(Number(it.id.slice(7)), this.profile.data.abilities);
+      this.removeItem(it);
+      this.audio.pickup();
+      if (id) return this.learn(id, 'ability.read');
+      this.stats.heal(30);
+      this.stats.stamina = 100;
+      this.hud.message(t('ability.all'), 4);
+      return;
+    }
     if (def.kind === 'weapon') {
       // A second one of a weapon you carry: nothing to gain, leave it.
       if (this.inventory.has(it.id)) {
@@ -1505,6 +1630,13 @@ export class Game {
       }
       msg = t('msg.pickup', { name: def.name });
     }
+    this.removeItem(it);
+    this.audio.pickup();
+    this.hud.message(msg, isGun(it.id) || isRelic(it.id) ? 6 : undefined);
+  }
+
+  /** Taken: gone from the world for good. */
+  private removeItem(it: WorldItem): void {
     const c = this.chunkAt(it.x, it.z, it.y);
     if (c) {
       this.deltas.take(this.level.id, c.key, it.uid);
@@ -1515,8 +1647,6 @@ export class Game {
       });
       it.mesh.removeFromParent();
     }
-    this.audio.pickup();
-    this.hud.message(msg, isGun(it.id) || isRelic(it.id) ? 6 : undefined);
   }
 
   /** G: put the held item down at your feet (it can be picked up again). */
@@ -1745,7 +1875,7 @@ export class Game {
     const spread = this.currentSpread(id);
     const d = this.aimDir(spread);
     const o: [number, number, number] = [this.player.x, this.player.y + this.player.eye, this.player.z];
-    if (isGun(id) && def.kind !== 'melee') {
+    if (isGun(id)) {
       this.shootGun(def);
       if (def.burst) this.burst = { id, left: def.burst.n - 1, t: def.burst.gap };
     } else if (def.kind === 'hitscan' && def.pellets) {
@@ -1764,14 +1894,80 @@ export class Game {
     } else if (def.kind === 'thrown') {
       this.ents.launch(def, o, d, this.viewmodel.muzzleWorld);
       this.audio.throwWhoosh();
-    } else {
-      this.meleePending = id === 'fist' ? 0.1 : 0.18; // the blade (or fist) lands a moment into the swing
-      this.audio.swing();
     }
     this.player.pitch = Math.min(1.55, this.player.pitch + r.kick);
-    this.viewmodel.fire(def.returns ? 'thrown' : def.kind, def.fx?.shape === 'flame' ? 0.25 : isGun(id) && def.kind !== 'melee' ? Math.min(2.4, 0.35 + def.interval * 2.2) : def.explosive ? 2.4 : def.pellets ? 2 : def.kind === 'projectile' ? 1.6 : 0.6);
+    this.viewmodel.fire(def.returns || def.kind === 'melee' ? 'thrown' : def.kind, def.fx?.shape === 'flame' ? 0.25 : isGun(id) ? Math.min(2.4, 0.35 + def.interval * 2.2) : def.explosive ? 2.4 : def.pellets ? 2 : def.kind === 'projectile' ? 1.6 : 0.6);
     // Auto-reload an emptied magazine.
     if (def.mag > 0 && this.arsenal.loaded(id) === 0 && this.arsenal.startReload(id)) this.beginReloadFx(id);
+  }
+
+  /** Blades, axes and fists: the buttons become moves (weapons/meleeMoves.ts), and the moves happen. */
+  private updateMelee(dt: number, active: boolean, id: WeaponId | null): void {
+    const f = this.fighter;
+    const def = id ? weaponOf(id) : null;
+    const v = this.viewmodel;
+    if (!id || def!.kind !== 'melee') {
+      if (f.guarding || f.charge > 0 || f.spin >= 0) f.reset();
+      f.idle(dt, this.player.grounded);
+      v.stance = null;
+      return;
+    }
+    const cls = meleeClass(id);
+    const inp = this.input;
+    const acts = f.update(dt, cls, def!.interval, {
+      press: active && inp.wasPressed('attack'),
+      held: active && inp.isDown('attack'),
+      guardPress: active && inp.wasPressed('aim'),
+      guardHeld: active && inp.isDown('aim'),
+      back: active && (inp.isDown('back') || inp.padMove.y > 0.5),
+      dashing: this.dashing || this.runningNow,
+      grounded: this.player.grounded,
+    });
+    for (const a of acts) this.carryOut(a, id, def!);
+    v.stance = f.guarding ? 'guard' : f.spin >= 0 ? 'spin' : f.charge > 0 ? 'charge' : null;
+  }
+
+  private carryOut(a: Act, id: WeaponId, def: WeaponDef): void {
+    const p = this.player;
+    const cls = meleeClass(id);
+    if (a.k === 'start') {
+      const m = a.move;
+      this.struck.clear();
+      this.viewmodel.play(m.motion, m.dur);
+      this.audio.swing();
+      if (m.dash) {
+        const s = Math.sign(m.dash.speed);
+        p.lunge(p.dirX * s, p.dirZ * s, Math.abs(m.dash.speed), m.dash.time);
+        if (m.dash.speed > 24) this.audio.entityVoice('swish', 0, 4);
+      }
+      if (m.jump) {
+        p.vy = m.jump;
+        p.grounded = false;
+        this.softLanding();
+      }
+      if (m.safe) this.unhurtT = Math.max(this.unhurtT, m.safe);
+    } else if (a.k === 'cut') {
+      const { cut, move } = a;
+      const power = cut.power * a.scale;
+      if (cut.quake) {
+        const w = this.rayWorld(p.x, p.y + 1, p.z, p.dirX, 0, p.dirZ, 2.4) ?? 2.4;
+        this.ents.quake(p.x + p.dirX * Math.max(0, w - 0.3), p.y, p.z + p.dirZ * Math.max(0, w - 0.3), cut.quake, def, def.damage * power, cut.push, cut.lift);
+        this.audio.entityVoice('stomp', 0, 3);
+        return;
+      }
+      const i = move.cuts.indexOf(cut);
+      this.ents.cut(def, { ...cut, power, once: move.once ? this.struck : undefined, quiet: !!move.dash && i % 2 === 1 });
+      // (A plain cut may send another flying.)
+      if (!move.name) this.ents.airSlash(def);
+    } else if (a.k === 'spin') {
+      this.ents.cut(def, a.cut);
+      this.audio.swing();
+    } else if (a.k === 'blade') {
+      const w = bladeOf(def, cls)!;
+      this.viewmodel.play('blade', 0.45);
+      this.ents.shootFrom(w, STYLES[cls].blade!.scale);
+      this.audio.entityVoice('spaan', 0, 6);
+    } else this.audio.throwWhoosh();
   }
 
   /** One shot of a random weapon: its rays or projectiles, its sound. */
@@ -1792,6 +1988,7 @@ export class Game {
 
   /** The rest of a burst under way. */
   private burst: { id: WeaponId; left: number; t: number } | null = null;
+  private runningNow = false;
   private updateBurst(dt: number, id: WeaponId | null): void {
     const b = this.burst;
     if (!b) return;
@@ -1802,7 +1999,7 @@ export class Game {
       if (!this.arsenal.spend(b.id)) b.left = 0;
       else {
         this.shootGun(def);
-        this.viewmodel.fire(def.kind, 0.6);
+        this.viewmodel.fire('hitscan', 0.6);
         b.left--;
         b.t += def.burst!.gap;
       }
@@ -1978,7 +2175,7 @@ export class Game {
   }
 
   private recallKey(): string {
-    return codeLabel(this.settings.bindings.recall[0] ?? '-');
+    return this.keyOf('recall');
   }
 
   /** Talk to someone of the town: some have something to give, everyone something to say. */
@@ -2198,7 +2395,23 @@ export class Game {
     if (id === 'staff') this.hud.setCooldown(1 - this.spellCd / WEAPONS.staff.spell!.cooldown);
     else if (beam) this.hud.setCooldown(this.tank(beam).fuel, held0!.fx ? rgb(held0!.fx.color) : '110,235,255');
     else if (id && held0?.relic) this.hud.setCooldown(1 - (this.relicCd.get(id) ?? 0) / held0.relic.cooldown, '255,214,120');
-    else this.hud.setCooldown(null);
+    else if (held0?.kind === 'melee' && STYLES[meleeClass(id!)].blade) {
+      // The guard: how long it holds, then until it is ready again; a charge shows in its place.
+      const f = this.fighter;
+      if (f.guarding) this.hud.setCooldown(f.guardT / GUARD.time, '255,244,190');
+      else if (f.charge > 0) this.hud.setCooldown(f.charge, '255,150,70');
+      else this.hud.setCooldown(1 - f.guardCd / GUARD.cooldown, '150,210,255');
+    } else this.hud.setCooldown(held0?.kind === 'melee' && this.fighter.charge > 0 ? this.fighter.charge : null, '255,150,70');
+    this.unhurtT = Math.max(0, this.unhurtT - dt);
+    this.abilities.update(dt);
+    this.hud.setAbilities(
+      this.profile.data.equip.map((aid, i) => {
+        const a = aid && abilityOf(aid);
+        if (!a) return null;
+        const on = this.abilities.on;
+        return { glyph: a.glyph, color: hex(a.color), key: this.keyOf(i ? 'ability2' : 'ability1'), left: this.abilities.left(aid), cd: a.cd, lit: aid === 'veil' ? this.ents.hidden > 0 : aid === 'might' || aid === 'haste' || aid === 'ward' ? on[aid] > 0 : false };
+      }),
+    );
     // The bare fist wears the outfit's hand and sleeve.
     if (this.handsSkin !== this.profile.data.skin) {
       this.handsSkin = this.profile.data.skin;
@@ -2209,7 +2422,7 @@ export class Game {
       this.arsenal.cancelReload();
       this.viewmodel.set(held);
       if (held && isRelic(held)) this.ents.readyRelic(held);
-      this.meleePending = -1;
+      this.fighter.reset();
     }
     this.arsenal.update(dt);
     // (The staff's right click is its spell, not aiming down sights.)
@@ -2217,7 +2430,10 @@ export class Game {
     this.adsT += ((aiming ? 1 : 0) - this.adsT) * Math.min(1, dt * 14);
     if (active) {
       if (id) {
-        if (weaponOf(id).kind === 'spell') this.updateStaff(weaponOf(id));
+        if (weaponOf(id).kind === 'melee') {
+          /* the moves: updateMelee */
+        }
+        else if (weaponOf(id).kind === 'spell') this.updateStaff(weaponOf(id));
         else if (weaponOf(id).kind === 'beam') {
           /* the laser fires in updateLaserFuel */
         }
@@ -2230,10 +2446,7 @@ export class Game {
       } else if (held === 'almond_water' && this.input.wasPressed('attack')) this.useHeld();
     }
     this.updateBurst(dt, active ? id : null);
-    if (this.meleePending >= 0) {
-      this.meleePending -= dt;
-      if (this.meleePending < 0 && id && weaponOf(id).kind === 'melee') this.ents.melee(weaponOf(id));
-    }
+    this.updateMelee(dt, active, id);
     this.viewmodel.update(dt, { aiming: this.adsT > 0.5 || aiming, bob: this.player.bobPhase, speed: this.player.speed, lookDX: this.lastLookDX, lookDY: this.lastLookDY });
     // HUD: reticle and ammo
     const s = this.settings;
@@ -2241,7 +2454,9 @@ export class Game {
       const def = weaponOf(id);
       const spread = this.currentSpread(id);
       const gap = (Math.tan(spread) / Math.tan(((this.camera.fov * Math.PI) / 180) / 2)) * (window.innerHeight / 2);
-      this.hud.setCrosshair(gap, def.kind !== 'melee', s.crosshairSize, s.crosshairColor, s.crosshairDot, this.adsT);
+      // (Blades: only a small mark, for the blade of light and for abilities.)
+      if (def.kind === 'melee') this.hud.setCrosshair(0, true, s.crosshairSize * 0.6, s.crosshairColor, s.crosshairDot, 0);
+      else this.hud.setCrosshair(gap, true, s.crosshairSize, s.crosshairColor, s.crosshairDot, this.adsT);
       const loaded = this.arsenal.loaded(id);
       if (def.kind === 'beam') this.hud.setAmmo(def.name, Math.round(this.tank(id).fuel * 100) + '%', '', this.tank(id).lock);
       else if (def.relic) {
@@ -2270,7 +2485,7 @@ export class Game {
   }
 
   private onEntityHit(kind: EntityKind, dmg: number, name?: string): void {
-    if (this.level.id === SAFE_LEVEL) return;
+    if (this.level.id === SAFE_LEVEL || this.warded()) return;
     if (dmg > 0) this.run.hurt++;
     const k = this.settings.difficulty === 'easy' ? 0.7 : this.settings.difficulty === 'hard' ? 1.3 : 1;
     this.stats.damage(dmg * k);
@@ -2777,6 +2992,10 @@ export class Game {
     });
     if (inp.wasPressed('prevSlot')) this.inventory.select(this.inventory.selected - 1);
     if (inp.wasPressed('nextSlot')) this.inventory.select(this.inventory.selected + 1);
+    const near = inp.wasPressed('interact') && !!this.target;
+    if (inp.wasPressed('ability1')) this.useAbility(0);
+    // (On the same key as picking up: what is in front of you comes first.)
+    if (near ? inp.wasPressedApart('ability2', 'interact') : inp.wasPressed('ability2')) this.useAbility(1);
     if (inp.wasPressed('interact') && this.target) {
       const tg = this.target;
       if (tg.type === 'item') this.pickUp(tg.item);
@@ -2865,6 +3084,7 @@ export class Game {
     this.handleActions(active);
 
     let running = false;
+    if (!active) this.dashing = false;
     let moving = false;
     let forward = 0;
     if (active) {
@@ -2901,7 +3121,13 @@ export class Game {
         if (forward <= 0) this.sprintLatched = false;
       }
       if (s.crouchToggle && this.input.wasPressed('crouch')) this.crouchLatched = !this.crouchLatched;
-      const sprintHeld = s.sprintToggle ? this.sprintLatched : this.input.isDown('sprint');
+      // Forward twice, quickly: dash until you let go (or are out of breath).
+      if (this.input.wasPressed('forward')) {
+        if (this.time - this.tapT < 0.3) this.dashing = true;
+        this.tapT = this.time;
+      }
+      if (forward <= 0.05 || !this.stats.canRun) this.dashing = false;
+      const sprintHeld = this.dashing || (s.sprintToggle ? this.sprintLatched : this.input.isDown('sprint'));
       const crouch = s.crouchToggle ? this.crouchLatched : this.input.isDown('crouch');
       running = sprintHeld && this.stats.canRun && forward > 0;
       this.ensureGround();
@@ -2953,6 +3179,7 @@ export class Game {
       (glow.material as THREE.MeshBasicMaterial).opacity = 0.45 + Math.sin(this.time * 2) * 0.12;
     }
 
+    this.runningNow = running;
     // No fighting while looking at yourself.
     this.updateWeapons(worldDt, active && !isEndingLevel(this.level.id) && !this.thirdPerson);
 

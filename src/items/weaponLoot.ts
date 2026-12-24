@@ -19,6 +19,8 @@ export interface Corpse {
 /** Chance per chunk of a corpse with a weapon, and of an item spot that lies empty (loose ammunition used to lie there). */
 export const CORPSE_P = 0.09; // 1.5x, then up again with the random weapons (user requests)
 export const EMPTY_P = 0.12;
+/** Chance per chunk that a scroll lies in place of a bottle. */
+export const SCROLL_P = 0.03;
 
 const WEAPON_TABLE: Array<[ItemId, number]> = [
   ['pistol', 45],
@@ -58,5 +60,9 @@ export function augmentLoot(data: ChunkData, levelSeed: number, safeLevel: boole
     }
     return hash01(levelSeed, 1304, key, k) >= EMPTY_P;
   });
+  if (hash01(levelSeed, 1311, key) < SCROLL_P) {
+    const spot = data.items.filter((i) => i.id === 'almond_water').pop();
+    if (spot) spot.id = `scroll:${hashInts(levelSeed, 1312, key)}`;
+  }
   return corpses;
 }

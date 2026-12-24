@@ -40,6 +40,7 @@ export class Input {
     window.addEventListener('blur', () => this.down.clear());
     window.addEventListener('mousedown', (e) => {
       const code = 'Mouse' + e.button;
+      if (e.button > 2) e.preventDefault();
       if (this.capture) {
         e.preventDefault();
         this.finishCapture({ kind: 'key', code });
@@ -48,7 +49,10 @@ export class Input {
       if (!this.down.has(code)) this.pressedThisFrame.add(code);
       this.down.add(code);
     });
-    window.addEventListener('mouseup', (e) => this.down.delete('Mouse' + e.button));
+    window.addEventListener('mouseup', (e) => {
+      if (e.button > 2) e.preventDefault(); // the side buttons would leave the page
+      this.down.delete('Mouse' + e.button);
+    });
     window.addEventListener('contextmenu', (e) => {
       if (this.locked || this.capture) e.preventDefault();
     });
@@ -153,6 +157,15 @@ export class Input {
     );
   }
 
+  /** Pressed with a key that `other` does not use (or not at all shared). */
+  wasPressedApart(action: Action, other: Action): boolean {
+    const s = this.getSettings();
+    return (
+      s.bindings[action].some((c) => this.pressedThisFrame.has(c) && !s.bindings[other].includes(c)) ||
+      (s.padBindings[action] ?? []).some((b) => this.padPressed.has(b) && !(s.padBindings[other] ?? []).includes(b))
+    );
+  }
+
   /** Call at end of each frame. */
   endFrame(): void {
     this.pressedThisFrame.clear();
@@ -185,8 +198,8 @@ export function codeLabel(code: string): string {
     Mouse0: '左クリック',
     Mouse1: 'ホイールクリック',
     Mouse2: '右クリック',
-    Mouse3: 'マウス4',
-    Mouse4: 'マウス5',
+    Mouse3: 'マウス横(手前)',
+    Mouse4: 'マウス横(奥)',
     WheelUp: 'ホイール上',
     WheelDown: 'ホイール下',
   };

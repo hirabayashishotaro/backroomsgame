@@ -8,13 +8,17 @@ import { isGun, isRelic } from '../weapons/weaponIndex';
 
 export type BaseItemId = 'almond_water' | 'pistol' | 'magnum' | 'kunai' | 'axe' | 'rocket' | 'shotgun' | 'staff' | 'laser' | 'silver_pistol' | 'gold_pistol';
 
-export type ItemId = BaseItemId | GunId | RelicId;
+/** A scroll that teaches an ability (abilities/abilityDefs.ts): read where it lies, never carried. */
+export type ScrollId = `scroll:${number}`;
+export const isScroll = (id: string): id is ScrollId => /^scroll:\d+$/.test(id);
+
+export type ItemId = BaseItemId | GunId | RelicId | ScrollId;
 
 export interface ItemDef {
   id: ItemId;
   name: string;
   desc: string;
-  kind: 'consumable' | 'weapon';
+  kind: 'consumable' | 'weapon' | 'scroll';
   /** Health restored when used (consumables). */
   heal: number;
   weapon?: WeaponId;
@@ -44,6 +48,7 @@ export function itemOf(id: ItemId): ItemDef {
     const r = relicInfo(id);
     return { id, name: r?.def.name ?? '', desc: r?.desc ?? '', kind: 'weapon', heal: 0, weapon: id };
   }
+  if (isScroll(id)) return { id, name: '古い巻物', desc: '読むと、アビリティをひとつ覚える。', kind: 'scroll', heal: 0 };
   return ITEMS[id];
 }
 

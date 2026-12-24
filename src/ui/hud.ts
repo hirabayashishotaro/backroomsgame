@@ -31,18 +31,23 @@ const CSS = `
 .hud-cross .dot { width: 3px; height: 3px; left: -1.5px; top: -1.5px; border-radius: 50%; }
 .hud-cool { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; display: none; pointer-events: none;
   -webkit-mask: radial-gradient(circle, transparent 17px, #000 18px, #000 21px, transparent 22px); mask: radial-gradient(circle, transparent 17px, #000 18px, #000 21px, transparent 22px); }
+.hud-ab { position: absolute; right: 22px; bottom: 18px; display: flex; gap: 10px; }
+.hud-ab > div { position: relative; width: 58px; height: 58px; border-radius: 50%; }
+.hud-ab .ring { position: absolute; inset: 0; border-radius: 50%; -webkit-mask: radial-gradient(circle, transparent 25px, #000 26px); mask: radial-gradient(circle, transparent 25px, #000 26px); }
+.hud-ab .g { position: absolute; inset: 5px; border-radius: 50%; background: rgba(10,9,4,0.65); display: flex; align-items: center; justify-content: center; font-size: 23px; }
+.hud-ab .key { position: absolute; left: 50%; top: -15px; transform: translateX(-50%); font-size: 11px; opacity: 0.75; white-space: nowrap; }
 .hud-boss { position: absolute; left: 50%; top: 26px; transform: translateX(-50%); width: min(620px, 60vw); display: none; text-align: center; }
 .hud-boss span { font-size: 15px; letter-spacing: 0.4em; }
 .hud-boss div { height: 7px; margin-top: 6px; background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.22); }
 .hud-boss i { display: block; height: 100%; background: linear-gradient(90deg, #7a1420, #d8323c); transition: width 0.12s linear; }
 .hud-hit { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; transition: opacity 0.12s; }
 .hud-hit i { position: absolute; width: 10px; height: 2px; background: #fff; box-shadow: 0 0 2px #000; }
-.hud-ammo { position: absolute; right: 22px; bottom: 96px; text-align: right; font-variant-numeric: tabular-nums; }
+.hud-ammo { position: absolute; right: 22px; bottom: 104px; text-align: right; font-variant-numeric: tabular-nums; }
 .hud-ammo .n { font-size: 34px; font-weight: 300; letter-spacing: 0.04em; }
 .hud-ammo .r { font-size: 16px; opacity: 0.7; }
 .hud-ammo .w { font-size: 12px; opacity: 0.7; letter-spacing: 0.15em; }
 .hud-scare { position: fixed; inset: 0; z-index: 27; pointer-events: none; opacity: 0; display: flex; align-items: center; justify-content: center; }
-.hud-hint { position: absolute; right: 20px; bottom: 172px; text-align: right; opacity: 0.6; line-height: 1.8; font-size: 12px;
+.hud-hint { position: absolute; right: 20px; bottom: 182px; text-align: right; opacity: 0.6; line-height: 1.8; font-size: 12px;
   white-space: pre-line; transition: opacity 2s; }
 .hud-title { position: fixed; inset: 0; z-index: 25; pointer-events: none; display: flex; flex-direction: column;
   align-items: center; justify-content: center; opacity: 0; color: #f4ecd0; text-shadow: 0 0 24px rgba(0,0,0,0.9), 0 2px 4px #000; }
@@ -252,6 +257,33 @@ export class Hud {
     this.cool.style.background = full
       ? `rgba(${rgb},0.55)`
       : `conic-gradient(rgba(${rgb},0.75) ${deg}deg, rgba(255,255,255,0.16) ${deg}deg)`;
+  }
+
+  private abil: HTMLElement[] = [];
+  /** The two abilities: emblem, key, and the ring that fills until each is ready (`lit`: at work now). */
+  setAbilities(list: Array<{ glyph: string; color: string; key: string; left: number; cd: number; lit: boolean } | null>): void {
+    if (!this.abil.length) {
+      const row = this.div('hud-ab');
+      for (let i = 0; i < 2; i++) {
+        const d = document.createElement('div');
+        d.append(this.div('ring'), this.div('g'), this.div('key'));
+        row.appendChild(d);
+        this.abil.push(d);
+      }
+      this.root.appendChild(row);
+    }
+    list.forEach((a, i) => {
+      const [ring, g, key] = [...this.abil[i].children] as HTMLElement[];
+      this.abil[i].style.display = a ? '' : 'none';
+      if (!a) return;
+      const deg = Math.round((1 - a.left / a.cd) * 360);
+      ring.style.background = a.left <= 0 ? a.color : `conic-gradient(${a.color} ${deg}deg, rgba(255,255,255,0.18) ${deg}deg)`;
+      this.abil[i].style.filter = a.lit ? `drop-shadow(0 0 9px ${a.color}) brightness(1.4)` : '';
+      const txt = a.left > 0 ? String(Math.ceil(a.left)) : a.glyph;
+      if (g.textContent !== txt) g.textContent = txt;
+      g.style.color = a.left > 0 ? 'rgba(255,255,255,0.65)' : a.color;
+      if (key.textContent !== a.key) key.textContent = a.key;
+    });
   }
 
   private boss: HTMLElement | null = null;

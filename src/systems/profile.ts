@@ -5,6 +5,7 @@
  */
 import { getStore, type KeyValueStore } from '../core/storage';
 import { isItemId, isWeapon, type ItemId } from '../items/itemDefs';
+import { isAbility, type AbilityId } from '../abilities/abilityDefs';
 import { COSPLAYS, GOLD, randomSkinId, SILVER, SKINS, type Skin } from '../player/skins';
 
 export interface ProfileData {
@@ -18,14 +19,19 @@ export interface ProfileData {
   rangeBest: number;
   /** Named bosses ever fought (their doors stand at the fountain of the safe town). */
   bosses: string[];
+  /** Abilities learnt (every run), and the two that are ready. */
+  abilities: AbilityId[];
+  equip: [AbilityId | null, AbilityId | null];
 }
 
 export const VAULT_SIZE = 32;
 
 const KEY = 'profile';
 
+const blank = (): ProfileData => ({ skin: 'suit', won: [], clears: 0, vault: [], rangeBest: 0, bosses: [], abilities: [], equip: [null, null] });
+
 export class Profile {
-  data: ProfileData = { skin: 'suit', won: [], clears: 0, vault: [], rangeBest: 0, bosses: [] };
+  data: ProfileData = blank();
 
   constructor(private store: KeyValueStore | null = null) {}
 
@@ -44,9 +50,11 @@ export class Profile {
         vault: Array.isArray(d?.vault) ? d.vault.filter((x: unknown) => isItemId(x) && isWeapon(x)).slice(0, VAULT_SIZE) : [],
         rangeBest: Number.isFinite(d?.rangeBest) ? d.rangeBest : 0,
         bosses: Array.isArray(d?.bosses) ? d.bosses.filter((x: unknown) => typeof x === 'string') : [],
+        abilities: Array.isArray(d?.abilities) ? d.abilities.filter(isAbility) : [],
+        equip: [0, 1].map((i) => (isAbility(d?.equip?.[i]) ? d.equip[i] : null)) as ProfileData['equip'],
       };
     } catch {
-      this.data = { skin: 'suit', won: [], clears: 0, vault: [], rangeBest: 0, bosses: [] };
+      this.data = blank();
     }
   }
 
@@ -79,6 +87,24 @@ export class Profile {
   challenged(id: string): void {
     if (this.data.bosses.includes(id)) return;
     this.data.bosses.push(id);
+    this.save();
+  }
+
+  /** A new ability (false: known already). It goes straight into an empty slot. */
+  learn(id: AbilityId): boolean {
+    if (this.data.abilities.includes(id)) return false;
+    this.data.abilities.push(id);
+    const free = this.data.equip.indexOf(null);
+    if (free >= 0) this.data.equip[free] = id;
+    this.save();
+    return true;
+  }
+
+  /** Put an ability into slot 0 or 1 (the one there trades places if this was in the other). */
+  ready(slot: 0 | 1, id: AbilityId | null): void {
+    const q = this.data.equip;
+    if (id && q[1 - slot] === id) q[1 - slot] = q[slot];
+    q[slot] = id;
     this.save();
   }
 

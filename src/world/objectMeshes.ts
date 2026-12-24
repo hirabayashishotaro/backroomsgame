@@ -95,6 +95,29 @@ export function buildItemMesh(id: ItemId, light: number): THREE.Group {
       }
     return g;
   }
+  if (def.kind === 'scroll') {
+    // A half-open roll of old paper standing in a faint light, its rods capped in red.
+    const g = new THREE.Group();
+    const roll = new THREE.Group();
+    const paper = mat(0xe8d8a8, Math.max(0.75, b));
+    const add = (key: string, make: () => THREE.BufferGeometry, m: THREE.Material, x: number, y: number) => roll.add(part(geo(key, make), m, x, y, 0));
+    add('scroll-sheet', () => new THREE.BoxGeometry(0.2, 0.3, 0.006), paper, 0, 0);
+    for (const s of [1, -1]) {
+      add('scroll-roll', () => new THREE.CylinderGeometry(0.026, 0.026, 0.21, 12).rotateZ(Math.PI / 2), mat(0xcdb880, Math.max(0.75, b)), 0, s * 0.16);
+      for (const e of [1, -1]) add('scroll-cap', () => new THREE.CylinderGeometry(0.017, 0.017, 0.035, 10).rotateZ(Math.PI / 2), mat(0x9a2c24, Math.max(0.8, b)), e * 0.12, s * 0.16);
+    }
+    for (let i = 0; i < 4; i++) roll.add(part(geo('scroll-ink', () => new THREE.BoxGeometry(0.012, 1, 0.009)), mat(0x4a3428, 1), -0.06 + i * 0.04, 0.02 - (i % 2) * 0.02, 0));
+    roll.children.slice(-4).forEach((m, i) => (m.scale.y = 0.16 + (i % 3) * 0.02));
+    roll.position.y = 0.3;
+    roll.scale.setScalar(1.5);
+    roll.rotation.set(-1.2, 0, 0.25);
+    const shaft = part(geo('shine', () => new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0)), new THREE.MeshBasicMaterial({ color: 0xffe0a0, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    shaft.scale.set(0.34, 1.1, 0.34);
+    const disc = part(geo('shine-disc', () => new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2)), new THREE.MeshBasicMaterial({ color: 0xffd080, transparent: true, opacity: 0.4, depthWrite: false }), 0, 0.02, 0);
+    disc.scale.setScalar(0.34);
+    g.add(roll, shaft, disc);
+    return g;
+  }
   const g = new THREE.Group();
   // Clear plastic body with a faint tint.
   const body = part(

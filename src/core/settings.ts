@@ -194,7 +194,7 @@ export const SETTINGS_SCHEMA: Field[] = [
   { key: 'invertY', type: 'bool', def: false, tab: 'controls', label: 'Y軸反転' },
   { key: 'fov', type: 'range', min: 60, max: 110, step: 1, def: 75, tab: 'controls', label: '視野角(FOV)' },
   { key: 'crouchToggle', type: 'bool', def: false, tab: 'controls', label: 'しゃがみをトグルにする' },
-  { key: 'adsSensitivity', type: 'range', min: 0.1, max: 3, step: 0.05, def: 1, tab: 'controls', label: 'エイム時の感度倍率', note: '右クリックで覗き込んでいるときの感度(ズーム率に合わせて補正済み)' },
+  { key: 'adsSensitivity', type: 'range', min: 0.1, max: 3, step: 0.05, def: 1, tab: 'controls', label: 'エイム時の感度倍率', note: '右クリックで銃を構えているときの感度(ズーム率に合わせて補正済み)' },
   { key: 'crosshairSize', type: 'range', min: 0.5, max: 2, step: 0.05, def: 1, tab: 'controls', label: 'レティクルの大きさ', fmt: pct },
   { key: 'crosshairColor', type: 'select', options: [['white', '白'], ['green', '緑'], ['yellow', '黄'], ['cyan', '水色'], ['red', '赤']], def: 'white', tab: 'controls', label: 'レティクルの色' },
   { key: 'crosshairDot', type: 'bool', def: true, tab: 'controls', label: 'レティクルの中心点' },

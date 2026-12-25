@@ -67,8 +67,8 @@ const MOTIONS: Record<HandMotion, Key[]> = {
 export type Stance = 'guard' | 'block' | 'charge' | 'spin';
 const STANCES: Record<Stance, number[]> = {
   guard: [-0.2, 0.16, -0.14, 0.15, 0.75, 1.15],
-  // A gun held across you, low enough to see over.
-  block: [-0.2, 0.05, -0.14, 0.15, 0.75, 1.15],
+  // (A gun is raised to the eye, and the other hand comes up under it.)
+  block: [0, 0, 0, 0, 0, 0],
   charge: [0.1, 0.06, 0.1, 0.25, -1.0, -0.8],
   spin: [0.02, 0.06, -0.12, -0.45, 0, -1.4],
 };
@@ -92,6 +92,9 @@ export class ViewModel {
   private reloadDur = 1;
   /** 0 = hip, 1 = fully aimed. */
   ads = 0;
+  /** The other hand, under a gun while you guard with it. */
+  private support: THREE.Group | null = null;
+  private supportAt = new THREE.Vector3();
   private sightY = 0;
   private scoped = false;
   private act: { keys: Key[]; t: number; dur: number } | null = null;
@@ -145,6 +148,8 @@ export class ViewModel {
     this.hands?.hand.dispose();
     this.hands?.sleeve.dispose();
     this.hands = h;
+    if (this.support) freeSupport(this.support);
+    this.support = null;
     if (this.current === null) {
       this.current = undefined;
       this.set(null);
@@ -180,6 +185,7 @@ export class ViewModel {
     if (!this.model) return;
     // Aiming, the eye looks just over the top of whatever is on the gun.
     this.sightY = -(new THREE.Box3().setFromObject(this.model).max.y + 0.022);
+    this.supportAt.copy(underneath(this.model));
     this.scoped = def.kind === 'weapon' && !!weaponOf(def.weapon!).scope;
     this.holder.add(this.model);
     const muzzle = this.model.getObjectByName('muzzle');
@@ -284,6 +290,12 @@ export class ViewModel {
     if (this.stance === 'spin') this.turn = (this.turn + dt * 26) % (Math.PI * 2);
     else if (this.turn) this.turn = this.turn + dt * 26 >= Math.PI * 2 ? 0 : this.turn + dt * 26;
     this.root.rotation.y = this.turn;
+    const up = this.borrowed ? 0 : this.stances.block;
+    if (up > 0.02 && !this.support) this.holder.add((this.support = buildSupport(this.hands)));
+    if (this.support) {
+      this.support.visible = up > 0.02;
+      this.support.position.set(this.supportAt.x - 0.16 * (1 - up), this.supportAt.y - 0.3 * (1 - up), this.supportAt.z + 0.1 * (1 - up));
+    }
     if (this.borrowed && (this.borrowed.left -= dt) <= 0) this.giveBack();
     this.holder.position.copy(p);
     this.holder.rotation.copy(rot);
@@ -320,4 +332,55 @@ function buildFist(h: { hand: THREE.Material; sleeve: THREE.Material } | null): 
   wrist.position.set(0, -0.005, 0.12);
   g.add(wrist);
   return g;
+}
+
+/** Where a hand goes under a gun: the lowest point of it, a little more than half-way to the muzzle. */
+function underneath(model: THREE.Object3D): THREE.Vector3 {
+  const box = new THREE.Box3().setFromObject(model);
+  const z = Math.max(-0.3, box.min.z * 0.5);
+  let y = Infinity;
+  model.updateMatrixWorld(true);
+  const b = new THREE.Box3();
+  model.traverse((o) => {
+    if (!(o as THREE.Mesh).isMesh) return;
+    b.setFromObject(o);
+    // (What stands on the middle line there; not limbs, magazines behind it or ornaments at the side.)
+    if (b.min.z < z && b.max.z > z && b.min.x < 0.01 && b.max.x > -0.01) y = Math.min(y, b.min.y);
+  });
+  return new THREE.Vector3(0, Number.isFinite(y) ? Math.max(y, -0.07) : 0, z);
+}
+
+/** The left hand from below: palm up, fingers around the far side, the forearm across in front of you. */
+function buildSupport(h: { hand: THREE.Material; sleeve: THREE.Material } | null): THREE.Group {
+  const g = new THREE.Group();
+  const skin = h?.hand ?? new THREE.MeshBasicMaterial({ color: 0xd9a582 });
+  const sleeve = h?.sleeve ?? new THREE.MeshBasicMaterial({ color: 0x4a4a52 });
+  const box = (m: THREE.Material, w: number, t: number, d: number, x: number, y: number, z: number, rz = 0, ry = 0) => {
+    const q = new THREE.Mesh(new THREE.BoxGeometry(w, t, d), m);
+    q.position.set(x, y, z);
+    q.rotation.set(0, ry, rz);
+    g.add(q);
+  };
+  box(skin, 0.085, 0.032, 0.085, -0.004, -0.018, 0, 0.12);
+  for (let i = 0; i < 4; i++) box(skin, 0.018, 0.05, 0.018, 0.041, 0.008 - (i === 3 ? 0.006 : 0), -0.032 + i * 0.021, 0.12);
+  box(skin, 0.02, 0.048, 0.024, -0.045, 0.006, 0.016, -0.25);
+  const arm = new THREE.Group();
+  arm.position.set(-0.035, -0.03, 0.01);
+  arm.rotation.set(0, 0.55, 0.42);
+  const part = (m: THREE.Material, w: number, len: number, x: number) => {
+    const q = new THREE.Mesh(new THREE.BoxGeometry(len, w, w), m);
+    q.position.set(x, 0, 0);
+    arm.add(q);
+  };
+  part(skin, 0.052, 0.06, -0.025);
+  part(sleeve, 0.074, 0.42, -0.255);
+  part(sleeve, 0.082, 0.025, -0.06);
+  g.add(arm);
+  return g;
+}
+
+/** (The materials belong to the outfit.) */
+function freeSupport(g: THREE.Group): void {
+  g.removeFromParent();
+  g.traverse((o) => ((o as THREE.Mesh).isMesh ? (o as THREE.Mesh).geometry.dispose() : undefined));
 }

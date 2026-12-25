@@ -79,6 +79,8 @@ const CSS = `
 @keyframes credits-roll { to { transform: translateY(-260%); } }
 .hud-subs { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 21; pointer-events: none;
   font-size: 15px; background: rgba(0,0,0,0.55); padding: 3px 12px; border-radius: 3px; color: #f4ecd0; transition: opacity 0.4s; opacity: 0; }
+.hud-click { position: fixed; inset: 0; z-index: 27; display: none; align-items: center; justify-content: center; pointer-events: none; background: rgba(0,0,0,0.35);
+  color: #efe6bf; font-size: 20px; letter-spacing: 0.1em; text-shadow: 0 0 6px #000, 0 0 2px #000; }
 .hud-caption { position: fixed; left: 50%; bottom: 9%; transform: translateX(-50%); z-index: 36; pointer-events: none; width: max-content; max-width: 86vw;
   text-align: center; font-size: 19px; line-height: 1.6; letter-spacing: 0.06em; color: #f4f0e4; text-shadow: 0 0 6px #000, 0 0 2px #000;
   transition: opacity 0.6s; opacity: 0; white-space: pre-line; }
@@ -242,6 +244,18 @@ export class Hud {
     slots.style.transform = `translateX(-50%) scale(${k})`;
     slots.style.transformOrigin = 'center bottom';
     this.held.style.bottom = `${Math.round(26 + 66 * k)}px`;
+  }
+
+  private click: HTMLDivElement | null = null;
+  /** The game waits for a key or a click to take the mouse back. */
+  askClick(on: boolean): void {
+    if (!on && !this.click) return;
+    if (!this.click) {
+      this.click = this.div('hud-click');
+      this.click.textContent = t('hud.goOn');
+      this.root.append(this.click);
+    }
+    this.click.style.display = on ? 'flex' : 'none';
   }
 
   /** Eye at a telescope that magnifies `mag` times (null: not). */

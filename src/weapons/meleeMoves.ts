@@ -9,10 +9,10 @@
  * - forward twice, then attack (costs dash gauge): a whole-body cut that throws you forward;
  * - right button: guard for as long as its gauge lasts; let go just before the
  *   blow lands and it is thrown back. Attack while guarding: a blade of light,
- *   different for every kind of weapon. (Guns fired from the hip guard too, without the blade: `guards`.)
+ *   different for every kind of weapon. (Guns guard too, and go on firing: `guards`.)
  */
 import type { WeaponDef, WeaponId } from './weaponDefs';
-import { isGun, weaponOf } from './weaponIndex';
+import { isGun } from './weaponIndex';
 import { weaponGenome } from './weaponGenome';
 
 export type MeleeClass = 'sword' | 'axe' | 'hammer' | 'spear' | 'scythe' | 'fist' | 'wand' | 'disc' | 'staff';
@@ -187,12 +187,10 @@ export function meleeClass(id: WeaponId): MeleeClass | null {
   return Object.hasOwn(STYLES, c) ? (c as MeleeClass) : null;
 }
 
-/** Does the right button raise a guard with this in hand? (Not where it aims, and not with the witch's staff or bare hands.) */
+/** Does the right button raise a guard with this in hand? (All guns do; not the witch's staff or bare hands.) */
 export function guards(id: WeaponId): boolean {
   const cls = meleeClass(id);
-  if (cls) return !!STYLES[cls].blade;
-  const d = weaponOf(id);
-  return !d.sights && !d.scope;
+  return !cls || !!STYLES[cls].blade;
 }
 
 /** One of a volley: the weapon's strength and element, flying its own way. */
@@ -330,7 +328,7 @@ export class Fighter {
     if (grounded) this.risen = false;
   }
 
-  /** With a gun in hand: nothing but the guard. */
+  /** With a gun in hand: nothing but the guard (the trigger works as ever behind it). */
   plain(dt: number, i: Pick<FightInput, 'guardPress' | 'guardHeld' | 'grounded'>): Act[] {
     const out: Act[] = [];
     if (dt <= 0) return out;

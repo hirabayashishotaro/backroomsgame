@@ -99,9 +99,6 @@ export class JournalScreen {
     panel.append(head, this.tabs, this.body, close);
     this.root.appendChild(panel);
     parent.appendChild(this.root);
-    window.addEventListener('keydown', (e) => {
-      if (this.visible && e.code === 'Escape') this.hide();
-    });
   }
 
   get visible(): boolean {
@@ -115,6 +112,14 @@ export class JournalScreen {
     this.picked = null;
     this.root.style.display = 'flex';
     this.render();
+  }
+
+  /** ESC in someone's page: back to the list first. */
+  stepBack(): boolean {
+    if (this.tab !== 'creatures' || !this.picked) return false;
+    this.picked = null;
+    this.render();
+    return true;
   }
 
   hide(): void {

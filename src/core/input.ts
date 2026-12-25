@@ -36,7 +36,12 @@ export class Input {
       if (!this.down.has(e.code)) this.pressedThisFrame.add(e.code);
       this.down.add(e.code);
     });
-    window.addEventListener('keyup', (e) => this.down.delete(e.code));
+    window.addEventListener('keyup', (e) => {
+      this.down.delete(e.code);
+      if (e.code !== 'Escape' || !this.wanted) return;
+      this.wanted = false;
+      this.requestLock();
+    });
     window.addEventListener('blur', () => this.down.clear());
     window.addEventListener('mousedown', (e) => {
       const code = 'Mouse' + e.button;
@@ -84,6 +89,11 @@ export class Input {
     });
   }
 
+  /** This key has been dealt with: nobody else sees it pressed this frame. */
+  swallow(code: string): void {
+    this.pressedThisFrame.delete(code);
+  }
+
   /** Wait for the next key / mouse button / wheel / gamepad button (rebinding). */
   captureNext(cb: (c: Capture) => void): void {
     this.capture = cb;
@@ -97,17 +107,27 @@ export class Input {
     cb?.(c);
   }
 
+  /** A request for the mouse is under way (a second one would undo the first). */
+  private asking = false;
+  /** Wanted while ESC is still down: asked for once it is let go (the browser takes the mouse away for as long as it is held). */
+  private wanted = false;
   requestLock(): void {
-    if (this.locked || !this.target.requestPointerLock) return;
+    if (this.locked || this.asking || !this.target.requestPointerLock) return;
+    if (this.down.has('Escape')) return void (this.wanted = true);
+    const ask = (o?: { unadjustedMovement?: boolean }) =>
+      Promise.resolve((this.target.requestPointerLock as (o?: { unadjustedMovement?: boolean }) => Promise<void> | void).call(this.target, o));
+    this.asking = true;
     // Raw (unaccelerated) input avoids OS cursor re-centring jumps where supported.
-    try {
-      const p = (this.target.requestPointerLock as (o?: { unadjustedMovement?: boolean }) => Promise<void> | void).call(this.target, {
-        unadjustedMovement: true,
-      });
-      if (p && typeof p.catch === 'function') p.catch(() => this.target.requestPointerLock());
-    } catch {
-      this.target.requestPointerLock();
-    }
+    // (Refused twice: too soon after ESC, or no key or click behind it. Whoever asked tries again.)
+    void (async () => {
+      try {
+        await ask({ unadjustedMovement: true });
+      } catch {
+        await ask().catch(() => {});
+      } finally {
+        this.asking = false;
+      }
+    })();
   }
 
   /** Poll gamepads; call once per frame before reading input. */

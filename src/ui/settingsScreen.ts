@@ -92,16 +92,11 @@ export class SettingsScreen {
     panel.append(head, this.tabsEl, this.body, this.msg, foot);
     this.root.appendChild(panel);
     parent.appendChild(this.root);
-    window.addEventListener('keydown', (e) => {
-      if (this.visible && e.code === 'Escape' && !this.waiting) this.hide();
-    });
   }
 
   get visible(): boolean {
     return this.root.style.display === 'flex';
   }
-
-  private waiting = false;
 
   show(onClose: () => void): void {
     this.onClose = onClose;
@@ -111,7 +106,6 @@ export class SettingsScreen {
 
   hide(): void {
     this.input.cancelCapture();
-    this.waiting = false;
     this.root.style.display = 'none';
     this.onClose();
   }
@@ -274,12 +268,10 @@ export class SettingsScreen {
   }
 
   private captureKey(action: Action, slot: number, btn: HTMLButtonElement): void {
-    this.waiting = true;
     btn.classList.add('wait');
     btn.textContent = '…';
     this.msg.textContent = t('settings.pressKey');
     this.input.captureNext((c) => {
-      this.waiting = false;
       if (c.kind !== 'key' || c.code === 'Escape') {
         this.msg.textContent = '';
         this.render();
@@ -317,12 +309,10 @@ export class SettingsScreen {
   }
 
   private capturePad(action: Action, btn: HTMLButtonElement): void {
-    this.waiting = true;
     btn.classList.add('wait');
     btn.textContent = '…';
     this.msg.textContent = t('settings.pressPad');
     this.input.captureNext((c) => {
-      this.waiting = false;
       this.msg.textContent = '';
       if (c.kind === 'pad') {
         // A button belongs to one action at a time.

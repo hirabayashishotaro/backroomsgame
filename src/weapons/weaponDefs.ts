@@ -35,12 +35,12 @@ export interface WeaponDef {
   gravity?: number;
   /** Upward aim kick per shot (radians). */
   kick?: number;
-  /** Spread (radians, half-angle) when firing from the hip / aiming down sights. */
+  /** Spread (radians, half-angle) when firing from the hip / from behind the raised gun (right button). */
   hipSpread: number;
   adsSpread: number;
   /** FOV multiplier while aiming. */
   adsZoom: number;
-  /** The right button looks down the sights (every other gun is fired from the hip, and guards with it). */
+  /** Can look down its sights even with nothing left to guard with. */
   sights?: boolean;
   /** ... or through a telescope that magnifies this many times. */
   scope?: number;
@@ -222,7 +222,7 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     damage: 25,
     falloff: { near: 5, far: 25, minFactor: 0.15 },
     hipSpread: 0.05,
-    adsSpread: 0.05,
+    adsSpread: 0.028,
     adsZoom: 0.85,
     headMultiplier: 1.5,
     range: 60,
@@ -255,7 +255,7 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     damage: 100, // per second
     hipSpread: 0,
     adsSpread: 0,
-    adsZoom: 1.2,
+    adsZoom: 0.9,
     headMultiplier: 1.5,
     range: 60,
     beam: { fuel: 3, recharge: 5, delay: 0.5 },

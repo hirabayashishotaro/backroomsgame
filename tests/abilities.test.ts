@@ -101,7 +101,7 @@ describe('melee moves', () => {
     expect(f.blow(30, false)).toBeNull(); // not even at the right moment
     expect(f.blow(30)).toBe('just');
   });
-  it('a gun guards like a blade does, without the blade of light; what aims does not guard', () => {
+  it('every gun guards like a blade does, without the blade of light, and shoots straighter for it', () => {
     const f = new Fighter();
     const step = (o: object = {}) => f.plain(DT, { guardPress: false, guardHeld: false, grounded: true, ...o });
     expect(step({ guardPress: true, guardHeld: true })).toEqual([{ k: 'guard' }]);
@@ -115,7 +115,9 @@ describe('melee moves', () => {
     for (const id of ['staff', 'fist'] as WeaponId[]) expect(guards(id), id).toBe(false);
     for (let i = 0; i < 400; i++) {
       const g = weaponGenome(`gun:${i}`);
-      expect(guards(g.id), g.family).toBe(!['sniper', 'carbine', 'crossbow'].includes(g.family));
+      if (meleeClass(g.id)) continue;
+      expect(guards(g.id), g.family).toBe(true);
+      if (g.def.kind !== 'beam') expect(g.def.adsSpread, g.family).toBeLessThan(g.def.hipSpread);
       if (g.family === 'sniper') expect([4, 6, 8]).toContain(g.def.scope);
     }
   });

@@ -47,7 +47,7 @@ export class VaultScreen {
     this.root.appendChild(panel);
     parent.appendChild(this.root);
     window.addEventListener('keydown', (e) => {
-      if (this.visible && (e.code === 'Escape' || (e.code === 'KeyE' && !e.repeat))) this.hide();
+      if (this.visible && e.code === 'KeyE' && !e.repeat) this.hide();
     });
   }
 

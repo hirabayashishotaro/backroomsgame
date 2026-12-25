@@ -59,9 +59,6 @@ export class StatusScreen {
     this.panel.className = 'sx-panel';
     this.root.appendChild(this.panel);
     parent.appendChild(this.root);
-    window.addEventListener('keydown', (e) => {
-      if (this.visible && e.code === 'Escape') this.hide();
-    });
   }
 
   get visible(): boolean {

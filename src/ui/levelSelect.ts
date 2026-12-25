@@ -128,6 +128,10 @@ export class LevelSelect {
     this.onPick(id);
   }
 
+  get visible(): boolean {
+    return this.root.style.display !== 'none' && this.root.style.display !== '';
+  }
+
   show(): void {
     this.root.style.display = 'flex';
   }

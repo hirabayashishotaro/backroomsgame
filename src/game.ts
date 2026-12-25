@@ -518,8 +518,18 @@ export class Game {
       },
     });
 
+    window.addEventListener('keydown', (e) => {
+      this.onEscape(e);
+      if (this.waiting && e.code !== 'Escape') this.input.requestLock();
+    });
+    window.addEventListener('mousedown', () => this.waiting && this.input.requestLock());
     document.addEventListener('pointerlockchange', () => {
-      if (document.pointerLockElement === this.renderer.domElement) return;
+      if (document.pointerLockElement === this.renderer.domElement) {
+        this.endWait();
+        // (Handed over late, with a menu already up again: give it back.)
+        if (this.paused || this.journalOpen) document.exitPointerLock();
+        return;
+      }
       if (this.deadTimer > 0 || !this.started || this.paused || this.journalOpen) return;
       this.pause();
     });
@@ -848,12 +858,14 @@ export class Game {
     this.journalOpen = true;
     this.journalScreen.show(() => {
       this.journalOpen = false;
-      if (this.started && !this.paused) this.input.requestLock();
+      this.awaitMouse();
     });
   }
 
   private pause(): void {
     this.paused = true;
+    this.pausedAt = performance.now();
+    this.endWait();
     if (document.pointerLockElement) document.exitPointerLock();
     this.saveNow();
     this.screens.show('pause');
@@ -866,6 +878,7 @@ export class Game {
     this.lectureCaption = null;
     this.started = false;
     this.paused = true;
+    this.endWait();
     // Give the cursor back (after an ending the mouse is still captured).
     if (document.pointerLockElement) document.exitPointerLock();
     this.input.locked = false;
@@ -878,6 +891,43 @@ export class Game {
 
   private resume(): void {
     this.start();
+    this.awaitMouse();
+  }
+
+  /**
+   * Back in the game, but the browser may not hand the mouse over yet (not on
+   * ESC itself, nor right after it): the world waits, and the next key or
+   * click goes on.
+   */
+  private waiting = false;
+  private awaitMouse(): void {
+    if (this.waiting || !this.started || this.paused || this.journalOpen || this.input.locked || this.input.padConnected) return;
+    this.waiting = true;
+    this.input.requestLock();
+    setTimeout(() => this.waiting && this.hud.askClick(true), 200);
+    setTimeout(() => this.waiting && this.input.requestLock(), 1400);
+  }
+  private endWait(): void {
+    this.waiting = false;
+    this.hud.askClick(false);
+  }
+
+  /** When the pause menu came up (the ESC that brought it must not close it). */
+  private pausedAt = 0;
+  /** ESC closes whatever is on top, one step at a time; in the game it pauses. */
+  private onEscape(e: KeyboardEvent): void {
+    // (Taken already: a key being assigned in the settings.)
+    if (e.code !== 'Escape' || e.repeat || e.defaultPrevented || this.input.locked) return;
+    if (performance.now() - this.pausedAt < 250) return this.input.swallow('Escape');
+    const top = [this.statusScreen, this.settingsScreen, this.journalScreen, this.vaultScreen, this.levelSelect, this.lab].find((s) => s.visible);
+    if (top) {
+      if (top !== this.journalScreen || !this.journalScreen.stepBack()) top.hide();
+      this.awaitMouse();
+    } else if (!this.screens.escape()) {
+      if (!this.waiting) return;
+      this.pause();
+    }
+    this.input.swallow('Escape');
   }
 
   /** Developer level select: start (or jump) directly into a level. */
@@ -1584,7 +1634,7 @@ export class Game {
   private useAbility(slot: 0 | 1): void {
     const id = this.profile.data.equip[slot];
     if (!id || isEndingLevel(this.level.id) || this.thirdPerson) return;
-    if (this.fighter.guarding || this.abilities.use(id)) return;
+    if (this.abilities.use(id)) return;
     if (this.abilities.left(id) <= 0) this.hud.message(t('ability.none'), 1.2);
   }
 
@@ -1936,7 +1986,7 @@ export class Game {
     this.updateParry(dt);
     this.hud.setGuard(id && guards(id) ? f.gauge : null, f.guarding);
     if (id && !cls && guards(id)) {
-      // A gun fired from the hip: the right button guards.
+      // A gun: the right button raises it to the eye, and it guards while there is gauge left. It fires all the same.
       const inp = this.input;
       for (const a of f.plain(dt, { guardPress: active && inp.wasPressed('aim'), guardHeld: active && inp.isDown('aim'), grounded: this.player.grounded })) this.carryOut(a, id, def!);
       v.stance = f.guarding ? 'block' : null;
@@ -2301,7 +2351,7 @@ export class Game {
       this.journalOpen = true;
       this.vaultScreen.show(() => {
         this.journalOpen = false;
-        if (this.started && !this.paused) this.input.requestLock();
+        this.awaitMouse();
       });
     } else if (p.uid === 'bed') {
       this.stats.heal(100);
@@ -2464,7 +2514,7 @@ export class Game {
     const held0 = id ? weaponOf(id) : null;
     const beam = id && held0?.kind === 'beam' ? id : null;
     const cls = id && meleeClass(id);
-    this.updateLaserFuel(dt, active && !this.fighter.guarding ? beam : null);
+    this.updateLaserFuel(dt, active ? beam : null);
     for (const [k, v] of this.relicCd) this.relicCd.set(k, Math.max(0, v - dt));
     const rgb = (c: number) => `${(c >> 16) & 255},${(c >> 8) & 255},${c & 255}`;
     if (id === 'staff') this.hud.setCooldown(1 - this.spellCd / WEAPONS.staff.spell!.cooldown);
@@ -2500,8 +2550,8 @@ export class Game {
       this.fighter.reset();
     }
     this.arsenal.update(dt);
-    // (Only a few guns are aimed; with the others the right button guards, and with the staff it is its spell.)
-    const aiming = active && !!(held0?.sights || held0?.scope) && this.input.isDown('aim');
+    // (Raised to guard, any gun is aimed; a few have sights to look through even when the gauge is empty.)
+    const aiming = active && !!id && !cls && (this.fighter.guarding || (!!(held0?.sights || held0?.scope) && this.input.isDown('aim')));
     this.adsT += ((aiming ? 1 : 0) - this.adsT) * Math.min(1, dt * 14);
     if (active) {
       if (id) {
@@ -2511,9 +2561,6 @@ export class Game {
         else if (weaponOf(id).kind === 'spell') {
           // (Back or in a dash, the press is a move of its own.)
           if (!this.fighter.busy && !(this.input.wasPressed('attack') && (this.input.isDown('back') || this.dashing))) this.updateStaff(weaponOf(id));
-        }
-        else if (this.fighter.guarding) {
-          /* behind the guard nothing is fired */
         }
         else if (weaponOf(id).kind === 'beam') {
           /* the laser fires in updateLaserFuel */
@@ -2538,7 +2585,10 @@ export class Game {
       // (Blades: only a small mark, for the blade of light and for abilities.)
       const scoped = !!def.scope && this.adsT > SCOPE_FROM;
       this.hud.setScope(scoped ? def.scope! : null);
-      if (scoped) this.hud.setCrosshair(0, false, 1, s.crosshairColor, false, 0);
+      if (scoped) {
+        this.hud.setCrosshair(0, false, 1, s.crosshairColor, false, 0);
+        this.hud.setCooldown(null);
+      }
       else if (def.kind === 'melee') this.hud.setCrosshair(0, true, s.crosshairSize * 0.6, s.crosshairColor, s.crosshairDot, 0);
       else this.hud.setCrosshair(gap, true, s.crosshairSize, s.crosshairColor, s.crosshairDot, this.adsT);
       const loaded = this.arsenal.loaded(id);
@@ -3179,7 +3229,7 @@ export class Game {
     this.last = now;
     this.time += dt;
     this.input.pollGamepad();
-    const overlay = this.paused || this.settingsScreen.visible || this.journalOpen;
+    const overlay = this.paused || this.settingsScreen.visible || this.journalOpen || this.waiting;
     const active =
       this.started && !overlay && (this.input.locked || this.input.padConnected) && this.deadTimer <= 0 && !this.transition && !this.lecture;
     // The world stands still while paused (ESC, settings, journal) and during an ending:

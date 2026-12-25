@@ -97,6 +97,14 @@ export class Screens {
     this.root.style.display = 'flex';
   }
 
+  /** ESC: one step back (the pause menu: back to the game). False: nothing to go back to. */
+  escape(): boolean {
+    if (!this.visible || this.view === 'title') return false;
+    if (this.view === 'pause') this.cb.onResume();
+    else this.render(this.view === 'confirm' || this.view === 'mode' ? 'new' : this.view === 'reward' ? 'title' : this.back);
+    return true;
+  }
+
   hide(): void {
     this.root.style.display = 'none';
     this.viewer?.stop();

@@ -63,11 +63,13 @@ const MOTIONS: Record<HandMotion, Key[]> = {
   throw: [[0, 0.02, 0.12, 0.2, 0.9, 0, 0], [0.25, 0.02, 0.14, 0.22, 1, 0, 0], [0.45, -0.06, 0.06, -0.4, -0.6, 0, 0], [1, 0, -0.4, 0, 0, 0, 0]],
   cast: [[0, 0, -0.2, 0, 0, 0, 0], [0.3, -0.1, 0.1, -0.18, 0.3, 0, 0], [0.7, -0.1, 0.1, -0.18, 0.3, 0, 0], [1, 0, -0.35, 0, 0, 0, 0]],
 };
-export type Stance = 'guard' | 'block' | 'charge' | 'spin';
+export type Stance = 'guard' | 'block' | 'cross' | 'charge' | 'spin';
 const STANCES: Record<Stance, number[]> = {
   guard: [-0.2, 0.16, -0.14, 0.15, 0.75, 1.15],
   // (A gun is raised to the eye, and the other hand comes up under it.)
   block: [0, 0, 0, 0, 0, 0],
+  // (Bare hands: both forearms crossed before you, see `CrossedArms`.)
+  cross: [0, 0, 0, 0, 0, 0],
   charge: [0.1, 0.06, 0.1, 0.25, -1.0, -0.8],
   spin: [0.02, 0.06, -0.12, -0.45, 0, -1.4],
 };
@@ -99,8 +101,46 @@ export class ViewModel {
   private act: { keys: Key[]; t: number; dur: number } | null = null;
   /** How the weapon is held between moves, and how far into it (0..1). */
   stance: Stance | null = null;
-  private stances: Record<Stance, number> = { guard: 0, block: 0, charge: 0, spin: 0 };
+  private stances: Record<Stance, number> = { guard: 0, block: 0, cross: 0, charge: 0, spin: 0 };
   private turn = 0;
+  /** Both forearms, while bare hands guard. */
+  private arms: CrossedArms | null = null;
+  private pointT = 0;
+
+  /** The right hand comes out of the guard and fires from its finger. */
+  point(): void {
+    this.pointT = POINT;
+    this.crossArms().muzzle.add(this.flash);
+    this.flashT = 0.05;
+    this.pose(0);
+  }
+
+  private crossArms(): CrossedArms {
+    if (!this.arms) this.root.add((this.arms = buildCrossedArms(this.hands)).root);
+    return this.arms;
+  }
+
+  /** Places the forearms: how far up they are, how far the right hand is out to shoot. */
+  private pose(dt: number): void {
+    const up = this.borrowed || this.current !== null ? 0 : this.stances.cross;
+    this.pointT = Math.max(0, this.pointT - dt);
+    if (this.current === null && this.model && !this.borrowed) this.model.visible = up < 0.3;
+    if (up <= 0.02 && !this.arms) return;
+    const a = this.crossArms();
+    a.root.visible = up > 0.02;
+    a.root.position.set(0, -0.3 * (1 - up), 0);
+    // Out at once, a kick, and back into the guard.
+    const k = Math.min(1, this.pointT / 0.12);
+    const kick = Math.exp(-(POINT - this.pointT) * 16);
+    a.right.position.lerpVectors(a.rest.at, a.aim.at, k);
+    a.right.quaternion.slerpQuaternions(a.rest.turn, a.aim.turn, k);
+    a.right.position.z += 0.05 * kick * k;
+    a.right.rotateX(0.35 * kick * k);
+    // (The other arm makes room.)
+    a.left.position.set(0.12 - 0.1 * k, -0.075 - 0.09 * k, -0.44);
+    a.fist.visible = k < 0.5;
+    a.finger.visible = !a.fist.visible;
+  }
   /** Something an ability puts in your hands for a moment. */
   private borrowed: { model: THREE.Object3D; left: number; free: () => void } | null = null;
 
@@ -149,6 +189,12 @@ export class ViewModel {
     this.hands = h;
     if (this.support) freeSupport(this.support);
     this.support = null;
+    if (this.arms) {
+      this.flash.removeFromParent();
+      this.arms.root.traverse((o) => ((o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).material as THREE.Material).dispose() : undefined));
+      freeSupport(this.arms.root);
+      this.arms = null;
+    }
     if (this.current === null) {
       this.current = undefined;
       this.set(null);
@@ -277,8 +323,8 @@ export class ViewModel {
       add(a.slice(1).map((v, n) => v + (b[n + 1] - v) * e), 1);
       if (t >= 1) this.act = null;
     }
-    for (const s of ['guard', 'block', 'charge', 'spin'] as const) {
-      this.stances[s] += ((this.stance === s ? 1 : 0) - this.stances[s]) * Math.min(1, dt * (s === 'guard' || s === 'block' ? 26 : 14));
+    for (const s of ['guard', 'block', 'cross', 'charge', 'spin'] as const) {
+      this.stances[s] += ((this.stance === s ? 1 : 0) - this.stances[s]) * Math.min(1, dt * (s === 'charge' || s === 'spin' ? 14 : 26));
       if (this.stances[s] > 0.004) add(STANCES[s], this.stances[s]);
     }
     if (this.stance === 'charge') {
@@ -289,6 +335,12 @@ export class ViewModel {
     if (this.stance === 'spin') this.turn = (this.turn + dt * 26) % (Math.PI * 2);
     else if (this.turn) this.turn = this.turn + dt * 26 >= Math.PI * 2 ? 0 : this.turn + dt * 26;
     this.root.rotation.y = this.turn;
+    this.pose(dt);
+    if (this.arms) {
+      // (They sway as the hand does.)
+      this.arms.root.position.x += p.x - pose.hip.x;
+      this.arms.root.position.y += p.y - pose.hip.y;
+    }
     const up = this.borrowed ? 0 : this.stances.block;
     if (up > 0.02 && !this.support) this.holder.add((this.support = buildSupport(this.hands)));
     if (this.support) {
@@ -301,10 +353,11 @@ export class ViewModel {
     // Muzzle flash
     this.flashT -= dt;
     (this.flash.material as THREE.MeshBasicMaterial).opacity = this.flashT > 0 ? 0.95 : 0;
-    this.flash.scale.setScalar(this.flashT > 0 ? 1 + Math.random() * 0.6 : 1);
+    this.flash.scale.setScalar((this.flashT > 0 ? 1 + Math.random() * 0.6 : 1) * (this.pointT > 0 ? 0.5 : 1));
   }
 
   get muzzleWorld(): THREE.Vector3 {
+    if (this.arms && this.pointT > 0) return this.arms.muzzle.getWorldPosition(new THREE.Vector3());
     const m = (this.borrowed?.model ?? this.model)?.getObjectByName('muzzle');
     return m ? m.getWorldPosition(new THREE.Vector3()) : this.root.getWorldPosition(new THREE.Vector3());
   }
@@ -331,6 +384,90 @@ function buildFist(h: { hand: THREE.Material; sleeve: THREE.Material } | null): 
   wrist.position.set(0, -0.005, 0.12);
   g.add(wrist);
   return g;
+}
+
+/** Seconds the finger stays out after a shot. */
+const POINT = 0.34;
+
+interface CrossedArms {
+  root: THREE.Group;
+  left: THREE.Group;
+  right: THREE.Group;
+  fist: THREE.Object3D;
+  finger: THREE.Object3D;
+  muzzle: THREE.Object3D;
+  /** Where the right arm is in the guard, and when it shoots. */
+  rest: { at: THREE.Vector3; turn: THREE.Quaternion };
+  aim: { at: THREE.Vector3; turn: THREE.Quaternion };
+}
+
+/** A hand on its forearm: closed (the fingers on the +y side, toward you), or as a finger gun (the thumb up). Shaded, so that it reads as a hand. */
+function buildHand(h: { hand: THREE.Material; sleeve: THREE.Material } | null, finger: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const tint = (m: THREE.Material | undefined, color: number, k: number) => {
+    const c = (m ? m.clone() : new THREE.MeshBasicMaterial({ color })) as THREE.MeshBasicMaterial;
+    c.color.multiplyScalar(k);
+    return c;
+  };
+  const [light, mid, dark] = [1, 0.86, 0.66].map((k) => tint(h?.hand, 0xd9a582, k));
+  const [cloth, cuff] = [1, 0.72].map((k) => tint(h?.sleeve, 0x4a4a52, k));
+  const box = (m: THREE.Material, w: number, t: number, d: number, x: number, y: number, z: number, rx = 0, ry = 0) => {
+    const q = new THREE.Mesh(new THREE.BoxGeometry(w, t, d), m);
+    q.position.set(x, y, z);
+    q.rotation.set(rx, ry, 0);
+    g.add(q);
+  };
+  if (finger) {
+    box(mid, 0.08, 0.06, 0.085, 0, 0, 0);
+    box(light, 0.074, 0.012, 0.082, 0, 0.033, 0);
+    // The other three curled under, the first one out, the thumb up.
+    for (let k = 1; k < 4; k++) box(k % 2 ? dark : mid, 0.019, 0.05, 0.02, -0.03 + k * 0.021, -0.002, -0.05);
+    box(light, 0.021, 0.022, 0.115, -0.03, 0.022, -0.095);
+    box(mid, 0.0215, 0.005, 0.114, -0.03, 0.0095, -0.095);
+    box(light, 0.023, 0.062, 0.022, -0.036, 0.062, 0.005, 0.28);
+    box(dark, 0.017, 0.016, 0.004, -0.036, 0.083, 0.0225, 0.28);
+    const tip = new THREE.Object3D();
+    tip.name = 'muzzle';
+    tip.position.set(-0.03, 0.022, -0.16);
+    g.add(tip);
+  } else {
+    box(dark, 0.086, 0.074, 0.098, 0, 0, 0);
+    for (let k = 0; k < 4; k++) {
+      const d = 0.058 - Math.abs(k - 1.5) * 0.004;
+      box(k % 2 ? light : mid, 0.0165, 0.026, d, -0.0325 + k * 0.0217, 0.03, -0.05 + d / 2);
+      box(mid, 0.0165, 0.05, 0.012, -0.0325 + k * 0.0217, 0.004, -0.05);
+    }
+    box(mid, 0.082, 0.03, 0.03, 0, 0.022, 0.034);
+    // The thumb across the fingers.
+    box(light, 0.066, 0.02, 0.021, -0.014, 0.048, 0.008, 0, 0.28);
+    box(dark, 0.013, 0.004, 0.014, 0.012, 0.058, 0.0005, 0, 0.28);
+  }
+  box(mid, 0.058, 0.052, 0.04, 0, 0, 0.06);
+  box(cuff, 0.08, 0.072, 0.024, 0, 0, 0.086);
+  box(cloth, 0.072, 0.064, 0.36, 0, 0, 0.27);
+  box(cuff, 0.05, 0.066, 0.36, 0, -0.001, 0.27);
+  return g;
+}
+
+/** Both forearms crossed before you, fists up. (Your eye is at the origin.) */
+function buildCrossedArms(h: { hand: THREE.Material; sleeve: THREE.Material } | null): CrossedArms {
+  const root = new THREE.Group();
+  // Fist up and leaning inwards over the other arm, the elbow low and outside.
+  const lean = (s: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, s * 0.85)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2 - 0.15, 0, 0)));
+  const left = buildHand(h, false);
+  left.scale.x = -1;
+  left.position.set(0.12, -0.075, -0.44);
+  left.quaternion.copy(lean(-1));
+  const right = new THREE.Group();
+  const fist = buildHand(h, false);
+  const finger = buildHand(h, true);
+  right.add(fist, finger);
+  root.add(left, right);
+  return {
+    root, left, right, fist, finger, muzzle: finger.getObjectByName('muzzle')!,
+    rest: { at: new THREE.Vector3(-0.12, -0.075, -0.36), turn: lean(1) },
+    aim: { at: new THREE.Vector3(0.17, -0.14, -0.4), turn: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0.3, 0, 'YXZ')) },
+  };
 }
 
 /** Where a hand goes under a gun: the lowest point of it, a little more than half-way to the muzzle. */

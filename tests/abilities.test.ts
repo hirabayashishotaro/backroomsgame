@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { abilityOf, allAbilities, BASE_ABILITIES, bossPart, isAbility, scrollAbility, SCROLL_ABILITIES, seenAbility, type AbilityId } from '../src/abilities/abilityDefs';
 import { Abilities } from '../src/abilities/cast';
 import { DEFAULT_SETTINGS, findConflict, sanitizeSettings } from '../src/core/settings';
-import { bladeOf, Fighter, COST, GUARD, guards, meetsGuard, meleeClass, STYLES, type Act, type FightInput, type MeleeClass } from '../src/weapons/meleeMoves';
+import { WEAPONS } from '../src/weapons/weaponDefs';
+import { bladeOf, Fighter, FINGER, fingerOf, COST, GUARD, guards, meetsGuard, meleeClass, STYLES, type Act, type FightInput, type MeleeClass } from '../src/weapons/meleeMoves';
 import { weaponOf } from '../src/weapons/weaponIndex';
 import { weaponGenome } from '../src/weapons/weaponGenome';
 import type { WeaponId } from '../src/weapons/weaponDefs';
@@ -112,7 +113,8 @@ describe('melee moves', () => {
     expect(f.guarding).toBe(false);
     expect(f.blow(10)).toBe('just');
     for (const id of ['pistol', 'magnum', 'rocket', 'shotgun', 'laser', 'axe'] as WeaponId[]) expect(guards(id), id).toBe(true);
-    for (const id of ['staff', 'fist'] as WeaponId[]) expect(guards(id), id).toBe(false);
+    expect(guards('fist')).toBe(true);
+    expect(guards('staff')).toBe(false);
     for (let i = 0; i < 400; i++) {
       const g = weaponGenome(`gun:${i}`);
       if (meleeClass(g.id)) continue;
@@ -216,12 +218,23 @@ describe('melee moves', () => {
     expect(s.canRun).toBe(true);
     expect(s.stamina).toBeLessThan(20);
   });
-  it('attack while guarding lets a blade of light go; bare hands have none', () => {
+  it('attack while guarding lets a blade of light go; bare hands shoot from a finger, and the guard stays up', () => {
     const f = new Fighter();
     run(f, 'axe', 0.2, { guardHeld: true }, { guardPress: true });
     expect(run(f, 'axe', 0.1, { guardHeld: true }, { press: true, held: true }).filter((x) => x.k === 'blade')).toHaveLength(1);
     expect(f.guarding).toBe(false);
-    expect(run(new Fighter(), 'fist', 0.2, { guardHeld: true }, { guardPress: true })).toEqual([]);
+    const b = new Fighter();
+    expect(run(b, 'fist', 0.2, { guardHeld: true }, { guardPress: true })).toEqual([{ k: 'guard' }]);
+    const g = b.gauge;
+    expect(run(b, 'fist', 0.1, { guardHeld: true }, { press: true, held: true })).toEqual([{ k: 'finger' }]);
+    expect(b.guarding).toBe(true);
+    expect(b.gauge).toBeLessThan(g - FINGER.gauge);
+    expect(b.blow(10)).toBe('guard');
+    // One press, one shot; never a punch from behind the guard.
+    expect(run(b, 'fist', 0.5, { guardHeld: true, held: true })).toEqual([]);
+    const shot = fingerOf(WEAPONS.fist);
+    expect(shot.kind).toBe('hitscan');
+    expect(shot.damage).toBeCloseTo(30, 0);
   });
   it('every melee weapon has a class, and its blade keeps its element', () => {
     const seen = new Set<string>();

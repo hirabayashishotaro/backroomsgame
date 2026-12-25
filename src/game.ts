@@ -56,7 +56,7 @@ import { ALL_ENTITIES, ENTITIES, type EntityKind } from './entities/entityDefs';
 import { ARENA_THEMES, arenaSlots, bossTestArena, isBossLevel, isBossTest } from './levels/hand/bossArena';
 import { Abilities } from './abilities/cast';
 import { abilityOf, allAbilities, bossPart, isAbility, LEARN_P, scrollAbility, seenAbility, type AbilityId } from './abilities/abilityDefs';
-import { guards, bladeOf, Fighter, GUARD, meetsGuard, meleeClass, STYLES, volleyOf, type Act, type Volley } from './weapons/meleeMoves';
+import { guards, bladeOf, fingerOf, Fighter, GUARD, meetsGuard, meleeClass, STYLES, volleyOf, type Act, type Volley } from './weapons/meleeMoves';
 import { StatusScreen, hex } from './ui/statusScreen';
 import { augmentLoot } from './items/weaponLoot';
 import { isWeapon } from './items/itemDefs';
@@ -2064,7 +2064,7 @@ export class Game {
       breath: this.stats.stamina,
     });
     for (const a of acts) this.carryOut(a, id, def!);
-    v.stance = f.guarding ? 'guard' : f.spin >= 0 ? 'spin' : f.charge > 0 ? 'charge' : null;
+    v.stance = f.guarding ? (cls === 'fist' ? 'cross' : 'guard') : f.spin >= 0 ? 'spin' : f.charge > 0 ? 'charge' : null;
   }
 
   private carryOut(a: Act, id: WeaponId, def: WeaponDef): void {
@@ -2124,6 +2124,11 @@ export class Game {
       volley(STYLES[cls].blade!, w);
       if (magic) this.audio.staffBolt();
       else this.audio.entityVoice('spaan', 0, 6);
+    } else if (a.k === 'finger') {
+      this.viewmodel.point();
+      const end = this.ents.hitscan(fingerOf(def), [p.x, p.y + p.eye, p.z], this.aimDir(0));
+      this.ents.beam(this.viewmodel.muzzleWorld, end, 0xfff0b0);
+      this.audio.weaponShot('light', 1.1);
     } else if (a.k === 'short') {
       this.hud.dashShort();
     } else this.audio.throwWhoosh();

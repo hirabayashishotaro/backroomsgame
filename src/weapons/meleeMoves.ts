@@ -9,7 +9,8 @@
  * - forward twice, then attack (costs dash gauge): a whole-body cut that throws you forward;
  * - right button: guard for as long as its gauge lasts; let go just before the
  *   blow lands and it is thrown back. Attack while guarding: a blade of light,
- *   different for every kind of weapon. (Guns guard too, and go on firing: `guards`.)
+ *   different for every kind of weapon. (Guns guard too, and go on firing: `guards`.
+ *   Bare hands guard with crossed arms, and shoot from a finger: `FINGER`.)
  */
 import type { WeaponDef, WeaponId } from './weaponDefs';
 import { isGun } from './weaponIndex';
@@ -39,6 +40,8 @@ export const JUST = { open: 5, least: 3, stun: 4, per: 0.25, most: 20, heavy: 3,
 const F = 1 / 60;
 /** A hair, so that the last frame of a count belongs to it. */
 const HAIR = F / 4;
+/** The finger gun: its strength (times the fist's), the wait between shots, what each takes from the guard's gauge. */
+export const FINGER = { power: 0.77, wait: 0.28, gauge: 5, range: 60, falloff: { near: 20, far: 60, minFactor: 0.5 } };
 /** What the big moves take from the dash gauge. */
 export const COST = { rise: 35, dash: 28 };
 /** Holding longer than this starts a charge. */
@@ -99,6 +102,8 @@ export interface MeleeStyle {
   dash: Move;
   /** The blade of light: changes to the weapon as it flies. */
   blade: (Volley & { name: string; power: number; color: number }) | null;
+  /** ... or a shot from the finger, the guard still up. */
+  finger?: boolean;
 }
 
 /** Cuts all along a dash. */
@@ -161,6 +166,7 @@ export const STYLES: Record<MeleeClass, MeleeStyle> = {
     rise: { name: '昇り拳', motion: 'rise', dur: 0.45, once: true, jump: 7.5, cuts: [0.06, 0.18].map((at) => ({ at, power: 1.8, arc: 1.7, reach: 1.3, lift: 9, tilt: 1.4 })) },
     dash: { name: '駆け込み', motion: 'thrust', dur: 0.4, once: true, dash: { speed: 18, time: 0.2 }, safe: 0.25, cuts: along(2.4, 0.2, { arc: 1.3, push: 9 }) },
     blade: null,
+    finger: true,
   },
   // A tap is the wand's own bolt; the magic gathers while you hold.
   wand: {
@@ -187,10 +193,15 @@ export function meleeClass(id: WeaponId): MeleeClass | null {
   return Object.hasOwn(STYLES, c) ? (c as MeleeClass) : null;
 }
 
-/** Does the right button raise a guard with this in hand? (All guns do; not the witch's staff or bare hands.) */
+/** Does the right button raise a guard with this in hand? (All guns do, and bare hands; not the witch's staff.) */
 export function guards(id: WeaponId): boolean {
   const cls = meleeClass(id);
-  return !cls || !!STYLES[cls].blade;
+  return !cls || !!STYLES[cls].blade || !!STYLES[cls].finger;
+}
+
+/** The fist as a finger gun: strikes at once, a long way off. */
+export function fingerOf(def: WeaponDef): WeaponDef {
+  return { ...def, kind: 'hitscan', sweep: undefined, reach: undefined, damage: def.damage * FINGER.power, range: FINGER.range, falloff: FINGER.falloff };
 }
 
 /** One of a volley: the weapon's strength and element, flying its own way. */
@@ -227,6 +238,7 @@ export type Act =
   | { k: 'cut'; cut: Cut; move: Move; scale: number }
   | { k: 'spin'; cut: Cut; first: boolean }
   | { k: 'blade' }
+  | { k: 'finger' }
   | { k: 'guard' };
 
 export class Fighter {
@@ -373,7 +385,13 @@ export class Fighter {
     this.air = i.grounded ? this.air + dt : 0;
     if (this.air > 0.06) this.risen = false;
 
-    this.guard(dt, i, !!S.blade, !!S.blade, out);
+    this.guard(dt, i, !!S.blade || !!S.finger, !!S.blade, out);
+    if (S.finger && this.guarding && this.wish > 0 && this.cd <= 0) {
+      this.wish = 0;
+      this.cd = FINGER.wait;
+      this.gauge = Math.max(0, this.gauge - FINGER.gauge);
+      out.push({ k: 'finger' });
+    }
 
     // --- the move under way ---
     if (this.cur) {

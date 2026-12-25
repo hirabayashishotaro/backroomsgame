@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PASSIVE, PASSIVE_IDS, PASSIVES, passiveOf } from '../src/abilities/passiveDefs';
 import { passiveIcon } from '../src/abilities/abilityIcons';
 import { EntitySystem, type Host } from '../src/entities/entitySystem';
-import { atBack, findSpot, MID_IDS, midFromKey, midKey, MIDS, pickMid, SWARM } from '../src/entities/midDefs';
+import { atBack, findSpot, MID_IDS, midFromKey, midKey, MASTER_P, MIDS, pickMid, SWARM } from '../src/entities/midDefs';
 import { wideAt, type SpotWorld } from '../src/entities/midSpots';
 import { PlayerController } from '../src/player/controller';
 import { makeGenContext, resolveLevel } from '../src/levels/registry';
@@ -39,12 +39,12 @@ function setup(guard: 'full' | 'met' | null = 'full', world = flat()) {
 const pistol = weaponOf('pistol');
 
 describe('mid-bosses', () => {
-  it('each has three motions, its own passive, a body, words and an emblem', () => {
-    expect(MID_IDS).toHaveLength(7);
-    expect(new Set(MID_IDS.map(passiveOf)).size).toBe(7);
-    expect(PASSIVE_IDS).toHaveLength(7);
+  it('each has three motions (the master four), its own passive, a body, words and an emblem', () => {
+    expect(MID_IDS).toHaveLength(8);
+    expect(new Set(MID_IDS.map(passiveOf)).size).toBe(8);
+    expect(PASSIVE_IDS).toHaveLength(8);
     for (const id of MID_IDS) {
-      expect(MIDS[id].moves).toHaveLength(3);
+      expect(MIDS[id].moves).toHaveLength(id === 'goblin' ? 4 : 3);
       expect(midFromKey(midKey(id))).toBe(id);
       expect(creatureMesh({ key: midKey(id), kind: 'mid' }).children.length).toBeGreaterThan(0);
       expect(creatureHint({ key: midKey(id), kind: 'mid' })).toBe(MIDS[id].hint);
@@ -58,7 +58,10 @@ describe('mid-bosses', () => {
 
   it('only fliers come over an abyss', () => {
     for (let i = 0; i < 40; i++) expect(MIDS[pickMid(() => i / 40, true)].flier).toBe(true);
-    expect(new Set(Array.from({ length: 70 }, (_, i) => pickMid(() => i / 70, false))).size).toBe(7);
+    expect(new Set(Array.from({ length: 70 }, (_, i) => pickMid(() => i / 70, false))).size).toBe(8);
+    // The master is far rarer than any other.
+    const n = Array.from({ length: 5000 }, (_, i) => pickMid(() => i / 5000, false)).filter((id) => id === 'goblin').length / 5000;
+    expect(n).toBeCloseTo(MASTER_P, 2);
   });
 
   it('every motion of every one can hurt (or slow, or blind) whoever stands still', () => {
@@ -141,6 +144,44 @@ describe('mid-bosses', () => {
     });
     expect(seen.size).toBe(1 + cut.shots!.def.multi!.hits);
     expect(e.maxHp - e.brain.hp).toBeGreaterThan(def.damage * cut.shots!.def.multi!.hits - 1);
+  });
+
+  it('the master turns shots aside from the front and sends them back; not while he breathes, nor from behind', () => {
+    const { ents, p, log, run } = setup();
+    ents.spawnMid('goblin', 0, 0, -8);
+    const e = ents.entities[0];
+    const m = e.mid!;
+    const still = () => {
+      m.pack.wait = 9;
+      [m.body.x, m.body.y, m.body.z] = [0, 0, -8];
+      p.x = p.z = p.y = 0;
+    };
+    m.pack.awake = true;
+    run(0.5, still);
+    const shoot = () => ents.hitscan(pistol, [0, 0.5, 0], [0, 0, -1]);
+    const hp = e.brain.hp;
+    shoot();
+    expect(e.brain.hp).toBe(hp);
+    run(0.6, still);
+    expect(log.hits.map((h) => h.name)).toEqual([MIDS.goblin.name]);
+    // A flying shot as well.
+    ents.launch({ ...pistol, kind: 'projectile', speed: 40 }, [0, 0.5, 0], [0, 0, -1], new THREE.Vector3());
+    run(0.6, still);
+    expect(e.brain.hp).toBe(hp);
+    // Out of breath, or from behind: it goes home.
+    m.pose = 'down';
+    shoot();
+    expect(e.brain.hp).toBeLessThan(hp);
+    const now = e.brain.hp;
+    m.pose = 'rest';
+    m.yaw = 0;
+    shoot();
+    expect(e.brain.hp).toBeLessThan(now);
+    // Blows always do.
+    m.yaw = Math.PI;
+    const last = e.brain.hp;
+    ents.damage(e, weaponOf('axe'), 50, false, [0, 1, -8]);
+    expect(e.brain.hp).toBeLessThan(last);
   });
 
   it('a fly slips out of your aim, but not for ever', () => {

@@ -5,7 +5,7 @@
  */
 import type { MidId } from '../entities/midDefs';
 
-export type PassiveId = 'hover' | 'wallwalk' | 'siphon' | 'swift' | 'softfall' | 'calm' | 'fists';
+export type PassiveId = 'hover' | 'wallwalk' | 'siphon' | 'swift' | 'softfall' | 'calm' | 'fists' | 'insight';
 
 export interface PassiveDef {
   id: PassiveId;
@@ -30,7 +30,11 @@ export const PASSIVE = {
   softfall: 0.4,
   calm: 0.7,
   fists: 2,
+  /** Frames more in which a blow is met perfectly. */
+  insight: 4,
 };
+/** How often a mid-boss leaves its passive behind when it falls. */
+export const PASSIVE_P = 0.2;
 
 const P = (id: PassiveId, from: MidId, color: number, name: string, desc: string): PassiveDef => ({ id, from, color, name, desc });
 
@@ -42,6 +46,7 @@ export const PASSIVES: Record<PassiveId, PassiveDef> = {
   softfall: P('softfall', 'octopus', 0xff9ab0, 'やわらかい足', '高い所から落ちたときのダメージを大きく減らす'),
   calm: P('calm', 'bee', 0x9ae8c0, '鎮静', '何もしなくても減っていく体力(SAN値)の減りが、少しゆっくりになる'),
   fists: P('fists', 'flies', 0xd8e070, '群れの拳', '素手(何も持っていないとき)の攻撃力が2倍になる'),
+  insight: P('insight', 'goblin', 0xffe28a, '達人の見切り', 'ジャストガードの受付時間が、2倍近く長くなる'),
 };
 
 export const PASSIVE_IDS = Object.keys(PASSIVES) as PassiveId[];

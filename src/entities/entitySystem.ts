@@ -967,6 +967,8 @@ export class EntitySystem {
       if (e.boss && (e.boss.ghost < 0.5 || e.boss.dodge > 0)) continue; // behind its veil, or slipping aside
       if (e.mid && e.mid.sunk > 1.2) continue; // under the floor
       const b = e.body;
+      // (In the middle of a leap it is that much higher.)
+      const by = b.y + (e.mid ? Math.max(0, -e.mid.sunk) : 0);
       // Into the model's frame: x = its right, z = its back (it faces -z).
       const yaw = e.mesh.rotation.y;
       const c = Math.cos(yaw);
@@ -983,7 +985,7 @@ export class EntitySystem {
       const ky = (e.mesh.scale.y || base) / base;
       for (const hb of e.boss ? e.boss.def.hitboxes : e.mid ? e.mid.def.hitboxes : e.genome ? e.genome.hitboxes : HITBOXES[e.kind]) {
         const d = (hb.d ?? hb.r) * k;
-        const box: WBox = { minX: -hb.r * k - pad, maxX: hb.r * k + pad, minY: b.y + hb.y0 * ky - pad, maxY: b.y + hb.y1 * ky + pad, minZ: hb.f * k - d - pad, maxZ: hb.f * k + d + pad };
+        const box: WBox = { minX: -hb.r * k - pad, maxX: hb.r * k + pad, minY: by + hb.y0 * ky - pad, maxY: by + hb.y1 * ky + pad, minZ: hb.f * k - d - pad, maxZ: hb.f * k + d + pad };
         const h = rayBox(lox, oy, loz, ldx, dy, ldz, box, max);
         if (h && (!best || h.t < best.t - 1e-4 || (Math.abs(h.t - best.t) < 0.05 && hb.head))) best = { t: h.t, entity: e, head: hb.head };
       }
@@ -1228,10 +1230,19 @@ export class EntitySystem {
         this.host.audio.impact(false, this.panTo(at[0], at[2]), h.t);
         return at;
       }
+      if (this.turned(h.entity, def, at)) return at;
       this.damage(h.entity, def, def.damage * falloffFactor(def, h.t), h.head, at);
       passed.add(h.entity);
       if (passed.size > (def.pierce ?? 0)) return at;
     }
+  }
+
+  /** A shot the master strikes out of the air (and back at you). */
+  private turned(e: Entity, def: WeaponDef, at: [number, number, number], gap = 0.12): boolean {
+    if (!e.mid || e.brain.hp <= 0 || !this.mids.parries(e.mid)) return false;
+    this.hidden = 0;
+    this.mids.deflect(e.mid, at, def.fx?.color ?? 0xffd890, gap);
+    return true;
   }
 
   /** Projectile (magnum bullet, rocket, a random weapon's shot). */
@@ -1288,7 +1299,10 @@ export class EntitySystem {
           const again = this.rayEntities(x0 - ux * b, y0 - uy * b, z0 - uz * b, ux, uy, uz, b + len, pr.passed, pad);
           if (again) hit = { ...again, t: Math.max(0, again.t - b) };
         }
-        if (hit && pr.def.fx) done = this.shotHits(pr, hit, [x0, y0, z0], [sx / len, sy / len, sz / len]);
+        if (hit?.entity && !pr.drop && this.turned(hit.entity, pr.def, [x0 + (sx / len) * hit.t, y0 + (sy / len) * hit.t, z0 + (sz / len) * hit.t])) {
+          this.dropShot(pr);
+          done = true;
+        } else if (hit && pr.def.fx) done = this.shotHits(pr, hit, [x0, y0, z0], [sx / len, sy / len, sz / len]);
         else if (hit) {
           const at: [number, number, number] = [x0 + (sx / len) * hit.t, y0 + (sy / len) * hit.t, z0 + (sz / len) * hit.t];
           if (pr.def.explosive) {
@@ -1420,6 +1434,8 @@ export class EntitySystem {
       if (last) this.dropShot(pr);
       return last;
     }
+    // (His own shot, thrown back at him: that he did not expect.)
+    if (pr.drop && hit.entity.mid?.id === 'goblin') this.mids.daze(hit.entity.mid, 1.8);
     if (def.explosive) this.rocketBlast(def, out, hit.entity);
     else this.damage(hit.entity, def, def.damage, hit.head, at);
     (pr.passed ??= new Set()).add(hit.entity);
@@ -2529,10 +2545,9 @@ export class EntitySystem {
     const h = this.castRay(o[0], o[1], o[2], d[0], d[1], d[2], def.range);
     const t = h ? h.t : def.range;
     const end: [number, number, number] = [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
-    if (h?.entity) {
+    if (h?.entity) this.hidden = 0;
+    if (h?.entity && h.entity.brain.guard !== 0 && !this.turned(h.entity, def, end, 0.4)) {
       const e = h.entity;
-      this.hidden = 0;
-      if (e.brain.guard === 0) return end;
       if (this.drink && e.kind !== 'bot') this.host.onLeech(def.damage * dt * this.drink);
       const dead = hurt(e.brain, def.damage * dt * (h.head ? def.headMultiplier : 1) * this.might);
       e.flash = Math.max(e.flash, 0.6);

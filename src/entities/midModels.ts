@@ -271,7 +271,92 @@ function fly(g: THREE.Group): void {
   wings(body, 0.42, [0.05, 0.11, 0.0]);
 }
 
-const BUILD: Record<MidId, (g: THREE.Group) => void> = { doctor, wheel, ghost, dashman, octopus, bee, flies: fly };
+/** A little old swordsman: moss green, a hooked nose and tusks, a jacket tied with a rope; his sabre is light. */
+function goblin(g: THREE.Group): void {
+  const skin = (x: number, y: number, z: number) => mix(mix(0x82a040, 0x648438, noise(x * 0.5, y * 0.5, z * 0.5, 4) * 0.6), 0xaeb866, Math.max(0, -y * 1.2));
+  const jacket = (x: number, y: number, z: number) => (z < -0.06 && Math.abs(x + (y - 0.2) * 0.35) < 0.022 ? 0xd8b46a : mix(0x33406e, 0x222a4c, noise(x * 2, y * 2, z * 2, 6) * 0.8));
+  const trousers = (x: number, y: number, z: number) => mix(0x6a5236, 0x4a3824, noise(x * 2, y * 2, z * 2, 7) * 0.8);
+  const body = hang(g, 'body', [0, 0.42, 0], (s) => {
+    s.add(lathe([[0.2, -0.13], [0.19, -0.02], [0.15, 0.06], [0.2, 0.2], [0.19, 0.3], [0.08, 0.37]], 24), jacket, undefined, undefined, [1.08, 1, 0.86]);
+    // The rope round his waist, its ends hanging; a gourd at his hip.
+    for (const y of [0.03, 0.065]) s.add(new THREE.TorusGeometry(0.165, 0.021, 8, 28), 0xc8a45a, [0, y, 0], [Math.PI / 2, 0, 0], [1.05, 0.86, 1]);
+    for (const sx of [-1, 1]) s.tube([[0.03, 0.04, -0.15], [0.03 + sx * 0.03, -0.05, -0.19], [0.03 + sx * 0.045, -0.17, -0.18]], 0.013, 0xc8a45a, 8, 6);
+    s.add(sphere(0.075, 16, 12), 0xa8602c, [-0.2, -0.04, 0.05]).add(sphere(0.048, 14, 10), 0xb8702e, [-0.2, 0.06, 0.05]).add(new THREE.CylinderGeometry(0.014, 0.018, 0.04, 8), 0x3a2414, [-0.2, 0.115, 0.05]);
+    // Big wooden beads.
+    for (let i = 0; i < 15; i++) {
+      const a = (i / 15) * Math.PI * 2;
+      s.add(sphere(0.026, 10, 8), i % 5 ? 0x7a3a20 : 0xd8d0b8, [Math.sin(a) * 0.135, 0.3 - Math.max(0, Math.cos(a)) * 0.09, -Math.cos(a) * (0.11 + Math.max(0, Math.cos(a)) * 0.06)]);
+    }
+    s.limb([0, 0.33, 0], [0, 0.42, -0.02], 0.07, 0.065, skin);
+  });
+  hang(body, 'head', [0, 0.52, -0.03], (s) => {
+    s.add(sphere(0.21, 32, 24), skin, [0, 0.06, 0], undefined, [1.02, 0.92, 1]);
+    // Jaw, cheeks, a heavy brow.
+    s.add(sphere(0.14, 22, 16), skin, [0, -0.06, -0.07], undefined, [1.15, 0.75, 1]);
+    for (const sx of [-1, 1]) {
+      s.add(sphere(0.07, 14, 10), skin, [sx * 0.11, 0.0, -0.13]);
+      s.limb([sx * 0.03, 0.105, -0.2], [sx * 0.155, 0.145, -0.13], 0.034, 0.024, skin, 10);
+      for (let i = 0; i < 4; i++) s.limb([sx * (0.05 + i * 0.03), 0.125 + i * 0.008, -0.215 + i * 0.018], [sx * (0.075 + i * 0.045), 0.17 + i * 0.012, -0.22 + i * 0.03], 0.012, 0.003, 0xe4e0d0, 6);
+      s.add(sphere(0.04, 16, 12), 0xffc428, [sx * 0.08, 0.065, -0.172], undefined, [1.15, 0.8, 0.8]);
+      s.add(sphere(0.017, 10, 8), 0x1a0c04, [sx * 0.078, 0.062, -0.2], undefined, [0.5, 1.4, 0.6]);
+      // Long torn ears, straight out and drooping, with a ring in each.
+      s.add(new THREE.ConeGeometry(0.075, 0.34, 14), skin, [sx * 0.34, 0.03, 0.03], [0, 0, -sx * 1.78], [1, 1, 0.38]);
+      s.add(new THREE.ConeGeometry(0.045, 0.24, 12), 0xa86a4c, [sx * 0.31, 0.034, 0.005], [0, 0, -sx * 1.78], [1, 1, 0.3]);
+      s.add(new THREE.TorusGeometry(0.03, 0.008, 6, 16), 0xe8bc4c, [sx * 0.39, -0.045, 0.02]);
+      // Tusks.
+      s.add(new THREE.ConeGeometry(0.017, 0.085, 8), 0xf0e8cc, [sx * 0.07, -0.055, -0.195], [-0.15, 0, sx * 0.18]);
+    }
+    // The nose: long and hooked, with a wart.
+    s.tube([[0, 0.06, -0.19], [0, 0.03, -0.28], [0, -0.02, -0.33], [0, -0.065, -0.315]], 0.036, skin, 14, 10);
+    s.add(sphere(0.045, 14, 10), skin, [0, -0.02, -0.315], undefined, [1.05, 1, 0.85]).add(sphere(0.013, 8, 6), 0x9a8a3c, [0.035, 0.0, -0.33]);
+    s.tube([[-0.1, -0.075, -0.17], [-0.03, -0.092, -0.212], [0.03, -0.092, -0.212], [0.1, -0.075, -0.17]], 0.009, 0x2c2c14, 12, 6);
+    // White hair in a knot, a red cord; a wisp of beard.
+    s.add(sphere(0.19, 22, 12), 0xdcd8c8, [0, 0.125, 0.045], undefined, [0.95, 0.8, 0.95]);
+    s.add(new THREE.CylinderGeometry(0.036, 0.042, 0.035, 12), 0xb02a28, [0, 0.285, 0.07], [0.3, 0, 0]);
+    s.add(sphere(0.055, 14, 10), 0xe8e4d6, [0, 0.33, 0.085], undefined, [1, 1.1, 1]);
+    for (let i = -2; i <= 2; i++) s.tube([[i * 0.02, -0.14, -0.15], [i * 0.025, -0.2, -0.17], [i * 0.014, -0.28 + Math.abs(i) * 0.03, -0.15]], 0.009, 0xe4e0d0, 7, 5);
+  });
+  for (const sx of [-1, 1]) {
+    const leg = hang(body, sx < 0 ? 'legL' : 'legR', [sx * 0.095, -0.08, 0], (s) => void s.add(sphere(0.1, 14, 10), trousers).limb([0, 0, 0], [sx * 0.02, -0.16, -0.02], 0.1, 0.085, trousers, 12));
+    hang(leg, 'shin', [sx * 0.02, -0.16, -0.02], (s) => {
+      s.limb([0, 0.01, 0], [0, -0.11, 0.01], 0.075, 0.045, trousers, 12);
+      for (let i = 0; i < 3; i++) s.add(new THREE.TorusGeometry(0.044, 0.012, 6, 14), 0xd0c4a4, [0, -0.085 - i * 0.02, 0.01], [Math.PI / 2 + (i - 1) * 0.2, 0, 0]);
+      s.add(sphere(0.055, 14, 10), skin, [0, -0.15, -0.035], undefined, [1, 0.62, 1.5]);
+      for (let i = -1; i <= 1; i++) s.add(sphere(0.027, 10, 8), skin, [i * 0.036, -0.158, -0.115], undefined, [0.9, 0.8, 1.4]).add(new THREE.ConeGeometry(0.012, 0.035, 6), 0xe4d8b0, [i * 0.038, -0.16, -0.16], [-Math.PI / 2, 0, 0]);
+    });
+    const arm = hang(body, sx < 0 ? 'armL' : 'armR', [sx * 0.2, 0.26, 0], (s) => void s.add(sphere(0.078, 14, 10), jacket).limb([0, 0, 0], [sx * 0.03, -0.15, -0.01], 0.078, 0.095, jacket, 12));
+    const fore = hang(arm, 'fore', [sx * 0.03, -0.15, -0.01], (s) => {
+      s.limb([0, 0.02, 0], [0, 0, -0.17], 0.042, 0.034, skin, 10).add(sphere(0.046, 12, 9), skin, [0, 0, -0.2]);
+      for (let i = 0; i < 3; i++) s.limb([-0.03 + i * 0.03, 0.02, -0.225], [-0.03 + i * 0.03, -0.03, -0.235], 0.015, 0.012, skin, 7);
+    });
+    if (sx > 0) {
+      const sword = new THREE.Group();
+      sword.name = 'sword';
+      sword.position.set(0, 0, -0.21);
+      const hilt = new Sculpt(0.7);
+      hilt.limb([0, -0.13, 0], [0, 0.09, 0], 0.02, 0.022, 0x2a1c14, 10).add(new THREE.CylinderGeometry(0.05, 0.05, 0.014, 16), 0xe0b04c, [0, 0.1, 0]).add(sphere(0.026, 10, 8), 0xe0b04c, [0, -0.14, 0]);
+      sword.add(hilt.joint('hilt', [0, 0, 0]));
+      // A curved blade of light: a white core, gold round it.
+      const curve = new THREE.CatmullRomCurve3([[0, 0.11, 0], [0, 0.4, -0.015], [0, 0.7, 0.02], [0, 0.98, 0.11]].map((q) => new THREE.Vector3(...(q as P3))));
+      for (const [r, color, o] of [[0.017, 0xfffdf0, 1], [0.036, 0xffd458, 0.5], [0.066, 0xffb020, 0.2]] as const) {
+        const q = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, r, 10), basic(color, { opacity: o, depthWrite: o === 1 }));
+        const tip = new THREE.Mesh(sphere(r, 10, 8), q.material);
+        tip.position.set(0, 0.98, 0.11);
+        sword.add(q, tip);
+      }
+      fore.add(sword);
+    }
+  }
+  // What the eye sees of the blade when he strikes.
+  const arc = new THREE.Group();
+  arc.name = 'arc';
+  arc.position.y = 0.2;
+  for (const [a, b, color, o] of [[0.75, 1.32, 0xffc030, 0.3], [1.12, 1.3, 0xfff8d8, 0.75]] as const) arc.add(new THREE.Mesh(new THREE.RingGeometry(a, b, 40, 1, 0, Math.PI * 1.15).rotateX(-Math.PI / 2), basic(color, { opacity: o, depthWrite: false, side: THREE.DoubleSide })));
+  arc.visible = false;
+  body.add(arc);
+}
+
+const BUILD: Record<MidId, (g: THREE.Group) => void> = { doctor, wheel, ghost, dashman, octopus, bee, flies: fly, goblin };
 
 /** Copy of a built body (the flies are eight alike). */
 export function buildMidMesh(id: MidId): THREE.Group {
@@ -285,7 +370,7 @@ export function buildMidMesh(id: MidId): THREE.Group {
   return g;
 }
 
-export type MidPose = 'rest' | 'ready' | 'strike' | 'low' | 'spin' | 'dizzy' | 'down';
+export type MidPose = 'rest' | 'ready' | 'strike' | 'low' | 'spin' | 'flip' | 'dizzy' | 'down';
 
 /** Turn joint `n` towards angles at a rate (1/s). */
 export function animateMid(g: THREE.Group, id: MidId, pose: MidPose, t: number, walk: number, speed: number, dt: number): void {
@@ -347,6 +432,54 @@ export function animateMid(g: THREE.Group, id: MidId, pose: MidPose, t: number, 
       set(A + '_fore', dizzy ? -1 : 0.25);
     }
     to('head', pose === 'low' ? 0.8 : dizzy ? 0.3 : 0, dizzy * s(t * 7) * 0.9);
+  } else if (id === 'goblin') {
+    const body = J.body;
+    const run = Math.min(1, speed / 5);
+    const w = walk * 3.2;
+    const fast = 1 - Math.exp(-dt * 34);
+    const set = (n: string, x: number, y = 0, z = 0) => {
+      const r = J[n].rotation;
+      r.x += (x - r.x) * fast;
+      r.y += (y - r.y) * fast;
+      r.z += (z - r.z) * fast;
+    };
+    J.arc.visible = pose === 'strike' || pose === 'spin' || pose === 'flip';
+    if (pose === 'spin') {
+      body.rotation.y -= dt * 30;
+      body.rotation.x += (0.1 - body.rotation.x) * k;
+      J.arc.rotation.set(0.12 * s(t * 9), 0, 0);
+    } else if (pose === 'flip') {
+      body.rotation.x -= dt * 17;
+      J.arc.rotation.set(0, 0, Math.PI / 2);
+    } else {
+      // (Turns over are forgotten.)
+      body.rotation.x = Math.atan2(s(body.rotation.x), Math.cos(body.rotation.x));
+      body.rotation.y = Math.atan2(s(body.rotation.y), Math.cos(body.rotation.y));
+      const cut = Math.floor(t * 9) % 2 ? 1 : -1;
+      set('body', pose === 'strike' ? -0.35 : pose === 'ready' ? -0.3 : pose === 'down' ? -0.5 : -0.1 - run * 0.25, pose === 'strike' ? cut * 0.8 : pose === 'ready' ? 0.7 : dizzy * s(t * 5) * 0.4, dizzy * s(t * 4) * 0.35);
+      J.arc.rotation.set(cut * 0.35, cut * 0.8 - 0.3, cut * 0.4);
+    }
+    const low = pose === 'ready' ? 0.09 : pose === 'down' ? 0.06 + s(t * 8) * 0.02 : 0;
+    lift('body', Math.abs(s(w)) * 0.05 * run - low - dizzy * 0.05);
+    for (const [L, f] of [['legL', 0], ['legR', Math.PI]] as const) {
+      const q = s(w + f) * run;
+      set(L, pose === 'flip' ? 1.5 : low ? 0.75 : q * 0.95, 0, (f ? 1 : -1) * (low ? 0.25 : 0.06));
+      set(L + '_shin', pose === 'flip' ? -1.7 : low ? -1.0 : -0.15 - Math.max(0, Math.cos(w + f)) * 1.1 * run);
+    }
+    if (pose === 'strike') {
+      const c = Math.floor(t * 9) % 2 ? 1 : -1;
+      set('armR', 1.5, c * 0.9, 0);
+      set('sword', -1.35, 0, c * 0.5);
+    } else if (pose === 'spin' || pose === 'flip') {
+      set('armR', 1.5, -0.9, 0);
+      set('sword', -1.5, 0, 0);
+    } else {
+      // Held before him in both hands; drawn back over the shoulder; hanging.
+      set('armR', pose === 'ready' ? 1.9 : pose === 'down' ? 0.1 : 0.75 + s(t * 2) * 0.05, pose === 'ready' ? -0.7 : 0.45, 0);
+      set('sword', pose === 'ready' ? 0.7 : pose === 'down' ? -1.9 : -0.35 + s(t * 2) * 0.05, 0, pose === 'rest' ? 0.12 : 0);
+    }
+    set('armL', pose === 'rest' ? 0.75 : pose === 'ready' ? 1.2 : pose === 'down' ? 0.5 : -0.6, pose === 'rest' ? -0.6 : 0, pose === 'spin' ? -1.2 : 0);
+    to('head', pose === 'ready' ? 0.3 : pose === 'down' ? 0.25 + s(t * 8) * 0.06 : run * 0.2, dizzy * s(t * 6) * 0.6, 0);
   } else if (id === 'octopus') {
     // Swimming in pulses: the arms part a little, then close and drive it on.
     const beat = s(t * 2.4);

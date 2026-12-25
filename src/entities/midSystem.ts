@@ -73,7 +73,7 @@ export interface Mid {
   /** Ran into something on its last dash. */
   bumped: boolean;
   alpha: number;
-  /** Half gone into the floor (the ghost). */
+  /** Half gone into the floor (the ghost); below 0: so high in a leap (the goblin). */
   sunk: number;
   stun: number;
   flash: number;
@@ -81,6 +81,9 @@ export interface Mid {
   home: [number, number, number];
   /** The flies: slipping out of your aim (see `evade`). */
   slip: { v: P; t: number; cool: number; aimed: number; turn: number };
+  /** The goblin: a flick of the blade at a shot, seconds left; until the next one goes back at you. */
+  flick: number;
+  back: number;
 }
 
 interface Mark {
@@ -167,6 +170,20 @@ const tentacle = () => {
   for (let i = 0; i < 9; i++) g.add(new THREE.Mesh(new THREE.SphereGeometry(0.03 + i * 0.009, 8, 6), basic(0xf6e4cc)).translateX(-0.04 - i * 0.034).translateY(0.35 + i * 0.44));
   return g;
 };
+/** A flying cut (it goes toward -z), leaning by `tilt`. */
+const crescent = (tilt: number) => {
+  const g = new THREE.Group();
+  const c = new THREE.Group();
+  for (const [r, w, color, o] of [[0.75, 0.3, 0xffc840, 0.35], [0.75, 0.13, 0xfffbe0, 0.95]] as const) {
+    const arc = new THREE.Shape();
+    arc.absarc(0, 0, r, 0.35, Math.PI - 0.35, false);
+    arc.absarc(0, -w * 0.9, r, Math.PI - 0.35, 0.35, true);
+    c.add(new THREE.Mesh(new THREE.ShapeGeometry(arc, 16).rotateX(-Math.PI / 2).translate(0, 0, r), basic(color, o)));
+  }
+  // (Raised as well, so that it is no mere line to whoever it flies at.)
+  c.rotation.set(0.7, 0, tilt, 'ZXY');
+  return g.add(c);
+};
 const drip = () => {
   const g = orb(0x58d89a, 0.2, 0xd8ffe8);
   return new THREE.Group().add(g);
@@ -194,7 +211,7 @@ export class MidSystem {
       body.y = y + (def.flier ? def.alt : 0);
       const mesh = buildMidMesh(id);
       this.host.fx.add(mesh);
-      pack.all.push({ id, def, body, mesh, pack, n, yaw: this.angleTo(body.x, body.z), drive: { k: 'hover' }, pose: 'rest', track: true, t: n * 1.7, walk: 0, speed: 0, v: [0, 0, 0], bumped: false, alpha: 0, sunk: 0, stun: 0, flash: 0, dying: -1, home: [x, y, z], slip: { v: [0, 0, 0], t: 0, cool: 0, aimed: 0, turn: 0 } });
+      pack.all.push({ id, def, body, mesh, pack, n, yaw: this.angleTo(body.x, body.z), drive: { k: 'hover' }, pose: 'rest', track: true, t: n * 1.7, walk: 0, speed: 0, v: [0, 0, 0], bumped: false, alpha: 0, sunk: 0, stun: 0, flash: 0, dying: -1, home: [x, y, z], slip: { v: [0, 0, 0], t: 0, cool: 0, aimed: 0, turn: 0 }, flick: 0, back: 0 });
     }
     return pack.all;
   }
@@ -253,7 +270,8 @@ export class MidSystem {
 
   touches(m: Mid, r: number): boolean {
     const p = this.host.player;
-    return this.dist(m) < r + 0.3 && p.y < m.body.y + m.def.h + 0.25 && p.y + 1.75 > m.body.y - 0.25;
+    const y = m.body.y + Math.max(0, -m.sunk);
+    return this.dist(m) < r + 0.3 && p.y < y + m.def.h + 0.25 && p.y + 1.75 > y - 0.25;
   }
 
   strike(m: Mid, dmg: number, knock = 0, up = 0): 'full' | 'met' | null {
@@ -262,6 +280,28 @@ export class MidSystem {
     const r = this.host.hit(dmg, Math.hypot(dx, dz) < 0.25 ? null : [dx, dz], m.def.name);
     if (r === 'full' && knock) p.knock(-dx || 0.01, -dz, knock, up);
     return r;
+  }
+
+  /** Does the goblin strike a shot out of the air now? From the front, between his blows - or from anywhere while he whirls. */
+  parries(m: Mid): boolean {
+    if (m.id !== 'goblin' || m.stun > 0 || m.dying >= 0 || !m.pack.awake) return false;
+    const p = this.host.player;
+    return m.pose === 'spin' || ((m.pose === 'rest' || m.pose === 'ready') && !atBack(m.yaw, m.body.x, m.body.z, p.x, p.z));
+  }
+
+  /** ... and sends it back: a ball you can guard against, or return once more. */
+  deflect(m: Mid, at: P, color: number, gap: number): void {
+    m.flick = 0.16;
+    for (let i = 0; i < 4; i++) this.host.spark(at[0], at[1], at[2], i % 2 ? 0xfff0b0 : color, 4, 0.25);
+    if (m.back > 0) return;
+    m.back = gap;
+    this.say(m, 'swish');
+    this.note(m, 'toy', 523, 0.25);
+    const c = chest(this);
+    const l = Math.hypot(c[0] - at[0], c[1] - at[1], c[2] - at[2]) || 1;
+    // (Never quite the same way.)
+    const off = () => (Math.random() - 0.5) * 0.05 * l;
+    this.shoot(m, [at[0] + ((c[0] - at[0]) / l) * 0.4, at[1], at[2] + ((c[2] - at[2]) / l) * 0.4], [c[0] + off(), c[1] + off() * 0.5, c[2] + off()], 32, { dmg: 11, r: 0.2, mesh: orb(color, 0.17, 0xfffbe0), color });
   }
 
   /** Rush along a direction; the script watches for the touch. */
@@ -328,6 +368,8 @@ export class MidSystem {
   update(m: Mid, hp: number, dt: number, frozen: boolean): boolean {
     m.t += dt;
     m.flash = Math.max(0, m.flash - dt * 5);
+    m.flick -= dt;
+    m.back -= dt;
     const { pack } = m;
     if (hp <= 0 && m.dying < 0) {
       m.dying = 0;
@@ -358,7 +400,7 @@ export class MidSystem {
     if (!frozen && dt > 0) this.go(m, dt);
     if (m.track && m.stun <= 0 && !frozen) {
       const want = m.id === 'octopus' ? this.swimYaw(m) : this.angleTo(m.body.x, m.body.z);
-      m.yaw = wrap(m.yaw + wrap(want - m.yaw) * Math.min(1, dt * (m.id === 'ghost' ? 3 : 7)));
+      m.yaw = wrap(m.yaw + wrap(want - m.yaw) * Math.min(1, dt * (m.id === 'ghost' ? 3 : m.id === 'goblin' ? 14 : 7)));
     } else if (m.id === 'octopus' && m.pose === 'spin' && !frozen) m.yaw = wrap(m.yaw + dt * 13);
     this.show(m, dt);
     return true;
@@ -375,6 +417,7 @@ export class MidSystem {
   /** Dazed: whatever it was doing is over. */
   daze(m: Mid, t: number): void {
     m.stun = Math.max(m.stun, t);
+    if (m.id === 'goblin') m.sunk = 0;
     if (m.pack.all.length === 1) this.quit(m.pack);
     m.track = true;
   }
@@ -588,7 +631,7 @@ export class MidSystem {
     const [rx, rz] = this.host.toRender(m.body.x, m.body.z);
     m.mesh.position.set(rx, m.body.y - m.sunk, rz);
     m.mesh.rotation.y = m.yaw;
-    animateMid(m.mesh, m.id, m.pose, m.t, m.walk, m.speed, dt);
+    animateMid(m.mesh, m.id, m.flick > 0 && m.pose !== 'spin' ? 'strike' : m.pose, m.t, m.walk, m.speed, dt);
     const red = 1 - m.flash * 0.6;
     m.mesh.traverse((o) => {
       const mat = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
@@ -1075,6 +1118,118 @@ const MOVES: Record<MidId, Record<string, Move>> = {
       yield 0.9;
     },
   },
+  goblin: {
+    // Through you and through you again, each time from another side.
+    *flurry(s, m) {
+      m.pose = 'ready';
+      m.drive = { k: 'stay' };
+      s.note(m, 'toy', 392, 0.35);
+      yield 0.3;
+      for (let i = 0; i < 6; i++) {
+        m.pose = 'ready';
+        m.track = true;
+        yield i ? 0.09 : 0.02;
+        const p = s.host.player;
+        const [dx, dz] = [p.x - m.body.x, p.z - m.body.z];
+        const l = Math.hypot(dx, dz) || 1;
+        const far = l + 2.6;
+        // (Passing a little to one side, he comes round to a new one.)
+        const k = (i % 2 ? 1 : -1) * m.pack.side * 0.45;
+        const to: P = [dx - (dz / l) * k, 0, dz + (dx / l) * k];
+        const yaw = Math.atan2(-to[0], -to[2]);
+        s.mark(m, { shape: 'line', x: m.body.x, z: m.body.z, y: m.body.y, yaw, r: far, w: 0.6, warn: 0.16, color: 0xffd860 });
+        yield 0.13;
+        m.yaw = yaw;
+        m.pose = 'strike';
+        s.say(m, 'swish');
+        s.dash(m, to, 34, Math.min(0.5, far / 34));
+        yield* sweep(s, m, 0.95, 13, 2);
+      }
+      yield* breathe(s, m, 0.95);
+    },
+    // Over your head in a somersault, and a cut before his feet are down. Three times.
+    *vault(s, m) {
+      for (let i = 0; i < 3; i++) {
+        m.pose = 'ready';
+        m.track = true;
+        m.drive = { k: 'stay' };
+        s.note(m, 'toy', 440 + i * 50, 0.15);
+        yield i ? 0.12 : 0.28;
+        const p = s.host.player;
+        const [dx, dz] = [p.x - m.body.x, p.z - m.body.z];
+        const l = Math.hypot(dx, dz) || 1;
+        const far = l + 2.2;
+        const T = Math.max(0.36, Math.min(0.55, far / 20));
+        s.mark(m, { x: p.x + (dx / l) * 2.2, z: p.z + (dz / l) * 2.2, r: 1.5, warn: T + 0.14, color: 0xffd860 });
+        s.dash(m, [dx, 0, dz], far / T, T);
+        m.pose = 'flip';
+        s.say(m, 'whoosh');
+        for (let d = m.drive as Drive; d.k === 'dash'; d = m.drive as Drive) {
+          m.sunk = -Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - d.t / T))) * 2.7;
+          yield 0;
+        }
+        m.sunk = 0;
+        m.track = true;
+        m.pose = 'ready';
+        yield 0.14;
+        const [ex, ez] = [p.x - m.body.x, p.z - m.body.z];
+        m.yaw = Math.atan2(-ex, -ez);
+        m.pose = 'strike';
+        s.say(m, 'swish');
+        s.dash(m, [ex, 0, ez], 26, 0.13);
+        yield* sweep(s, m, 1.0, 17, 5);
+      }
+      yield* breathe(s, m, 0.9);
+    },
+    // A top of light that comes after you; nothing gets through it.
+    *whirl(s, m) {
+      m.pose = 'ready';
+      m.drive = { k: 'stay' };
+      s.note(m, 'toy', 330, 0.4);
+      yield 0.35;
+      m.pose = 'spin';
+      m.track = false;
+      let bite = 0;
+      let hum = 0;
+      for (let t = 0; t < 2.4; t += 0.03) {
+        const p = s.host.player;
+        m.drive = { k: 'to', x: p.x, y: m.body.y, z: p.z, speed: 8.2 };
+        bite -= 0.03;
+        if ((hum -= 0.03) < 0) {
+          hum = 0.24;
+          s.say(m, 'swish');
+        }
+        if (bite <= 0 && s.touches(m, 1.15)) {
+          bite = 0.32;
+          s.strike(m, 10, 3);
+        }
+        yield 0.03;
+      }
+      yield* breathe(s, m, 1.2);
+    },
+    // Cuts at the empty air, and the cuts fly.
+    *crescents(s, m) {
+      m.pose = 'ready';
+      m.drive = { k: 'stay' };
+      s.note(m, 'toy', 494, 0.3);
+      yield 0.32;
+      for (let i = 0; i < 7; i++) {
+        m.pose = 'strike';
+        const c = chest(s);
+        const [fx, fz] = fwd(m.yaw);
+        const from: P = [m.body.x + fx * 0.6, m.body.y + 0.8, m.body.z + fz * 0.6];
+        // (Every third one is ahead of you.)
+        const lead = i % 3 === 2 ? 0.35 : 0;
+        const b = s.host.player;
+        s.shoot(m, from, [c[0] - fz * lead * m.pack.side * Math.min(5, b.speed), c[1], c[2] + fx * lead * m.pack.side * Math.min(5, b.speed)], 25, { dmg: 11, r: 0.45, mesh: crescent(i % 2 ? 0.95 : -0.95), color: 0xffe28a });
+        s.say(m, 'swish');
+        yield 0.1;
+        m.pose = 'ready';
+        yield 0.07;
+      }
+      yield* breathe(s, m, 0.8);
+    },
+  },
   flies: {
     // One after another they dart in.
     *bite(s, m) {
@@ -1123,6 +1278,15 @@ const MOVES: Record<MidId, Record<string, Move>> = {
     },
   },
 };
+
+/** The goblin, out of breath: the moment to shoot. */
+function* breathe(s: MidSystem, m: Mid, t: number): Generator<number, void> {
+  m.pose = 'down';
+  m.track = true;
+  m.drive = { k: 'stay' };
+  s.note(m, 'flute', 196, 0.3);
+  yield t;
+}
 
 const calm = (q: Mid) => {
   q.pose = 'rest';

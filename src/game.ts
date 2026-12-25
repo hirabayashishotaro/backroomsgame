@@ -30,7 +30,8 @@ import { ModelViewer } from './ui/modelViewer';
 import { shadeLook } from './entities/bossShade';
 import { BOSS_IDS, bossDef, DEADLY, bossKey, bossOf, type BossId } from './entities/bossDefs';
 import { findSpot, MID_TIME, midKey, pickMid, type MidId } from './entities/midDefs';
-import { PASSIVE, PASSIVE_IDS, PASSIVES, passiveOf, type PassiveId } from './abilities/passiveDefs';
+import { MIDS } from './entities/midDefs';
+import { PASSIVE, PASSIVE_IDS, PASSIVE_P, PASSIVES, passiveOf, type PassiveId } from './abilities/passiveDefs';
 import type { Ball, Boss, Side } from './entities/bossSystem';
 import { creatureMesh } from './entities/creature';
 import { disposeEntityMesh } from './entities/models';
@@ -56,7 +57,7 @@ import { ALL_ENTITIES, ENTITIES, type EntityKind } from './entities/entityDefs';
 import { ARENA_THEMES, arenaSlots, bossTestArena, isBossLevel, isBossTest } from './levels/hand/bossArena';
 import { Abilities } from './abilities/cast';
 import { abilityOf, allAbilities, bossPart, isAbility, LEARN_P, scrollAbility, seenAbility, type AbilityId } from './abilities/abilityDefs';
-import { guards, bladeOf, Command, fingerOf, Fighter, GUARD, meetsGuard, meleeClass, STYLES, volleyOf, type Act, type Volley } from './weapons/meleeMoves';
+import { guards, bladeOf, Command, fingerOf, Fighter, GUARD, JUST, meetsGuard, meleeClass, STYLES, volleyOf, type Act, type Volley } from './weapons/meleeMoves';
 import { StatusScreen, hex } from './ui/statusScreen';
 import { augmentLoot } from './items/weaponLoot';
 import { isWeapon } from './items/itemDefs';
@@ -1647,15 +1648,18 @@ export class Game {
     p.gift.hover = on('hover');
     p.gift.wall = on('wallwalk');
     p.pace = (on('swift') ? PASSIVE.swift : 1) * (this.slowT > 0 ? SLOWED : 1);
+    this.fighter.frames = JUST.open + (on('insight') ? PASSIVE.insight : 0);
     this.ents.drink = on('siphon') ? PASSIVE.siphon : 0;
     this.hud.veil('slow', Math.min(1, this.slowT * 2));
     this.hud.veil('ink', Math.min(0.94, this.inkT / 1.2));
   }
 
-  /** A mid-boss fell: what it could do is yours. */
+  /** A mid-boss fell: now and then, what it could do is yours. */
   private onMidDown(mid: MidId): void {
     if (this.inArena) return;
     const id = passiveOf(mid);
+    if (this.profile.data.passives.includes(id)) return;
+    if (Math.random() >= PASSIVE_P) return void this.hud.message(t('passive.none', { name: MIDS[mid].name }), 4);
     if (!this.profile.gain(id)) return;
     this.audio.bossNote('bell', 440, 1.4, 0, 4);
     this.audio.bossNote('bell', 659, 1.8, 0, 4);

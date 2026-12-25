@@ -311,6 +311,8 @@ export class Fighter {
   /** The guard's gauge, 0..100. */
   gauge = 100;
   guarding = false;
+  /** Frames in which a blow is thrown back (a passive makes them more). */
+  frames = JUST.open;
   private guardT = 0;
   private restT = 9;
   /** Seconds left in which a blow is thrown back. */
@@ -422,7 +424,7 @@ export class Fighter {
       } else if (!i.guardHeld && this.guardT > JUST.least * F - HAIR && this.stunT < HAIR) {
         this.dropGuard();
         this.rewarded = false;
-        if (this.stunT < -(JUST.heavy * F + HAIR) || this.flowT < JUST.flow * F) this.justT = Math.max(HAIR, JUST.open * F + HAIR - dt); // (this frame is the first)
+        if (this.stunT < -(JUST.heavy * F + HAIR) || this.flowT < JUST.flow * F) this.justT = Math.max(HAIR, this.frames * F + HAIR - dt); // (this frame is the first)
       } else if (this.gauge <= 0) this.dropGuard();
     } else if (can && i.guardPress && this.gauge > GUARD.raise * 2 && !this.cur) {
       this.stopCharge();

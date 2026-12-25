@@ -6,7 +6,7 @@
  */
 import { airyAt, wideAt, type SpotWorld } from './midSpots';
 
-export type MidId = 'doctor' | 'wheel' | 'ghost' | 'dashman' | 'octopus' | 'bee' | 'flies';
+export type MidId = 'doctor' | 'wheel' | 'ghost' | 'dashman' | 'octopus' | 'bee' | 'flies' | 'goblin';
 
 export interface MidBox {
   f: number;
@@ -98,7 +98,19 @@ export const MIDS: Record<MidId, MidDef> = {
     hint: '8匹で飛び回る大きなハエ。小さくて当てづらいが、どれも一発当てれば落ちる。狙いをつけると横へ逃げるが、襲ってくる時は逃げない。残りの数が、そのまま体力になる。',
     hitboxes: [{ f: 0, y0: -0.05, y1: 0.42, r: 0.26, d: 0.3, head: false }],
   },
+  goblin: {
+    id: 'goblin', name: 'マスターゴブリン', hp: 8000, flier: false, r: 0.3, h: 1.3, alt: 0, speed: 8, near: 5.5, rest: 0.5,
+    moves: ['flurry', 'vault', 'whirl', 'crescents'],
+    hint: '光る剣を持った、小柄な緑色の老剣士。めったに会えないが、桁違いに強い。目で追えない速さで斬り抜け、頭上を跳び越える。正面から撃った弾は、剣ではじき返してくる。技を出し切って息をつく間か、背中を狙うこと。はじかれた弾をジャストガードで返せば、よろける。',
+    hitboxes: [
+      { f: 0, y0: 0, y1: 0.78, r: 0.3, d: 0.26, head: false },
+      { f: -0.03, y0: 0.78, y1: 1.32, r: 0.27, d: 0.26, head: true },
+    ],
+  },
 };
+
+/** The master hardly ever comes: his share of all meetings. */
+export const MASTER_P = 0.04;
 
 export const MID_IDS = Object.keys(MIDS) as MidId[];
 export const SWARM = 8;
@@ -118,8 +130,10 @@ export const atBack = (yaw: number, x: number, z: number, px: number, pz: number
 
 /** Which one may come: over an abyss, and where nothing is wide enough, only those that fly. */
 export function pickMid(rng: () => number, abyss: boolean, last: MidId | null = null): MidId {
-  const pool = MID_IDS.filter((id) => (!abyss || MIDS[id].flier) && id !== last);
-  return pool[Math.floor(rng() * pool.length) % pool.length];
+  const pool = MID_IDS.filter((id) => (!abyss || MIDS[id].flier) && id !== last && id !== 'goblin');
+  const u = rng() / (1 - MASTER_P);
+  if (u >= 1 && !abyss && last !== 'goblin') return 'goblin';
+  return pool[Math.floor(u * pool.length) % pool.length];
 }
 
 /**

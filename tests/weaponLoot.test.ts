@@ -10,6 +10,7 @@ describe('weapon loot', () => {
     let corpses = 0;
     let spots = 0;
     let kept = 0;
+    let random = 0;
     const weapons = new Set<string>();
     for (let cx = -15; cx < 15; cx++)
       for (let cz = -15; cz < 15; cz++) {
@@ -25,11 +26,14 @@ describe('weapon loot', () => {
         kept += d.items.length;
         corpses += c.length;
         for (const it of d.items) {
+          if (it.id.startsWith('gun:')) random++;
           if (['pistol', 'magnum', 'shotgun', 'axe'].includes(it.id)) weapons.add(it.id);
         }
       }
     expect(corpses / chunks).toBeGreaterThan(0.17);
     expect(corpses / chunks).toBeLessThan(0.27);
+    // Most of them hold an ordinary weapon.
+    expect(random / corpses).toBeLessThan(0.25);
     // Most spots still hold their water.
     expect(kept / spots).toBeGreaterThan(0.8);
     expect(weapons.size).toBeGreaterThanOrEqual(3);

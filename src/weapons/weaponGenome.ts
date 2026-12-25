@@ -559,6 +559,6 @@ function build(hold: Hold, family: FamilyId, def: WeaponDef, r: Rng, c: Paint): 
 }
 
 /** How often a random weapon takes the place of a fixed one where weapons lie about. */
-export const GUN_SHARE = 0.55;
+export const GUN_SHARE = 0.14;
 /** A random weapon from a hash. */
 export const gunFrom = (h: number): GunId => `gun:${1 + (hashInts(h, 0x91a3) >>> 0) % 9999999}`;

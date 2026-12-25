@@ -97,7 +97,7 @@ export function resolveExitTarget(worldSeed: number, levelId: string, rule: Exit
 }
 
 /** Share of ordinary doors that open onto a boss arena (none in Level 0, where a run begins). */
-export const ARENA_DOOR_SHARE = 0.18;
+export const ARENA_DOOR_SHARE = 0.045;
 
 /** The boss arena behind a door, or null if it is an ordinary one. Each such door has its own arena. */
 export function arenaBehind(worldSeed: number, levelId: string, rule: ExitRule, exitKey: string): string | null {

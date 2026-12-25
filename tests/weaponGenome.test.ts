@@ -97,7 +97,7 @@ describe('random weapons', () => {
     expect(weaponOf('gun:42' as GunId).id).toBe('gun:42');
   });
 
-  it('lie beside the fallen about as often as the usual ones, alone', () => {
+  it('lie beside the fallen now and then, far less often than the usual ones, alone', () => {
     let guns = 0;
     let all = 0;
     for (let i = 0; i < 6000; i++) {
@@ -109,7 +109,7 @@ describe('random weapons', () => {
       expect(data.items.length).toBe(1);
     }
     expect(all).toBeGreaterThan(400);
-    expect(guns / all).toBeGreaterThan(0.45);
-    expect(guns / all).toBeLessThan(0.65);
+    expect(guns / all).toBeGreaterThan(0.1);
+    expect(guns / all).toBeLessThan(0.18);
   });
 });

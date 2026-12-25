@@ -86,8 +86,8 @@ describe('boss arenas', () => {
 
   it('some doors lead there, always the same ones, never from Level 0; the way out leads elsewhere', () => {
     const door = resolveLevel('1').exits.find((r) => r.kind === 'door') ?? { kind: 'door' as const, targets: [{ levelId: '2', weight: 1 }], discovery: '' };
-    const hits = Array.from({ length: 2000 }, (_, k) => arenaBehind(9, '1', door, 'k' + k));
-    const n = hits.filter(Boolean).length / 2000;
+    const hits = Array.from({ length: 8000 }, (_, k) => arenaBehind(9, '1', door, 'k' + k));
+    const n = hits.filter(Boolean).length / 8000;
     expect(n).toBeGreaterThan(ARENA_DOOR_SHARE * 0.7);
     expect(n).toBeLessThan(ARENA_DOOR_SHARE * 1.3);
     expect(arenaBehind(9, '1', door, 'k3')).toBe(arenaBehind(9, '1', door, 'k3'));

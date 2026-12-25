@@ -22,7 +22,7 @@ const CORPSE_EVERY = 4;
 export const CORPSE_P = 0.22; // raised three times now (user requests)
 export const EMPTY_P = 0.12;
 /** Chance per chunk that a scroll lies in place of a bottle. */
-export const SCROLL_P = 0.03;
+export const SCROLL_P = 0.0075;
 
 const WEAPON_TABLE: Array<[ItemId, number]> = [
   ['pistol', 45],

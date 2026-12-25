@@ -65,7 +65,7 @@ export const MIDS: Record<MidId, MidDef> = {
     ],
   },
   dashman: {
-    id: 'dashman', name: 'ダッシュマン', hp: 2400, flier: false, r: 0.35, h: 1.9, alt: 0, speed: 8.5, near: 7, rest: 1.0,
+    id: 'dashman', name: 'ダッシュマン', hp: 2400, flier: false, r: 0.35, h: 1.9, alt: 0, speed: 8.5, near: 7, rest: 0.67,
     moves: ['behind', 'pass', 'slide'],
     hint: '頭が運動靴の、止まることを知らない男。とても恥ずかしがりで、後ろからしか傷つかない。回り込んで背中を狙ってくるが、振り向いて正面で受け止めると、自分のほうが目を回す。',
     hitboxes: [

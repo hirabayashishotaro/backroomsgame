@@ -890,17 +890,17 @@ const MOVES: Record<MidId, Record<string, Move>> = {
         const back = Math.atan2(-p.dirZ, -p.dirX);
         const off = wrap(back - a);
         if (Math.abs(off) < 0.3 && s.dist(m) < 6) break;
-        a += Math.sign(off) * Math.min(Math.abs(off), 0.03 * 3.6);
-        m.drive = { k: 'to', x: p.x + Math.cos(a) * 4.6, y: m.body.y, z: p.z + Math.sin(a) * 4.6, speed: 15 };
+        a += Math.sign(off) * Math.min(Math.abs(off), 0.03 * 5.4);
+        m.drive = { k: 'to', x: p.x + Math.cos(a) * 4.6, y: m.body.y, z: p.z + Math.sin(a) * 4.6, speed: 22 };
         yield 0.03;
       }
-      yield* spring(s, m, 0.62);
+      yield* spring(s, m, 0.42);
     },
     // Straight past you and back again.
     *pass(s, m) {
-      yield* spring(s, m, 0.6);
+      yield* spring(s, m, 0.4);
       if (m.stun > 0) return;
-      yield* spring(s, m, 0.5);
+      yield* spring(s, m, 0.34);
     },
     // One way, the other way, then low along the ground.
     *slide(s, m) {
@@ -908,12 +908,12 @@ const MOVES: Record<MidId, Record<string, Move>> = {
       for (const k of [1, -1]) {
         const [dx, dz] = [p.x - m.body.x, p.z - m.body.z];
         const l = Math.hypot(dx, dz) || 1;
-        s.dash(m, [(-dz / l) * k * m.pack.side + (dx / l) * 0.3, 0, (dx / l) * k * m.pack.side + (dz / l) * 0.3], 14, 0.28);
+        s.dash(m, [(-dz / l) * k * m.pack.side + (dx / l) * 0.3, 0, (dx / l) * k * m.pack.side + (dz / l) * 0.3], 21, 0.19);
         m.track = true;
         s.say(m, 'swish');
-        yield 0.36;
+        yield 0.24;
       }
-      yield* spring(s, m, 0.5);
+      yield* spring(s, m, 0.34);
     },
   },
   octopus: {
@@ -1132,15 +1132,15 @@ function* spring(s: MidSystem, m: Mid, warn: number): Generator<number, void> {
   m.drive = { k: 'stay' };
   m.track = true;
   s.note(m, 'toy', 494, 0.2);
-  yield warn - 0.22;
+  yield warn - 0.15;
   const p = s.host.player;
   const [dx, dz] = [p.x - m.body.x, p.z - m.body.z];
   m.yaw = Math.atan2(-dx, -dz);
-  s.mark(m, { shape: 'line', x: m.body.x, z: m.body.z, y: m.body.y, yaw: m.yaw, r: Math.hypot(dx, dz) + 3, w: 0.9, warn: 0.24 });
+  s.mark(m, { shape: 'line', x: m.body.x, z: m.body.z, y: m.body.y, yaw: m.yaw, r: Math.hypot(dx, dz) + 3, w: 0.9, warn: 0.17 });
   s.note(m, 'toy', 587, 0.2);
-  yield 0.22;
+  yield 0.15;
   m.pose = 'strike';
   s.say(m, 'swish');
-  s.dash(m, [dx, 0, dz], 18, Math.min(1.1, (Math.hypot(dx, dz) + 3) / 18));
+  s.dash(m, [dx, 0, dz], 27, Math.min(0.75, (Math.hypot(dx, dz) + 3) / 27));
   yield* tackle(s, m);
 }

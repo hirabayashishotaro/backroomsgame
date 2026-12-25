@@ -4,7 +4,7 @@ import type { ItemId } from '../items/itemDefs';
 import { itemOf } from '../items/itemDefs';
 import { buildWeaponModel } from './weaponModels';
 import { weaponGenome, type Hold } from './weaponGenome';
-import { isGun, isRelic } from './weaponIndex';
+import { isGun, isRelic, weaponOf } from './weaponIndex';
 import type { Motion } from './meleeMoves';
 import { buildItemMesh } from '../world/objectMeshes';
 
@@ -64,12 +64,17 @@ const MOTIONS: Record<HandMotion, Key[]> = {
   throw: [[0, 0.02, 0.12, 0.2, 0.9, 0, 0], [0.25, 0.02, 0.14, 0.22, 1, 0, 0], [0.45, -0.06, 0.06, -0.4, -0.6, 0, 0], [1, 0, -0.4, 0, 0, 0, 0]],
   cast: [[0, 0, -0.2, 0, 0, 0, 0], [0.3, -0.1, 0.1, -0.18, 0.3, 0, 0], [0.7, -0.1, 0.1, -0.18, 0.3, 0, 0], [1, 0, -0.35, 0, 0, 0, 0]],
 };
-export type Stance = 'guard' | 'charge' | 'spin';
+export type Stance = 'guard' | 'block' | 'charge' | 'spin';
 const STANCES: Record<Stance, number[]> = {
   guard: [-0.2, 0.16, -0.14, 0.15, 0.75, 1.15],
+  // A gun held across you, low enough to see over.
+  block: [-0.2, 0.05, -0.14, 0.15, 0.75, 1.15],
   charge: [0.1, 0.06, 0.1, 0.25, -1.0, -0.8],
   spin: [0.02, 0.06, -0.12, -0.45, 0, -1.4],
 };
+
+/** How far into aiming the eye is at the telescope. */
+export const SCOPE_FROM = 0.55;
 
 export class ViewModel {
   readonly root = new THREE.Group();
@@ -87,10 +92,12 @@ export class ViewModel {
   private reloadDur = 1;
   /** 0 = hip, 1 = fully aimed. */
   ads = 0;
+  private sightY = 0;
+  private scoped = false;
   private act: { keys: Key[]; t: number; dur: number } | null = null;
   /** How the weapon is held between moves, and how far into it (0..1). */
   stance: Stance | null = null;
-  private stances: Record<Stance, number> = { guard: 0, charge: 0, spin: 0 };
+  private stances: Record<Stance, number> = { guard: 0, block: 0, charge: 0, spin: 0 };
   private turn = 0;
   /** Something an ability puts in your hands for a moment. */
   private borrowed: { model: THREE.Object3D; left: number; free: () => void } | null = null;
@@ -158,6 +165,7 @@ export class ViewModel {
     }
     this.model = null;
     this.reloadT = -1;
+    this.scoped = false;
     this.giveBack();
     if (!id) {
       // Empty hands: a fist ready to punch.
@@ -170,6 +178,9 @@ export class ViewModel {
     if (def.kind === 'weapon') this.model = buildWeaponModel(def.weapon!, 0.95);
     else if (id === 'almond_water') this.model = buildItemMesh(id, 0.9);
     if (!this.model) return;
+    // Aiming, the eye looks just over the top of whatever is on the gun.
+    this.sightY = -(new THREE.Box3().setFromObject(this.model).max.y + 0.022);
+    this.scoped = def.kind === 'weapon' && !!weaponOf(def.weapon!).scope;
     this.holder.add(this.model);
     const muzzle = this.model.getObjectByName('muzzle');
     if (muzzle) muzzle.add(this.flash);
@@ -201,7 +212,9 @@ export class ViewModel {
   update(dt: number, opts: { aiming: boolean; bob: number; speed: number; lookDX: number; lookDY: number }): void {
     const pose = this.borrowed ? POSES.pistol : poseOf(this.current);
     this.ads += ((opts.aiming ? 1 : 0) - this.ads) * Math.min(1, dt * 14);
-    const p = pose.hip.clone().lerp(pose.ads, this.ads);
+    const p = pose.hip.clone().lerp(new THREE.Vector3(pose.ads.x, Math.min(pose.ads.y, this.sightY), pose.ads.z), this.ads);
+    // Through a telescope you see no gun.
+    this.holder.visible = !(this.scoped && this.ads > SCOPE_FROM && !this.borrowed);
     // Sway and bob (smaller while aiming)
     const k = 1 - this.ads * 0.85;
     p.x += Math.sin(opts.bob) * 0.008 * k * Math.min(1, opts.speed / 3) - opts.lookDX * 0.0004 * k;
@@ -259,8 +272,8 @@ export class ViewModel {
       add(a.slice(1).map((v, n) => v + (b[n + 1] - v) * e), 1);
       if (t >= 1) this.act = null;
     }
-    for (const s of ['guard', 'charge', 'spin'] as const) {
-      this.stances[s] += ((this.stance === s ? 1 : 0) - this.stances[s]) * Math.min(1, dt * (s === 'guard' ? 26 : 14));
+    for (const s of ['guard', 'block', 'charge', 'spin'] as const) {
+      this.stances[s] += ((this.stance === s ? 1 : 0) - this.stances[s]) * Math.min(1, dt * (s === 'guard' || s === 'block' ? 26 : 14));
       if (this.stances[s] > 0.004) add(STANCES[s], this.stances[s]);
     }
     if (this.stance === 'charge') {

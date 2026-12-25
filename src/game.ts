@@ -46,7 +46,7 @@ import { WEAPONS, type RelicId, type WeaponDef, type WeaponId } from './weapons/
 import { isGun, isRelic, weaponOf } from './weapons/weaponIndex';
 import { gunFrom } from './weapons/weaponGenome';
 import { relicOf } from './weapons/relicDefs';
-import { ViewModel } from './weapons/viewmodel';
+import { SCOPE_FROM, ViewModel } from './weapons/viewmodel';
 import { EntitySystem } from './entities/entitySystem';
 import { CHIMERA_HAND_WEIGHT, Director, entityTableFor, giantAllowed, isHandTable } from './entities/director';
 import { chimeraGenome, chimeraSpecies, type ChimeraGenome } from './entities/chimera';
@@ -54,7 +54,7 @@ import { ALL_ENTITIES, ENTITIES, type EntityKind } from './entities/entityDefs';
 import { ARENA_THEMES, arenaSlots, bossTestArena, isBossLevel, isBossTest } from './levels/hand/bossArena';
 import { Abilities } from './abilities/cast';
 import { abilityOf, allAbilities, bossPart, isAbility, LEARN_P, scrollAbility, seenAbility, type AbilityId } from './abilities/abilityDefs';
-import { bladeOf, Fighter, GUARD, meetsGuard, meleeClass, STYLES, volleyOf, type Act, type Volley } from './weapons/meleeMoves';
+import { guards, bladeOf, Fighter, GUARD, meetsGuard, meleeClass, STYLES, volleyOf, type Act, type Volley } from './weapons/meleeMoves';
 import { StatusScreen, hex } from './ui/statusScreen';
 import { augmentLoot } from './items/weaponLoot';
 import { isWeapon } from './items/itemDefs';
@@ -1883,7 +1883,7 @@ export class Game {
   private currentSpread(id: WeaponId): number {
     const def = weaponOf(id);
     const base = def.hipSpread + (def.adsSpread - def.hipSpread) * this.adsT;
-    const move = Math.min(1, this.player.speed / 6) * 0.01 * (1 - this.adsT) + (this.player.grounded ? 0 : 0.02);
+    const move = Math.min(1, this.player.speed / 6) * 0.003 * (1 - this.adsT) + (this.player.grounded ? 0 : 0.008);
     return base + (def.kind === 'melee' ? 0 : move);
   }
 
@@ -1934,7 +1934,14 @@ export class Game {
     const v = this.viewmodel;
     const cls = id && meleeClass(id);
     this.updateParry(dt);
-    this.hud.setGuard(cls && STYLES[cls].blade ? f.gauge : null, f.guarding);
+    this.hud.setGuard(id && guards(id) ? f.gauge : null, f.guarding);
+    if (id && !cls && guards(id)) {
+      // A gun fired from the hip: the right button guards.
+      const inp = this.input;
+      for (const a of f.plain(dt, { guardPress: active && inp.wasPressed('aim'), guardHeld: active && inp.isDown('aim'), grounded: this.player.grounded })) this.carryOut(a, id, def!);
+      v.stance = f.guarding ? 'block' : null;
+      return;
+    }
     if (!id || !cls) {
       if (f.guarding || f.charge > 0 || f.spin >= 0) f.reset();
       f.idle(dt, this.player.grounded);
@@ -2457,13 +2464,13 @@ export class Game {
     const held0 = id ? weaponOf(id) : null;
     const beam = id && held0?.kind === 'beam' ? id : null;
     const cls = id && meleeClass(id);
-    this.updateLaserFuel(dt, active ? beam : null);
+    this.updateLaserFuel(dt, active && !this.fighter.guarding ? beam : null);
     for (const [k, v] of this.relicCd) this.relicCd.set(k, Math.max(0, v - dt));
     const rgb = (c: number) => `${(c >> 16) & 255},${(c >> 8) & 255},${c & 255}`;
     if (id === 'staff') this.hud.setCooldown(1 - this.spellCd / WEAPONS.staff.spell!.cooldown);
     else if (beam) this.hud.setCooldown(this.tank(beam).fuel, held0!.fx ? rgb(held0!.fx.color) : '110,235,255');
     else if (id && held0?.relic) this.hud.setCooldown(1 - (this.relicCd.get(id) ?? 0) / held0.relic.cooldown, '255,214,120');
-    else if (cls && STYLES[cls].blade) {
+    else if (id && guards(id)) {
       // The guard's gauge, while it is not full; a charge shows in its place.
       const f = this.fighter;
       if (f.guarding) this.hud.setCooldown(f.gauge / 100, f.gauge < 25 ? '255,110,90' : '255,244,190');
@@ -2493,8 +2500,8 @@ export class Game {
       this.fighter.reset();
     }
     this.arsenal.update(dt);
-    // (The staff's right click is its spell, not aiming down sights.)
-    const aiming = active && !!id && !cls && this.input.isDown('aim') && !['melee', 'spell', 'relic'].includes(weaponOf(id).kind);
+    // (Only a few guns are aimed; with the others the right button guards, and with the staff it is its spell.)
+    const aiming = active && !!(held0?.sights || held0?.scope) && this.input.isDown('aim');
     this.adsT += ((aiming ? 1 : 0) - this.adsT) * Math.min(1, dt * 14);
     if (active) {
       if (id) {
@@ -2504,6 +2511,9 @@ export class Game {
         else if (weaponOf(id).kind === 'spell') {
           // (Back or in a dash, the press is a move of its own.)
           if (!this.fighter.busy && !(this.input.wasPressed('attack') && (this.input.isDown('back') || this.dashing))) this.updateStaff(weaponOf(id));
+        }
+        else if (this.fighter.guarding) {
+          /* behind the guard nothing is fired */
         }
         else if (weaponOf(id).kind === 'beam') {
           /* the laser fires in updateLaserFuel */
@@ -2526,7 +2536,10 @@ export class Game {
       const spread = this.currentSpread(id);
       const gap = (Math.tan(spread) / Math.tan(((this.camera.fov * Math.PI) / 180) / 2)) * (window.innerHeight / 2);
       // (Blades: only a small mark, for the blade of light and for abilities.)
-      if (def.kind === 'melee') this.hud.setCrosshair(0, true, s.crosshairSize * 0.6, s.crosshairColor, s.crosshairDot, 0);
+      const scoped = !!def.scope && this.adsT > SCOPE_FROM;
+      this.hud.setScope(scoped ? def.scope! : null);
+      if (scoped) this.hud.setCrosshair(0, false, 1, s.crosshairColor, false, 0);
+      else if (def.kind === 'melee') this.hud.setCrosshair(0, true, s.crosshairSize * 0.6, s.crosshairColor, s.crosshairDot, 0);
       else this.hud.setCrosshair(gap, true, s.crosshairSize, s.crosshairColor, s.crosshairDot, this.adsT);
       const loaded = this.arsenal.loaded(id);
       if (def.kind === 'beam') this.hud.setAmmo(def.name, Math.round(this.tank(id).fuel * 100) + '%', '', this.tank(id).lock);
@@ -2538,6 +2551,7 @@ export class Game {
       else if (def.kind === 'melee' || def.kind === 'spell') this.hud.setAmmo(def.name, '', '', false);
       else this.hud.setAmmo(def.name, String(loaded), String(def.mag), !!this.arsenal.reloading);
     } else {
+      this.hud.setScope(null);
       this.hud.setCrosshair(0, true, s.crosshairSize * 0.6, s.crosshairColor, s.crosshairDot, 0);
       this.hud.setAmmo(null, '', '', false);
     }
@@ -3406,7 +3420,10 @@ export class Game {
     );
     this.updateThirdPerson(sink);
     const wid = this.heldWeapon();
-    const zoomK = wid ? 1 + (weaponOf(wid).adsZoom - 1) * this.adsT : 1;
+    const wd = wid && weaponOf(wid);
+    // (A telescope makes things exactly so many times as large.)
+    const near = !wd ? 1 : wd.scope ? (Math.atan(Math.tan((s.fov * Math.PI) / 360) / wd.scope) * 360) / Math.PI / s.fov : wd.adsZoom;
+    const zoomK = 1 + (near - 1) * this.adsT;
     const fov = s.fov * zoomK + warp * 18 * shakeK;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
       this.camera.fov = fov;

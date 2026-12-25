@@ -35,7 +35,7 @@ describe('random weapons', () => {
     for (const g of MANY) {
       const { def } = g;
       const dps = perSecond(def) * (1 + (def.burn?.share ?? 0));
-      expect(dps, def.name).toBeGreaterThan(BUDGET * 0.35);
+      expect(dps, def.name).toBeGreaterThan(BUDGET * (def.home ? 0.2 : 0.35));
       expect(dps, def.name).toBeLessThan(BUDGET * 4);
       for (const v of [def.damage, def.range, def.interval + def.reloadTime + (def.beam?.fuel ?? 0)]) expect(v > 0 && Number.isFinite(v)).toBe(true);
       if (def.mag) expect(Number.isInteger(def.mag) && def.mag > 0).toBe(true);

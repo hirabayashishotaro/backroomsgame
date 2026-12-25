@@ -30,6 +30,12 @@ const CSS = `
   font-size: 15px; }
 .hud-prompt { position: absolute; left: 50%; top: 55%; transform: translateX(-50%); font-size: 15px;
   background: rgba(0,0,0,0.45); padding: 4px 12px; border-radius: 4px; }
+/* The telescope: black all around a disc, fine lines with a light edge, marks for the drop. */
+.hud-scope { position: fixed; inset: 0; display: none; pointer-events: none; --r: 43vmin;
+  background: radial-gradient(circle at center, rgba(0,0,0,0) 0, rgba(0,0,0,0) calc(var(--r) * 0.86), rgba(0,0,0,0.55) calc(var(--r) * 0.97), #000 var(--r)); }
+.hud-scope i { position: absolute; background: #0a0a0a; box-shadow: 0 0 0 0.5px rgba(255,255,255,0.4); }
+.hud-scope b { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #ff3a2a; box-shadow: 0 0 4px #ff3a2a; }
+.hud-scope span { position: absolute; left: calc(50% + 24vmin); top: calc(50% + 24vmin); color: #ffb8a0; font-size: 15px; letter-spacing: 0.08em; text-shadow: 0 0 3px #000, 0 0 2px #000; }
 .hud-cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .hud-cross i { position: absolute; background: var(--xc, #fff); box-shadow: 0 0 0 1px rgba(0,0,0,0.7), 0 0 3px rgba(0,0,0,0.8); }
 .hud-cross .ring { background: none; border: 1.5px solid var(--xc, #fff); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(0,0,0,0.55); }
@@ -111,6 +117,7 @@ export class Hud {
   private hurt: HTMLDivElement;
   private deadOverlay: HTMLDivElement;
   private cross!: HTMLDivElement;
+  private scope!: HTMLDivElement;
   private hit!: HTMLDivElement;
   private cool!: HTMLDivElement;
   private ammo!: HTMLDivElement;
@@ -169,6 +176,24 @@ export class Hud {
     this.prompt.style.display = 'none';
     this.hint = this.div('hud-hint');
     this.hint.textContent = t('hud.hint');
+    this.scope = this.div('hud-scope');
+    const line = (x: string, y: string, w: string, h: string) => {
+      const i = document.createElement('i');
+      Object.assign(i.style, { left: `calc(50% + ${x})`, top: `calc(50% + ${y})`, width: w, height: h });
+      this.scope.appendChild(i);
+    };
+    // Four arms, thick outside and thin near the middle, and small marks along them.
+    for (const e of [-1, 1]) {
+      line(e < 0 ? '-43vmin' : '22vmin', '-1.5px', '21vmin', '3px');
+      line('-1.5px', e < 0 ? '-43vmin' : '22vmin', '3px', '21vmin');
+      line(e < 0 ? '-22vmin' : '1.2vmin', '-0.5px', '20.8vmin', '1px');
+      line('-0.5px', e < 0 ? '-22vmin' : '1.2vmin', '1px', '20.8vmin');
+      for (let k = 1; k < 5; k++) {
+        line(`${e * k * 4.4}vmin`, '-0.6vmin', '1px', '1.2vmin');
+        line('-0.6vmin', `${e * k * 4.4}vmin`, '1.2vmin', '1px');
+      }
+    }
+    this.scope.append(document.createElement('b'), document.createElement('span'));
     this.cross = this.div('hud-cross');
     for (let i = 0; i < 6; i++) this.cross.appendChild(document.createElement('i'));
     (this.cross.children[4] as HTMLElement).className = 'dot';
@@ -183,7 +208,7 @@ export class Hud {
       this.hit.appendChild(l);
     }
     this.ammo = this.div('hud-ammo');
-    this.root.append(bars, slotRow, this.held, this.msg, this.prompt, this.hint, this.cross, this.cool, this.hit, this.ammo);
+    this.root.append(this.scope, bars, slotRow, this.held, this.msg, this.prompt, this.hint, this.cross, this.cool, this.hit, this.ammo);
 
     this.title = this.div('hud-title');
     this.fade = this.div('hud-fade');
@@ -217,6 +242,12 @@ export class Hud {
     slots.style.transform = `translateX(-50%) scale(${k})`;
     slots.style.transformOrigin = 'center bottom';
     this.held.style.bottom = `${Math.round(26 + 66 * k)}px`;
+  }
+
+  /** Eye at a telescope that magnifies `mag` times (null: not). */
+  setScope(mag: number | null): void {
+    this.scope.style.display = mag ? 'block' : 'none';
+    if (mag) this.scope.lastElementChild!.textContent = `×${mag}`;
   }
 
   /**

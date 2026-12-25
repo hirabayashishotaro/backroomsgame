@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { abilityOf, allAbilities, BASE_ABILITIES, bossPart, isAbility, scrollAbility, SCROLL_ABILITIES, seenAbility, type AbilityId } from '../src/abilities/abilityDefs';
 import { Abilities } from '../src/abilities/cast';
 import { DEFAULT_SETTINGS, findConflict, sanitizeSettings } from '../src/core/settings';
-import { bladeOf, Fighter, COST, GUARD, meetsGuard, meleeClass, STYLES, type Act, type FightInput, type MeleeClass } from '../src/weapons/meleeMoves';
+import { bladeOf, Fighter, COST, GUARD, guards, meetsGuard, meleeClass, STYLES, type Act, type FightInput, type MeleeClass } from '../src/weapons/meleeMoves';
 import { weaponOf } from '../src/weapons/weaponIndex';
 import { weaponGenome } from '../src/weapons/weaponGenome';
 import type { WeaponId } from '../src/weapons/weaponDefs';
@@ -100,6 +100,31 @@ describe('melee moves', () => {
     expect(f.open).toBe(true);
     expect(f.blow(30, false)).toBeNull(); // not even at the right moment
     expect(f.blow(30)).toBe('just');
+  });
+  it('a gun guards like a blade does, without the blade of light; what aims does not guard', () => {
+    const f = new Fighter();
+    const step = (o: object = {}) => f.plain(DT, { guardPress: false, guardHeld: false, grounded: true, ...o });
+    expect(step({ guardPress: true, guardHeld: true })).toEqual([{ k: 'guard' }]);
+    for (let i = 0; i < 30; i++) step({ guardHeld: true });
+    expect(f.blow(10)).toBe('guard');
+    for (let i = 0; i < 30; i++) step({ guardHeld: true });
+    step();
+    expect(f.guarding).toBe(false);
+    expect(f.blow(10)).toBe('just');
+    for (const id of ['pistol', 'magnum', 'kunai', 'rocket', 'shotgun', 'laser', 'axe'] as WeaponId[]) expect(guards(id), id).toBe(true);
+    for (const id of ['staff', 'fist'] as WeaponId[]) expect(guards(id), id).toBe(false);
+    for (let i = 0; i < 400; i++) {
+      const g = weaponGenome(`gun:${i}`);
+      expect(guards(g.id), g.family).toBe(!['sniper', 'carbine', 'crossbow'].includes(g.family));
+      if (g.family === 'sniper') expect([4, 6, 8]).toContain(g.def.scope);
+    }
+  });
+  it('what seeks its own way is weak: a whole swarm is worth a few plain shots', () => {
+    const total = (m: { cuts: { power: number; shots?: { n: number; def: { home?: number } } }[] }) => m.cuts.reduce((q, c) => q + (c.shots?.def.home ? c.power * c.shots.n : 0), 0);
+    for (const S of Object.values(STYLES)) {
+      expect(total(S.rise)).toBeLessThan(3.5);
+      if (S.blade?.def.home) expect(S.blade.power * S.blade.n).toBeLessThan(3.5);
+    }
   });
   it('a blow on the guard costs gauge; let go just before it and it is thrown back; too early does nothing', () => {
     const f = new Fighter();
@@ -207,7 +232,8 @@ describe('melee moves', () => {
       expect(STYLES[cls], weaponGenome(id).family).toBeTruthy();
       seen.add(cls);
       const b = bladeOf(def, cls)!;
-      expect(b.damage).toBeGreaterThan(def.damage);
+      // (Seekers are weak one by one: the whole flight counts.)
+      expect(b.damage * (b.home ? STYLES[cls].blade!.n : 1)).toBeGreaterThan(def.damage);
       expect(!!b.returns).toBe(cls === 'disc' || cls === 'axe');
       expect(b.kind).toBe('projectile');
       for (const k of ['burn', 'chill', 'chain'] as const) expect(b[k]).toEqual(def[k]);

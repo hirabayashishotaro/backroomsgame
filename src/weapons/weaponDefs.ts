@@ -40,6 +40,10 @@ export interface WeaponDef {
   adsSpread: number;
   /** FOV multiplier while aiming. */
   adsZoom: number;
+  /** The right button looks down the sights (every other gun is fired from the hip, and guards with it). */
+  sights?: boolean;
+  /** ... or through a telescope that magnifies this many times. */
+  scope?: number;
   headMultiplier: number;
   /** Melee reach (m). */
   reach?: number;
@@ -112,7 +116,7 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     reloadTime: 1.4,
     damage: 30,
     falloff: { near: 12, far: 60, minFactor: 0.4 },
-    hipSpread: 0.012,
+    hipSpread: 0.003,
     adsSpread: 0,
     adsZoom: 0.72,
     headMultiplier: 2,
@@ -128,7 +132,7 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     reloadTime: 0,
     damage: 30,
     falloff: { near: 12, far: 60, minFactor: 0.4 },
-    hipSpread: 0.012,
+    hipSpread: 0.003,
     adsSpread: 0,
     adsZoom: 0.72,
     headMultiplier: 2,
@@ -146,7 +150,7 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     reloadTime: 0,
     damage: 45,
     falloff: { near: 12, far: 60, minFactor: 0.4 },
-    hipSpread: 0.012,
+    hipSpread: 0.003,
     adsSpread: 0,
     adsZoom: 0.72,
     headMultiplier: 4,
@@ -165,7 +169,7 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     speed: 180,
     gravity: 0,
     kick: 0.06,
-    hipSpread: 0.02,
+    hipSpread: 0.003,
     adsSpread: 0,
     adsZoom: 0.6,
     headMultiplier: 2,
@@ -184,7 +188,7 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     speed: 45,
     // Flies straight (user request); past its range it drops.
     gravity: 0,
-    hipSpread: 0.006,
+    hipSpread: 0.002,
     adsSpread: 0,
     adsZoom: 0.85,
     headMultiplier: 2.5,
@@ -200,7 +204,7 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     damage: 150,
     speed: 36, // 0.8x the kunai
     gravity: 0,
-    hipSpread: 0.008,
+    hipSpread: 0.002,
     adsSpread: 0,
     adsZoom: 0.8,
     headMultiplier: 1,
@@ -217,8 +221,8 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     reloadTime: 2.4,
     damage: 25,
     falloff: { near: 5, far: 25, minFactor: 0.15 },
-    hipSpread: 0.075,
-    adsSpread: 0.055,
+    hipSpread: 0.05,
+    adsSpread: 0.05,
     adsZoom: 0.85,
     headMultiplier: 1.5,
     range: 60,

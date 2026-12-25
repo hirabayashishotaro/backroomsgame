@@ -9,10 +9,10 @@
  * - forward twice, then attack (costs dash gauge): a whole-body cut that throws you forward;
  * - right button: guard for as long as its gauge lasts; let go just before the
  *   blow lands and it is thrown back. Attack while guarding: a blade of light,
- *   different for every kind of weapon.
+ *   different for every kind of weapon. (Guns fired from the hip guard too, without the blade: `guards`.)
  */
 import type { WeaponDef, WeaponId } from './weaponDefs';
-import { isGun } from './weaponIndex';
+import { isGun, weaponOf } from './weaponIndex';
 import { weaponGenome } from './weaponGenome';
 
 export type MeleeClass = 'sword' | 'axe' | 'hammer' | 'spear' | 'scythe' | 'fist' | 'wand' | 'disc' | 'staff';
@@ -106,10 +106,13 @@ const along = (power: number, time: number, o: Partial<Cut> = {}): Cut[] => Arra
 const light = (motion: Motion, tilt: number, o: Partial<Move> = {}, cut: Partial<Cut> = {}): Move => ({ name: '', motion, dur: 0.36, cuts: [{ at: 0.13, power: 1, tilt, ...cut }], ...o });
 
 const SHOOT: Move = { name: '', motion: 'jab', dur: 0.05, cuts: [], fire: true };
-/** Magic: a leap away that leaves a rain of light, and a blink through whatever stands in the way. */
+/**
+ * Magic: a leap away that leaves a rain of light, and a blink through whatever stands in the way.
+ * (What seeks its own way hardly misses, so it is weak: all ten lights together are worth about three bolts.)
+ */
 const MAGIC_RISE: Move = {
   name: '退き星', motion: 'rise', dur: 0.5, jump: 8, dash: { speed: -13, time: 0.3 }, safe: 0.35,
-  cuts: [0.12, 0.24].map((at) => ({ at, power: 1.1, shots: { n: 5, fan: 0.55, scale: 0.5, shape: 'orb', def: { speed: 40, range: 50, size: 0.35, home: 2.5 } } })),
+  cuts: [0.12, 0.24].map((at) => ({ at, power: 0.32, shots: { n: 5, fan: 0.55, scale: 0.5, shape: 'orb', def: { speed: 40, range: 50, size: 0.35, home: 2.5 } } })),
 };
 const MAGIC_DASH: Move = {
   name: '瞬き抜け', motion: 'lunge', dur: 0.45, once: true, dash: { speed: 75, time: 0.12 }, safe: 0.4,
@@ -150,7 +153,7 @@ export const STYLES: Record<MeleeClass, MeleeStyle> = {
     charge: { time: 0.8, move: { name: '大刈り', motion: 'lunge', dur: 0.6, cuts: [{ at: 0.12, power: 0.6, arc: Math.PI * 2, reach: 1.7, pull: 13, tilt: 0 }, { at: 0.36, power: 2.2, arc: Math.PI * 2, reach: 1.15, tilt: 0 }] } },
     rise: { name: '刈り上げ', motion: 'rise', dur: 0.5, once: true, jump: 7.5, cuts: [0.08, 0.2].map((at) => ({ at, power: 1.5, arc: 2.4, reach: 1.2, lift: 8, tilt: 1.4 })) },
     dash: { name: '駆け刈り', motion: 'cutR', dur: 0.5, once: true, dash: { speed: 20, time: 0.24 }, safe: 0.3, cuts: along(1.9, 0.24, { reach: 1.1 }) },
-    blade: { name: '追う三日月', n: 1, fan: 0, power: 2, color: 0xd8a8ff, scale: 1.4, shape: 'wave', def: { speed: 22, range: 40, size: 0.8, pierce: 3, home: 3.5, leech: 0.05 } },
+    blade: { name: '追う三日月', n: 1, fan: 0, power: 1.3, color: 0xd8a8ff, scale: 1.4, shape: 'wave', def: { speed: 22, range: 40, size: 0.8, pierce: 3, home: 3.5, leech: 0.05 } },
   },
   fist: {
     light: [light('jab', 0, { dur: 0.3 }, { at: 0.08 })],
@@ -165,7 +168,7 @@ export const STYLES: Record<MeleeClass, MeleeStyle> = {
     charge: { time: 0.8, move: { name: '大魔弾', motion: 'thrust', dur: 0.4, cuts: [{ at: 0.1, power: 6, shots: { n: 1, fan: 0, scale: 0.7, shape: 'orb', def: { speed: 26, range: 60, size: 0.9, explosive: { radius: 4.5, knock: 13, selfKnock: 0 } } } }] } },
     rise: MAGIC_RISE,
     dash: MAGIC_DASH,
-    blade: { name: '星の群れ', power: 1.1, color: 0xc8b8ff, n: 7, fan: 1.3, scale: 0.45, shape: 'orb', def: { speed: 24, range: 45, size: 0.4, home: 6 } },
+    blade: { name: '星の群れ', power: 0.45, color: 0xc8b8ff, n: 7, fan: 1.3, scale: 0.45, shape: 'orb', def: { speed: 24, range: 45, size: 0.4, home: 6 } },
   },
   disc: {
     light: [SHOOT],
@@ -182,6 +185,14 @@ export const STYLES: Record<MeleeClass, MeleeStyle> = {
 export function meleeClass(id: WeaponId): MeleeClass | null {
   const c = isGun(id) ? weaponGenome(id).family : id;
   return Object.hasOwn(STYLES, c) ? (c as MeleeClass) : null;
+}
+
+/** Does the right button raise a guard with this in hand? (Not where it aims, and not with the witch's staff or bare hands.) */
+export function guards(id: WeaponId): boolean {
+  const cls = meleeClass(id);
+  if (cls) return !!STYLES[cls].blade;
+  const d = weaponOf(id);
+  return !d.sights && !d.scope;
 }
 
 /** One of a volley: the weapon's strength and element, flying its own way. */
@@ -319,6 +330,40 @@ export class Fighter {
     if (grounded) this.risen = false;
   }
 
+  /** With a gun in hand: nothing but the guard. */
+  plain(dt: number, i: Pick<FightInput, 'guardPress' | 'guardHeld' | 'grounded'>): Act[] {
+    const out: Act[] = [];
+    if (dt <= 0) return out;
+    this.idle(dt, i.grounded);
+    this.guard(dt, { ...i, press: false }, true, false, out);
+    return out;
+  }
+
+  private guard(dt: number, i: Pick<FightInput, 'guardPress' | 'guardHeld' | 'press'>, can: boolean, blade: boolean, out: Act[]): void {
+    if (this.guarding) {
+      this.guardT += dt;
+      this.gauge = Math.max(0, this.gauge - dt * GUARD.hold);
+      if (i.press && blade && this.gauge >= GUARD.blade) {
+        this.gauge -= GUARD.blade;
+        this.dropGuard();
+        this.wish = 0;
+        this.cd = 0.45;
+        out.push({ k: 'blade' });
+      } else if (!i.guardHeld && this.guardT > JUST.least * F - HAIR && this.stunT < HAIR) {
+        this.dropGuard();
+        this.rewarded = false;
+        if (this.stunT < -(JUST.heavy * F + HAIR) || this.flowT < JUST.flow * F) this.justT = Math.max(HAIR, JUST.open * F + HAIR - dt); // (this frame is the first)
+      } else if (this.gauge <= 0) this.dropGuard();
+    } else if (can && i.guardPress && this.gauge > GUARD.raise * 2 && !this.cur) {
+      this.stopCharge();
+      this.guarding = true;
+      this.guardT = 0;
+      this.stunT = -9;
+      this.gauge -= GUARD.raise;
+      out.push({ k: 'guard' });
+    }
+  }
+
   update(dt: number, cls: MeleeClass, interval: number, i: FightInput): Act[] {
     const S = STYLES[cls];
     const out: Act[] = [];
@@ -330,29 +375,7 @@ export class Fighter {
     this.air = i.grounded ? this.air + dt : 0;
     if (this.air > 0.06) this.risen = false;
 
-    // --- guard ---
-    if (this.guarding) {
-      this.guardT += dt;
-      this.gauge = Math.max(0, this.gauge - dt * GUARD.hold);
-      if (i.press && S.blade && this.gauge >= GUARD.blade) {
-        this.gauge -= GUARD.blade;
-        this.dropGuard();
-        this.wish = 0;
-        this.cd = 0.45;
-        out.push({ k: 'blade' });
-      } else if (!i.guardHeld && this.guardT > JUST.least * F - HAIR && this.stunT < HAIR) {
-        this.dropGuard();
-        this.rewarded = false;
-        if (this.stunT < -(JUST.heavy * F + HAIR) || this.flowT < JUST.flow * F) this.justT = Math.max(HAIR, JUST.open * F + HAIR - dt); // (this frame is the first)
-      } else if (this.gauge <= 0) this.dropGuard();
-    } else if (S.blade && i.guardPress && this.gauge > GUARD.raise * 2 && !this.cur) {
-      this.stopCharge();
-      this.guarding = true;
-      this.guardT = 0;
-      this.stunT = -9;
-      this.gauge -= GUARD.raise;
-      out.push({ k: 'guard' });
-    }
+    this.guard(dt, i, !!S.blade, !!S.blade, out);
 
     // --- the move under way ---
     if (this.cur) {

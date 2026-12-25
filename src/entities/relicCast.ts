@@ -205,7 +205,8 @@ export class RelicCast<F extends object> extends BossSystem {
     return Math.min(y <= 1.5 ? y : 1.5 + (y - 1.5) * 0.3, this.roof - 0.4);
   }
   override shot(o: ShotOpts): void {
-    super.shot({ ...o, y: this.low(o.y), speed: o.speed * 1.7, delay: o.delay && o.delay / ECHO.tempo, home: o.home && o.home * 2 });
+    // (What seeks its own way strikes less hard.)
+    super.shot({ ...o, dmg: o.dmg * (o.home ? 0.65 : 1), y: this.low(o.y), speed: o.speed * 1.7, delay: o.delay && o.delay / ECHO.tempo, home: o.home && o.home * 2 });
   }
   override beam(b: Boss, o: BeamOpts): void {
     super.beam(b, { ...o, y: Math.min(1.3, this.low(o.y)), warn: o.warn / ECHO.tempo, dur: o.dur / ECHO.tempo, turn: o.turn * ECHO.tempo });

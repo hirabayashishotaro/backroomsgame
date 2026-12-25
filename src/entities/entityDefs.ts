@@ -1,5 +1,5 @@
 /** Entities (SPEC §7). Behaviour is original; Wiki descriptions are not copied. */
-export type EntityKind = 'smiler' | 'hound' | 'duller' | 'faceling' | 'skinstealer' | 'bloater' | 'giant' | 'gunman' | 'witch' | 'bomber' | 'peeker' | 'spider' | 'namahage' | 'fanman' | 'chimera' | 'bug' | 'boss' | 'bot';
+export type EntityKind = 'smiler' | 'hound' | 'duller' | 'faceling' | 'skinstealer' | 'bloater' | 'giant' | 'gunman' | 'witch' | 'bomber' | 'peeker' | 'spider' | 'namahage' | 'fanman' | 'chimera' | 'bug' | 'boss' | 'mid' | 'bot';
 
 export interface EntityDef {
   kind: EntityKind;
@@ -207,6 +207,17 @@ export const ENTITIES: Record<EntityKind, EntityDef> = {
     run: 4,
     life: Infinity,
     hint: '閉ざされた円の真ん中で待っている、大きな影。',
+  },
+  mid: {
+    // Mid-bosses turn up where a level opens out; each has its own body, health and motions (midDefs.ts).
+    kind: 'mid',
+    name: '中ボス',
+    hp: 600 * HP_SCALE,
+    damage: 25,
+    walk: 3,
+    run: 6,
+    life: Infinity,
+    hint: '広い場所に、ときどき現れる強い影。',
   },
 };
 

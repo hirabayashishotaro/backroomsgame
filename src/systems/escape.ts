@@ -79,9 +79,9 @@ export class EscapeProgress {
       if (NOT_COUNTED.has(id)) continue;
       levels++;
     }
-    // Random entities and bosses count toward the number of kills (not toward the kinds).
+    // Random entities, mid-bosses and bosses count toward the number of kills (not toward the kinds).
     const bossKills = this.data.kills.boss ?? 0;
-    const kills = ALL_ENTITIES.reduce((s, k) => s + (this.data.kills[k] ?? 0), 0) + (this.data.kills.chimera ?? 0) + bossKills;
+    const kills = ALL_ENTITIES.reduce((s, k) => s + (this.data.kills[k] ?? 0), 0) + (this.data.kills.chimera ?? 0) + (this.data.kills.mid ?? 0) + bossKills;
     const kinds = ALL_ENTITIES.filter((k) => (this.data.kills[k] ?? 0) > 0).length;
     const randomKills = this.data.kills.chimera ?? 0;
     const done = levels >= ESCAPE_GOALS.levels && kills >= ESCAPE_GOALS.kills && kinds === ALL_ENTITIES.length && randomKills >= ESCAPE_GOALS.randomKills && bossKills >= ESCAPE_GOALS.bossKills;

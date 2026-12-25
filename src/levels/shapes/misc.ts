@@ -22,16 +22,51 @@ export interface TunnelParams {
 
 const TZ = 16; // tunnel centre line
 
+/** About one chunk in seven opens into a wide chamber (room for a mid-boss). */
+export const tunnelHall = (seed: number, cx: number): boolean => hash01(seed, 506, Math.floor(cx / 6)) * 6 >= ((cx % 6) + 6) % 6 && hash01(seed, 506, Math.floor(cx / 6)) * 6 < (((cx % 6) + 6) % 6) + 1;
+
+/** Its middle 16 m, 20 m across and higher than the rest. */
+function widening(o: Out, p: TunnelParams, z0: number, z1: number): void {
+  const [a, b] = [TZ - 10, TZ + 10];
+  const top = Math.max(p.height + 2, 7);
+  for (const [x0, x1] of [[0, 8], [24, 32]]) {
+    o.floors.push({ x0, z0, x1, z1, y: 0 });
+    o.ceilings.push({ x0, z0, x1, z1, y: p.height });
+  }
+  o.floors.push({ x0: 8, z0: a, x1: 24, z1: b, y: 0 });
+  o.ceilings.push({ x0: 8, z0: a, x1: 24, z1: b, y: top });
+  box(o.solids, 8, 0, a - 0.4, 24, top, a, p.wallMat);
+  box(o.solids, 8, 0, b, 24, top, b + 0.4, p.wallMat);
+  for (const [x0, x1] of [[7.6, 8], [24, 24.4]]) {
+    box(o.solids, x0, 0, a - 0.4, x1, top, z0 - 0.4, p.wallMat);
+    box(o.solids, x0, 0, z1 + 0.4, x1, top, b + 0.4, p.wallMat);
+    box(o.solids, x0, p.height, z0 - 0.4, x1, top, z1 + 0.4, p.wallMat);
+  }
+  for (const x of [12, 20])
+    for (const z of [TZ - 5, TZ + 5]) {
+      box(o.decor, x - 0.6, top - 0.08, z - 0.25, x + 0.6, top - 0.02, z + 0.25, 'glow');
+      o.lights.push({ x, y: top - 0.3, z, I: 2.6 });
+    }
+  if (p.rails)
+    for (const z of [-0.8, 0.7]) box(o.decor, 8, 0, TZ + z, 24, 0.12, TZ + z + 0.1, 'metal');
+  o.items.push({ uid: 'hall', id: 'almond_water', x: 16, y: 0, z: b - 1, rot: 0 });
+}
+
 function tunnelOut(seed: number, p: TunnelParams, cx: number): Out {
   const o = emptyOut();
   const w = p.width / 2;
   const z0 = TZ - w;
   const z1 = TZ + w;
-  o.floors.push({ x0: 0, z0, x1: 32, z1, y: 0 });
-  o.ceilings.push({ x0: 0, z0, x1: 32, z1, y: p.height });
+  const hall = tunnelHall(seed, cx);
+  if (hall) widening(o, p, z0, z1);
+  else {
+    o.floors.push({ x0: 0, z0, x1: 32, z1, y: 0 });
+    o.ceilings.push({ x0: 0, z0, x1: 32, z1, y: p.height });
+  }
   for (let k = 0; k < 4; k++) {
     const x0 = k * 8;
     const gx = cx * 4 + k;
+    if (hall && (k === 1 || k === 2)) continue;
     const r = hash01(seed, 501, gx);
     const side = hash01(seed, 502, gx) < 0.5 ? -1 : 1;
     const zw = side < 0 ? z0 : z1;

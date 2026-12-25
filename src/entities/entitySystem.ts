@@ -10,6 +10,8 @@ import { ENTITIES, type EntityKind } from './entityDefs';
 import type { ChimeraGenome, ChimeraSound } from './chimera';
 import { shadeLook } from './bossShade';
 import { bossDef, phaseOf, type BossId } from './bossDefs';
+import { atBack, MIDS, SWARM, type MidId } from './midDefs';
+import { MidSystem, type Mid } from './midSystem';
 import { BossSystem, disposeTree, type Ball, type Boss, type Flung, type Side } from './bossSystem';
 import { BLAST_KNOCK, BLOATER, BOMBER, BOULDER, FANMAN, GIANT, GUST, NAMAHAGE, NAMAHAGE_DASH, PEEKER, WITCH, inSlash, chimeraReach, hurt, newBrain, think, type BrainState } from './brain';
 import { animateEntity, buildBombMesh, buildBoulderMesh, buildChimeraMesh, buildEntityMesh, buildFxProjectile, buildWindMesh, buildRocketMesh, disposeEntityMesh, setEntityAlpha } from './models';
@@ -43,8 +45,12 @@ export interface Host {
   /** Hit by a ranged attack (bullet, lightning): damage without the jump scare. */
   onRangedHit: (kind: EntityKind, damage: number, from: Side, ball?: Ball) => boolean;
   catches: (from: Side) => boolean;
-  onSeen: (kind: EntityKind, name?: string, genome?: ChimeraGenome, boss?: BossId) => void;
-  onKilled: (kind: EntityKind, at: { x: number; y: number; z: number }, name?: string, genome?: ChimeraGenome, boss?: BossId) => void;
+  /** A mid-boss strikes: did it get through? It slows you, or blinds you, for `t` seconds. */
+  onMidHit: (damage: number, from: Side, name: string, ball?: Ball) => 'full' | 'met' | null;
+  onSlow: (t: number) => void;
+  onInk: (t: number) => void;
+  onSeen: (kind: EntityKind, name?: string, genome?: ChimeraGenome, boss?: BossId, mid?: MidId) => void;
+  onKilled: (kind: EntityKind, at: { x: number; y: number; z: number }, name?: string, genome?: ChimeraGenome, boss?: BossId, mid?: MidId) => void;
   onHit: (head: boolean, kill: boolean) => void;
   /** A weapon that drinks: health for you. */
   onLeech: (hp: number) => void;
@@ -93,6 +99,8 @@ interface Entity {
   hpWas?: number;
   /** Bosses: their own fight logic (bossSystem.ts). */
   boss?: Boss;
+  /** Mid-bosses (midSystem.ts). */
+  mid?: Mid;
   /** Slowed by a cold weapon: seconds left. */
   chillT?: number;
   /** Burning (or poisoned): damage per second, seconds left, colour, time to the next spark. */
@@ -311,6 +319,7 @@ const HITBOXES: Record<EntityKind, HitBox[]> = {
     { f: 0, y0: 0.2, y1: 1.47, r: 0.36, d: 0.16, head: false },
     { f: 0, y0: 1.47, y1: 1.82, r: 0.16, head: true },
   ],
+  mid: HUMAN(1.8), // replaced by each mid-boss's own boxes (midDefs.ts)
   boss: HUMAN(1.8), // replaced by each boss's own boxes (bossDefs.ts)
   chimera: HUMAN(1.8), // replaced by each random entity's own boxes
 };
@@ -344,6 +353,9 @@ export class EntitySystem {
 
   /** Boss fights: their techniques and what those leave in the arena. */
   readonly bosses: BossSystem;
+  readonly mids: MidSystem;
+  /** Share of the damage you deal that comes back to you (a passive). */
+  drink = 0;
 
   constructor(private host: Host) {
     this.bosses = new BossSystem({
@@ -357,6 +369,75 @@ export class EntitySystem {
       catches: (from) => host.catches(from),
       spark: (x, y, z, c, size, life) => this.spark(x, y, z, c, size, life),
     });
+    this.mids = new MidSystem({
+      fx: host.fx,
+      player: host.player,
+      audio: host.audio,
+      world: host.world,
+      toRender: host.toRender,
+      rayWorld: host.rayWorld,
+      isSafe: host.isSafe,
+      hit: host.onMidHit,
+      slow: host.onSlow,
+      ink: host.onInk,
+      own: (m, share) => {
+        const e = this.entities.find((q) => q.mid === m);
+        if (!e || e.brain.hp <= 0) return;
+        if (share > 0) e.brain.hp = Math.min(e.maxHp, e.brain.hp + e.maxHp * share);
+        else {
+          e.brain.guard = 1;
+          this.wound(e, -share * e.maxHp);
+        }
+      },
+      spark: (x, y, z, c, size, life) => this.spark(x, y, z, c, size, life),
+    });
+  }
+
+  /** Every way an entity can fall ends here (of a swarm only the last one counts). */
+  private fell(e: Entity): void {
+    const m = e.mid;
+    if (m && this.entities.some((o) => o !== e && o.mid?.pack === m.pack && o.brain.hp > 0)) return;
+    this.host.onKilled(e.kind, { x: e.body.x, y: e.body.y, z: e.body.z }, e.name, e.genome, e.boss?.id, m?.id);
+  }
+
+  spawnMid(id: MidId, x: number, y: number, z: number): void {
+    const def = MIDS[id];
+    const hp = id === 'flies' ? 1 : def.hp;
+    for (const m of this.mids.create(id, x, y, z, () => new PlayerController())) {
+      const brain = newBrain('mid');
+      brain.hp = hp;
+      this.entities.push({ kind: 'mid', mid: m, name: def.name, maxHp: hp, brain, body: m.body, mesh: m.mesh, phase: 0, flash: 0, seen: false, voiceT: 2, stuck: 0, detour: 0, detourT: 0, lastStep: 0, tries: 0, freeT: 0, weave: 0, weaveF: 1 });
+    }
+  }
+
+  /** The mid-boss about: which, how much of its health is left (0..1), whether it is after you. Null: none. */
+  get midNow(): { id: MidId; name: string; health: number; awake: boolean; leaving: boolean } | null {
+    const all = this.entities.filter((e) => e.mid);
+    const lead = all.find((e) => e.brain.hp > 0);
+    if (!lead) return null;
+    const { pack, id } = lead.mid!;
+    const own = all.filter((e) => e.mid!.pack === pack && e.brain.hp > 0);
+    return { id, name: lead.name, health: id === 'flies' ? own.length / SWARM : lead.brain.hp / lead.maxHp, awake: pack.awake, leaving: pack.leaving };
+  }
+
+  /** A mid-boss's frame. Returns false once it is gone. */
+  private updateMid(e: Entity, m: Mid, dt: number): boolean {
+    if (e.flash > 0) m.flash = Math.max(m.flash, e.flash);
+    e.flash = 0;
+    if (e.brain.stunT > 0) {
+      if (e.brain.hp > 0) this.mids.daze(m, Math.min(1.5, e.brain.stunT * 0.5));
+      e.brain.stunT = 0;
+    }
+    const alive = this.mids.update(m, e.brain.hp, dt, this.aiStopped || this.hidden > 0);
+    e.brain.alpha = m.alpha;
+    const p = this.host.player;
+    // (The shy one can only be hurt from behind.)
+    e.brain.guard = m.id === 'dashman' && !atBack(m.yaw, m.body.x, m.body.z, p.x, p.z) ? 0 : 1;
+    if (!e.seen && m.alpha > 0.6 && m.pack.awake) {
+      e.seen = true;
+      if (!m.n) this.host.onSeen('mid', e.name, undefined, undefined, m.id);
+    }
+    return alive;
   }
 
   get active(): number {
@@ -367,6 +448,7 @@ export class EntitySystem {
     for (const e of this.entities) disposeEntityMesh(e.mesh);
     this.entities.length = 0;
     this.bosses.clear();
+    this.mids.clear();
     for (const c of this.casts) this.keepEcho(c.echo.id, c.end());
     this.casts.length = 0;
     for (const p of this.projectiles) p.mesh.removeFromParent();
@@ -497,6 +579,7 @@ export class EntitySystem {
     return this.entities.some((e) => {
       if (e.kind === 'bot' || e.kind === 'bug' || e.brain.hp <= 0) return false;
       if (e.boss) return true;
+      if (e.mid) return e.mid.pack.awake && !e.mid.pack.leaving;
       const d = Math.hypot(e.body.x - p.x, e.body.z - p.z);
       return !['idle', 'stalk', 'fade', 'flee'].includes(e.brain.mode) && (d < 14 || (d < 60 && !!e.los));
     });
@@ -575,10 +658,17 @@ export class EntitySystem {
       const e = this.entities[i];
       if (e.burn) this.burning(e, step);
       // The cold: time runs slower for it (bosses feel it less).
-      const dt = e.chillT && e.chillT > 0 ? step * (e.boss ? 0.8 : 0.45) : step;
+      const dt = e.chillT && e.chillT > 0 ? step * (e.boss ? 0.8 : e.mid ? 0.65 : 0.45) : step;
       if (e.chillT) e.chillT = Math.max(0, e.chillT - step);
       if (e.boss) {
         if (!this.updateBossEntity(e, e.boss, dt)) {
+          disposeEntityMesh(e.mesh);
+          this.entities.splice(i, 1);
+        }
+        continue;
+      }
+      if (e.mid) {
+        if (!this.updateMid(e, e.mid, dt)) {
           disposeEntityMesh(e.mesh);
           this.entities.splice(i, 1);
         }
@@ -842,6 +932,7 @@ export class EntitySystem {
         this.lasers.delete(e);
       }
     this.bosses.updateHazards(dt);
+    this.mids.updateHazards(dt);
     this.updateCasts(dt);
     this.updateProjectiles(dt);
     this.updateShots(dt);
@@ -871,6 +962,7 @@ export class EntitySystem {
       if (e.brain.mode === 'flee' && e.brain.hp <= 0) continue;
       if (skip?.has(e)) continue;
       if (e.boss && (e.boss.ghost < 0.5 || e.boss.dodge > 0)) continue; // behind its veil, or slipping aside
+      if (e.mid && e.mid.sunk > 1.2) continue; // under the floor
       const b = e.body;
       // Into the model's frame: x = its right, z = its back (it faces -z).
       const yaw = e.mesh.rotation.y;
@@ -886,7 +978,7 @@ export class EntitySystem {
       const base = e.genome?.scale ?? 1;
       const k = e.mesh.scale.x / base;
       const ky = (e.mesh.scale.y || base) / base;
-      for (const hb of e.boss ? e.boss.def.hitboxes : e.genome ? e.genome.hitboxes : HITBOXES[e.kind]) {
+      for (const hb of e.boss ? e.boss.def.hitboxes : e.mid ? e.mid.def.hitboxes : e.genome ? e.genome.hitboxes : HITBOXES[e.kind]) {
         const d = (hb.d ?? hb.r) * k;
         const box: WBox = { minX: -hb.r * k - pad, maxX: hb.r * k + pad, minY: b.y + hb.y0 * ky - pad, maxY: b.y + hb.y1 * ky + pad, minZ: hb.f * k - d - pad, maxZ: hb.f * k + d + pad };
         const h = rayBox(lox, oy, loz, ldx, dy, ldz, box, max);
@@ -908,12 +1000,18 @@ export class EntitySystem {
     // (Off a body of gold it glances.)
     if (e.boss && e.boss.guard > 0) this.spark(at[0], at[1], at[2], 0xffe08a, 5);
     this.hidden = 0; // you give yourself away
+    if (e.brain.guard === 0) {
+      // (It turns everything aside from the front.)
+      this.spark(at[0], at[1], at[2], 0xd8e8f0, 3);
+      this.host.audio.impact(false, this.panTo(at[0], at[2]), Math.hypot(at[0] - this.host.player.x, at[2] - this.host.player.z));
+      return;
+    }
     const total = dmg * (head ? def.headMultiplier : 1) * this.might;
     const dead = hurt(e.brain, total);
     e.flash = 1;
     this.host.audio.impact(true, this.panTo(at[0], at[2]), Math.hypot(at[0] - this.host.player.x, at[2] - this.host.player.z));
     this.host.onHit(head, dead);
-    if (dead) this.host.onKilled(e.kind, { x: e.body.x, y: e.body.y, z: e.body.z }, e.name, e.genome, e.boss?.id);
+    if (dead) this.fell(e);
     this.spark(at[0], at[1], at[2], e.kind === 'bot' ? 0xffd890 : 0xa01010);
     this.perks(e, def, total, at);
   }
@@ -924,8 +1022,9 @@ export class EntitySystem {
   private perks(e: Entity, def: WeaponDef, dmg: number, at: [number, number, number], chain = true): void {
     const p = this.host.player;
     const alive = e.brain.hp > 0;
-    if (def.leech) this.host.onLeech(dmg * def.leech);
-    if (def.push && alive && !e.boss && e.kind !== 'giant') e.body.knock(e.body.x - p.x || 0.01, e.body.z - p.z, def.push * Math.min(1, dmg / 40), 1.5);
+    const drink = (def.leech ?? 0) + (e.kind === 'bot' ? 0 : this.drink);
+    if (drink) this.host.onLeech(dmg * drink);
+    if (def.push && alive && !e.boss && !e.mid && e.kind !== 'giant') e.body.knock(e.body.x - p.x || 0.01, e.body.z - p.z, def.push * Math.min(1, dmg / 40), 1.5);
     if (def.chill && alive) e.chillT = Math.max(e.chillT ?? 0, def.chill);
     if (def.burn && alive) {
       // Fresh hits add up: what is left of the old fire and the new one, over the full time again.
@@ -958,12 +1057,12 @@ export class EntitySystem {
 
   /** Damage without a shot: fire, a leap of lightning, a relic. */
   private wound(e: Entity, dmg: number, quiet = false): void {
-    if (e.brain.hp <= 0) return;
+    if (e.brain.hp <= 0 || e.brain.guard === 0) return;
     const dead = hurt(e.brain, dmg);
     if (!quiet) this.hidden = 0;
     e.flash = Math.max(e.flash, quiet ? 0.35 : 1);
     if (!quiet || dead) this.host.onHit(false, dead);
-    if (dead) this.host.onKilled(e.kind, { x: e.body.x, y: e.body.y, z: e.body.z }, e.name, e.genome, e.boss?.id);
+    if (dead) this.fell(e);
   }
 
   private burning(e: Entity, dt: number): void {
@@ -987,13 +1086,13 @@ export class EntitySystem {
 
   /** Every living enemy that a weapon can touch now. */
   private foes(): Entity[] {
-    return this.entities.filter((e) => e.brain.hp > 0 && e.brain.alpha > 0.3 && !(e.boss && (e.boss.ghost < 0.5 || e.boss.dodge > 0 || e.boss.dying >= 0)));
+    return this.entities.filter((e) => e.brain.hp > 0 && e.brain.alpha > 0.3 && !(e.boss && (e.boss.ghost < 0.5 || e.boss.dodge > 0 || e.boss.dying >= 0)) && !(e.mid && e.mid.sunk > 1.2));
   }
 
   /** Half-width of its body, and its height. */
   private bulk(e: Entity): { r: number; h: number } {
     if (e.boss) return { r: e.boss.def.body * 0.7, h: Math.max(...e.boss.def.hitboxes.map((h) => h.y1)) };
-    const boxes = e.genome?.hitboxes ?? HITBOXES[e.kind];
+    const boxes = e.genome?.hitboxes ?? e.mid?.def.hitboxes ?? HITBOXES[e.kind];
     return { r: Math.max(0, Math.max(...boxes.map((h) => h.r)) - 0.3), h: Math.max(...boxes.map((h) => h.y1)) };
   }
 
@@ -1074,14 +1173,14 @@ export class EntitySystem {
           spark: (x, y, z, c, size, life) => this.spark(x, y, z, c, size, life),
           player: p,
           foes: () => this.foes(),
-          see: (e) => ({ x: e.body.x, y: e.body.y, z: e.body.z, ...this.bulk(e), grounded: e.boss ? e.boss.y < 0.4 : e.body.grounded }),
+          see: (e) => ({ x: e.body.x, y: e.body.y, z: e.body.z, ...this.bulk(e), grounded: e.boss ? e.boss.y < 0.4 : e.mid ? !e.mid.def.flier : e.body.grounded }),
           hurt: (e, dmg, at, kx, kz, knock, up) => {
             this.spark(at[0], at[1], at[2], r.glow, 6, 0.3);
             this.wound(e, dmg * power * this.might);
-            if (knock && !e.boss && e.kind !== 'giant') e.body.knock(kx || 0.01, kz, knock, up);
+            if (knock && !e.boss && !e.mid && e.kind !== 'giant') e.body.knock(kx || 0.01, kz, knock, up);
           },
           tug: (e, dx, dz, v, step) => {
-            if (e.boss || e.kind === 'giant') return;
+            if (e.boss || e.mid || e.kind === 'giant') return;
             e.body.kx += dx * v * 6 * step;
             e.body.kz += dz * v * 6 * step;
           },
@@ -1443,7 +1542,7 @@ export class EntitySystem {
 
   /** Thrown away from (x, z) (negative: toward it) and up. Bosses and giants stand firm. */
   private shove(e: Entity, x: number, z: number, push: number, lift: number): void {
-    if ((!push && !lift) || e.boss || e.kind === 'giant' || e.kind === 'bot' || e.brain.hp <= 0) return;
+    if ((!push && !lift) || e.boss || e.mid || e.kind === 'giant' || e.kind === 'bot' || e.brain.hp <= 0) return;
     const s = Math.sign(push) || 1;
     e.body.knock((e.body.x - x || 0.01) * s, (e.body.z - z) * s, Math.abs(push), lift);
   }
@@ -1593,7 +1692,7 @@ export class EntitySystem {
       const k = 1 - d / radius;
       const dead = hurt(e.brain, damage * (0.25 + 0.75 * k));
       e.flash = 1;
-      if (dead) this.host.onKilled(e.kind, { x: e.body.x, y: e.body.y, z: e.body.z }, e.name, e.genome, e.boss?.id);
+      if (dead) this.fell(e);
       if (e.kind !== 'giant') e.body.knock(e.body.x - x || 0.01, e.body.z - z, knock * (0.4 + 0.6 * k), 3 + 4 * k);
     }
   }
@@ -1640,6 +1739,12 @@ export class EntitySystem {
       }
       this.host.onSelfBlast();
     }
+  }
+
+  /** Can someone on foot get from here to there in a straight line (walls aside)? */
+  walkable(x: number, y: number, z: number): boolean {
+    const p = this.host.player;
+    return this.reachable(p.x, p.y, p.z, x, y, z);
   }
 
   /** Rough reachability: ground all along the straight line, no big drops, hazards or invisible walls. */
@@ -2183,7 +2288,7 @@ export class EntitySystem {
       const de = this.gap(e, x, z);
       if (de >= BOULDER.radius || Math.abs(e.body.y - y) > 2.5) continue;
       e.flash = 1;
-      if (hurt(e.brain, BOULDER.damage)) this.host.onKilled(e.kind, { x: e.body.x, y: e.body.y, z: e.body.z }, e.name, e.genome, e.boss?.id);
+      if (hurt(e.brain, BOULDER.damage)) this.fell(e);
       e.body.knock(e.body.x - x || 0.01, e.body.z - z, BOULDER.knock, 3);
     }
   }
@@ -2319,7 +2424,7 @@ export class EntitySystem {
           if (e.brain.hp <= 0 || (s.owner === 'witch' && e.kind === 'witch')) continue;
           if (this.gap(e, s.x, s.z) >= s.radius || Math.abs(e.body.y - s.y) > 3) continue;
           if (s.def) this.damage(e, s.def, s.damage, false, [e.body.x, e.body.y + 1, e.body.z]);
-          else if (hurt(e.brain, s.damage)) this.host.onKilled(e.kind, { x: e.body.x, y: e.body.y, z: e.body.z }, e.name, e.genome, e.boss?.id); // counts like every other kill
+          else if (hurt(e.brain, s.damage)) this.fell(e); // counts like every other kill
           if (s.stun > 0) e.brain.stunT = Math.max(e.brain.stunT, s.stun);
         }
       } else {
@@ -2406,12 +2511,14 @@ export class EntitySystem {
     if (h?.entity) {
       const e = h.entity;
       this.hidden = 0;
+      if (e.brain.guard === 0) return end;
+      if (this.drink && e.kind !== 'bot') this.host.onLeech(def.damage * dt * this.drink);
       const dead = hurt(e.brain, def.damage * dt * (h.head ? def.headMultiplier : 1) * this.might);
       e.flash = Math.max(e.flash, 0.6);
       this.laserHitT -= dt;
       if (dead) {
         this.host.onHit(h.head, true);
-        this.host.onKilled(e.kind, { x: e.body.x, y: e.body.y, z: e.body.z }, e.name, e.genome, e.boss?.id);
+        this.fell(e);
       } else if (this.laserHitT <= 0) {
         // A hit marker now and then while it burns (not every frame).
         this.laserHitT = 0.15;

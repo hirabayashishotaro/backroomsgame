@@ -29,6 +29,8 @@ import { LECTURE_T, LectureEnding, type Slide } from './world/lectureEnding';
 import { ModelViewer } from './ui/modelViewer';
 import { shadeLook } from './entities/bossShade';
 import { BOSS_IDS, bossDef, DEADLY, bossKey, bossOf, type BossId } from './entities/bossDefs';
+import { findSpot, MID_TIME, midKey, pickMid, type MidId } from './entities/midDefs';
+import { PASSIVE, PASSIVE_IDS, PASSIVES, passiveOf, type PassiveId } from './abilities/passiveDefs';
 import type { Ball, Boss, Side } from './entities/bossSystem';
 import { creatureMesh } from './entities/creature';
 import { disposeEntityMesh } from './entities/models';
@@ -216,6 +218,9 @@ const SUPPLY_FIRST = 8;
 const SUPPLY_MAX = 3;
 const SLOT_ACTIONS: Action[] = ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7', 'slot8'];
 
+/** How fast you act while a clock-headed doctor has hold of your time. */
+const SLOWED = 0.55;
+
 export class Game {
   readonly settings: Settings;
   private renderer: THREE.WebGLRenderer;
@@ -381,21 +386,37 @@ export class Game {
         }
         return felt === 'met';
       },
-      onSeen: (kind, name, genome, boss) => {
+      onMidHit: (dmg, from, name, ball) => {
+        const felt = this.takeBlow(dmg, from, ball);
+        if (felt === 'full') {
+          this.audio.hurt();
+          this.hud.hurtFlash();
+          if (dmg >= 20) this.hud.message(t('msg.caught', { name }), 2);
+        }
+        return felt;
+      },
+      onSlow: (s) => {
+        if (this.unhurtT > 0 || this.abilities.on.ward > 0) return;
+        this.slowT = s;
+        this.audio.bossNote('whale', 98, 1.6, 0, 2);
+      },
+      onInk: (s) => (this.inkT = s),
+      onSeen: (kind, name, genome, boss, mid) => {
         if (this.bossTest) return; // a developer's fight leaves no record
         // The journal remembers it for this level, and the bestiary keeps its model.
-        const key = boss ? bossKey(boss) : genome ? 'chimera:' + genome.seed : kind;
+        const key = boss ? bossKey(boss) : mid ? midKey(mid) : genome ? 'chimera:' + genome.seed : kind;
         const c = { key, kind, name: name ?? ENTITIES[kind].name, genome };
         this.bestiary.meet({ id: this.level.id, title: this.level.title }, c);
         if (this.journal.meet(this.level.id, c)) this.hud.message(t('entity.seen', { name: c.name }), 2.5);
       },
-      onKilled: (kind, at, name, genome, boss) => {
+      onKilled: (kind, at, name, genome, boss, mid) => {
         if (kind === 'bot') return this.onBotDown();
         this.hud.message(t('entity.killed', { name: name ?? ENTITIES[kind].name }), 2);
         if (kind === 'boss') this.onBossDown(name ?? ENTITIES.boss.name, boss);
         if (this.bossTest) return;
+        if (mid) this.onMidDown(mid);
         // Defeated without having been looked at: it still goes into the bestiary.
-        const key = boss ? bossKey(boss) : genome ? 'chimera:' + genome.seed : kind;
+        const key = boss ? bossKey(boss) : mid ? midKey(mid) : genome ? 'chimera:' + genome.seed : kind;
         const c = { key, kind, name: name ?? ENTITIES[kind].name, genome };
         this.journal.meet(this.level.id, c);
         this.journal.defeat(key);
@@ -445,6 +466,10 @@ export class Game {
       startBoss: () => this.startBossTest(),
       enterArena: () => this.enterArena(),
       spawn: (kind) => this.labSpawn(kind),
+      spawnMid: (id) => {
+        const [x, z] = this.labSpot();
+        this.ents.spawnMid(id, x, 0, z);
+      },
       clearEntities: () => this.ents.clear(),
       refillWeapons: () => this.labRefill(),
       randomGuns: () => this.labRandomGuns(),
@@ -480,6 +505,7 @@ export class Game {
       ],
       keys: [this.keyOf('ability1'), this.keyOf('ability2')],
       owned: this.ownedAbilities(),
+      passives: isDevUnlocked() || this.inArena || this.bossTest ? PASSIVE_IDS : this.profile.data.passives,
     }), (before, now) => this.abilities.swapped(before, now));
     this.vaultScreen = new VaultScreen(container, this.inventory, this.profile, (id, taken) => {
       if (taken) this.arsenal.gainWeapon(id as Extract<ItemId, WeaponId>);
@@ -1072,11 +1098,16 @@ export class Game {
   }
 
   /** Spawn an entity the chosen distance ahead (kept inside the hall). */
-  private labSpawn(kind: EntityKind): void {
+  private labSpot(): [number, number] {
     const d = this.lab.options.distance;
     const lim = ARENA_HALF - 1.5;
     const x = Math.max(-lim, Math.min(lim, this.player.x + this.player.dirX * d));
     const z = Math.max(-lim, Math.min(lim, this.player.z + this.player.dirZ * d));
+    return [x, z];
+  }
+
+  private labSpawn(kind: EntityKind): void {
+    const [x, z] = this.labSpot();
     this.ents.spawnAt(kind, x, 0, z, kind === 'chimera' ? this.labChimera() : undefined);
   }
 
@@ -1127,7 +1158,7 @@ export class Game {
         ? this.ents.entities.map((e) => ({
             kind: e.kind,
             name: e.name,
-            mode: e.boss ? this.bossDoing(e.boss) : e.brain.mode,
+            mode: e.mid ? (e.mid.stun > 0 ? 'stagger' : e.mid.pack.move ? 'attack' : e.mid.pack.awake ? 'chase' : 'idle') : e.boss ? this.bossDoing(e.boss) : e.brain.mode,
             hp: e.brain.hp,
             maxHp: e.maxHp,
             dist: Math.hypot(e.body.x - this.player.x, e.body.z - this.player.z),
@@ -1300,6 +1331,8 @@ export class Game {
     // Big random entities only where the giant can go; they borrow the traits of entities that do not live here.
     this.chimeras = chimeraSpecies(this.level.id, { giant: giantAllowed(this.level.id, open), exclude: this.entityTable.filter((k) => k !== 'chimera') });
     this.director?.reset(this.entityTable.length > 0);
+    this.midWait(MID_TIME.first);
+    this.slowT = this.inkT = 0;
     if (this.history[this.history.length - 1] !== this.level.id) this.history.push(this.level.id);
     if (this.started) this.audio.setAmbience(this.level.ambience);
     // The second ending: the hall, its audience, you at the lectern (built once the origin is set).
@@ -1602,6 +1635,31 @@ export class Game {
     if (!isDevUnlocked() && !this.inArena && !this.bossTest) return mine;
     const all = allAbilities();
     return [...all, ...mine.filter((id) => !all.includes(id))];
+  }
+
+  /** The passives worn, at work. */
+  private updatePassives(dt: number): void {
+    const on = (id: PassiveId) => this.profile.data.worn.includes(id);
+    const p = this.player;
+    this.slowT = Math.max(0, this.slowT - dt);
+    this.inkT = Math.max(0, this.inkT - dt);
+    p.gift.hover = on('hover');
+    p.gift.wall = on('wallwalk');
+    p.pace = (on('swift') ? PASSIVE.swift : 1) * (this.slowT > 0 ? SLOWED : 1);
+    this.ents.drink = on('siphon') ? PASSIVE.siphon : 0;
+    this.hud.veil('slow', Math.min(1, this.slowT * 2));
+    this.hud.veil('ink', Math.min(0.94, this.inkT / 1.2));
+  }
+
+  /** A mid-boss fell: what it could do is yours. */
+  private onMidDown(mid: MidId): void {
+    if (this.inArena) return;
+    const id = passiveOf(mid);
+    if (!this.profile.gain(id)) return;
+    this.audio.bossNote('bell', 440, 1.4, 0, 4);
+    this.audio.bossNote('bell', 659, 1.8, 0, 4);
+    this.hud.showBanner(t('passive.got', { name: PASSIVES[id].name }), PASSIVES[id].desc);
+    this.hud.message(t(this.profile.data.worn.includes(id) ? 'passive.worn' : 'passive.swap'), 6);
   }
 
   /** Echoes of bosses take a moment to build: before they are needed. */
@@ -1974,7 +2032,9 @@ export class Game {
   /** Blades, axes and fists: the buttons become moves (weapons/meleeMoves.ts), and the moves happen. */
   private updateMelee(dt: number, active: boolean, id: WeaponId | null): void {
     const f = this.fighter;
-    const def = id ? weaponOf(id) : null;
+    let def = id ? weaponOf(id) : null;
+    if (id === 'fist' && this.profile.data.worn.includes('fists')) def = { ...def!, damage: def!.damage * PASSIVE.fists };
+    if (this.slowT > 0) dt *= SLOWED;
     const v = this.viewmodel;
     const cls = id && meleeClass(id);
     this.updateParry(dt);
@@ -2543,7 +2603,7 @@ export class Game {
       if (held && isRelic(held)) this.ents.readyRelic(held);
       this.fighter.reset();
     }
-    this.arsenal.update(dt);
+    this.arsenal.update(this.slowT > 0 ? dt * SLOWED : dt);
     // (Raised to guard, any gun is aimed; a few have sights to look through even when the gauge is empty.)
     const aiming = active && !!id && !cls && (this.fighter.guarding || (!!(held0?.sights || held0?.scope) && this.input.isDown('aim')));
     this.adsT += ((aiming ? 1 : 0) - this.adsT) * Math.min(1, dt * 14);
@@ -2774,11 +2834,74 @@ export class Game {
     this.hud.message(t('msg.relic', { name: itemOf(id).name }), 6);
   }
 
+  /** Slowed, blinded by ink: seconds left. */
+  private slowT = 0;
+  private inkT = 0;
+  /** Mid-bosses: seconds until one looks for a wide place, the one on its way, the last one, failed searches. */
+  private midT = 60;
+  private midNext: { id: MidId; x: number; y: number; z: number; t: number } | null = null;
+  private midLast: MidId | null = null;
+  private midTries = 0;
+  private midBar = false;
+
+  private midWait(span: readonly [number, number]): void {
+    this.midT = (span[0] + this.rng.float() * (span[1] - span[0])) / DIFFICULTY[this.settings.difficulty].entity;
+    this.midNext = null;
+    this.midTries = 0;
+  }
+
+  /** Now and then a mid-boss, where there is room for one. */
+  private updateMids(dt: number, quiet: boolean): void {
+    const now = this.ents.midNow;
+    const bar = !!now && now.awake && !now.leaving;
+    if (bar) this.hud.bossBar(now.name, now.health);
+    else if (this.midBar) {
+      this.hud.bossBar(null);
+      if (now?.leaving) this.hud.subtitle(t('mid.gone'), 3);
+    }
+    this.midBar = bar;
+    if (now || !this.entityTable.length || this.inArena || this.bossTest) return;
+    const p = this.player;
+    if (this.midNext) {
+      const n = this.midNext;
+      if ((n.t -= dt) > 0) return;
+      this.midNext = null;
+      if (Math.hypot(n.x - p.x, n.z - p.z) > 45 || Math.hypot(n.x - p.x, n.z - p.z) < 3 || Math.abs(n.y - p.y) > 5) return void (this.midT = 4);
+      this.ents.spawnMid(n.id, n.x, n.y, n.z);
+      this.midLast = n.id;
+      this.midWait(MID_TIME.again);
+      return;
+    }
+    if ((this.midT -= dt) > 0 || quiet || this.ents.noticed) return;
+    this.midT = 0.2;
+    this.midTries++;
+    const abyss = !!this.level.groundless;
+    // (A shaft or a gallery with no wide floor anywhere: one that flies, in the open air of it.)
+    const air = abyss || (this.midTries > 40 && this.midTries % 2 === 0);
+    const id = pickMid(() => this.rng.float(), air, this.midLast);
+    const spot = findSpot(this.world, p, air, () => this.rng.float(), (x, y, z) => {
+      if (this.isSafeSpot(x, z) || (this.level.lava && y <= this.level.lava.y + 0.05)) return false;
+      if (!air && !this.ents.walkable(x, y, z)) return false;
+      // In sight of where you are, if it can be.
+      if (!air && this.midTries > 25) return true;
+      const [dx, dy, dz] = [x - p.x, y + 0.2 - p.y, z - p.z];
+      const l = Math.hypot(dx, dy, dz);
+      return this.rayWorld(p.x, p.y + 1.5, p.z, dx / l, dy / l, dz / l, l) === null;
+    }, 20, air && !abyss);
+    if (!spot) return;
+    this.midNext = { id, ...spot, t: 3 };
+    this.flickerT = 3;
+    this.audio.humDip(2.5);
+    this.audio.bossNote('whale', 110, 2.4, 0, 12);
+    this.hud.subtitle(t('omen.mid.' + id), 3.5);
+  }
+
   private updateEntities(dt: number): void {
     this.updateRelic(dt);
     const tune = { rate: DIFFICULTY[this.settings.difficulty].entity, maxActive: this.settings.difficulty === 'hard' ? 4 : this.settings.difficulty === 'easy' ? 2 : 3 };
     const safe = this.isSafeSpot(this.player.x, this.player.z) || !!this.transition;
-    const ev = this.director.update(dt, this.entityTable, this.ents.active, { ...tune, chimeraWeight: isHandTable(this.level.id) ? CHIMERA_HAND_WEIGHT : 1 }, safe);
+    const ev = this.director.update(dt, this.entityTable, this.midNext || this.ents.midNow ? 99 : this.ents.active, { ...tune, chimeraWeight: isHandTable(this.level.id) ? CHIMERA_HAND_WEIGHT : 1 }, safe);
+    this.updateMids(dt, safe);
     if (ev?.type === 'omen') {
       // Always a warning first (SPEC §7.1): a sound, flickering lights, the hum faltering.
       this.flickerT = 3;
@@ -3338,7 +3461,8 @@ export class Game {
       // You run whenever you go forward and have the breath for it (not crouched, guarding or aiming).
       running = forward > 0.6 && this.stats.canRun && !crouch && !this.fighter.guarding && this.adsT < 0.5;
       this.ensureGround();
-      this.player.step(dt, { forward, strafe: r, sprint: running, crouch, jump: this.input.wasPressed('jump') }, this.world);
+      this.updatePassives(dt);
+      this.player.step(dt, { forward, strafe: r, sprint: running, crouch, jump: this.input.wasPressed('jump'), hold: this.input.isDown('jump') }, this.world);
       // Hard landings hurt (water breaks the fall).
       const inWater = this.player.landingSpeed < -4 && this.zoneAt(this.player.x, this.player.z, 'water');
       if (inWater) {
@@ -3349,7 +3473,7 @@ export class Game {
       if (this.blastAirborne && this.player.landingSpeed < -4) this.player.landingSpeed = -4.01; // rocket jump: no fall damage
       if (this.blastAirborne && this.player.grounded && this.blastT > 0.25) this.blastAirborne = false;
       if (this.player.landingSpeed < -11) {
-        this.stats.damage((-this.player.landingSpeed - 11) * 6);
+        this.stats.damage((-this.player.landingSpeed - 11) * 6 * (this.profile.data.worn.includes('softfall') ? PASSIVE.softfall : 1));
         this.audio.footstep(1.8, this.level.footstep);
         this.hud.message(t('msg.hardLanding'), 1.5);
       } else if (this.player.landingSpeed < -4) this.audio.footstep(1.2, this.level.footstep);
@@ -3363,7 +3487,7 @@ export class Game {
     if (this.started && !overlay && !ending && this.deadTimer <= 0 && !this.transition) {
       const cause = this.stats.update(dt, {
         running: running && this.player.speed > 1,
-        drainMul: this.level.drainMul,
+        drainMul: this.level.drainMul * (this.profile.data.worn.includes('calm') ? PASSIVE.calm : 1),
         difficulty: s.difficulty,
       });
       if (cause) this.die(cause);

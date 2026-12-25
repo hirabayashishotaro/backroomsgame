@@ -180,6 +180,7 @@ export function think(b: BrainState, p: Perception, dt: number): Decision {
   switch (b.kind) {
     case 'chimera':
     case 'boss':
+    case 'mid':
       return { speed: def.walk, gone: false };
     case 'smiler': {
       // Hold its gaze and back away: it fades. Turn and run: it gives chase.

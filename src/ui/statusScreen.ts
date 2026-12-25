@@ -1,6 +1,7 @@
 /** Your state and your abilities (from the ESC menu): pick one of the two places, then what goes into it. */
 import { abilityOf, BASE_ABILITIES, type AbilityId } from '../abilities/abilityDefs';
-import { abilityIcon } from '../abilities/abilityIcons';
+import { abilityIcon, passiveIcon } from '../abilities/abilityIcons';
+import { PASSIVE_IDS, PASSIVES, type PassiveId } from '../abilities/passiveDefs';
 import type { Profile } from '../systems/profile';
 import { t } from './i18n';
 
@@ -26,6 +27,9 @@ const CSS = `
 .sx-ab b { font-weight: 400; font-size: 14px; }
 .sx-ab small { display: block; font-size: 11px; opacity: 0.65; line-height: 1.5; margin-top: 1px; }
 .sx-em { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 2px solid; display: flex; align-items: center; justify-content: center; font-size: 20px; background: rgba(0,0,0,0.5); padding: 5px; box-sizing: border-box; }
+.sx-tabs { display: flex; gap: 6px; margin: 0 0 10px; }
+.sx-tabs button { padding: 7px 20px; background: #1d1a0c; border: 1px solid #4d4420; }
+.sx-tabs button.on { background: #3a3315; border-color: #f3dc7a; }
 .sx-foot { display: flex; gap: 8px; margin-top: 12px; }
 .sx-foot button { padding: 9px 18px; background: #c8b35c; color: #1a1606; border: none; }
 .sx-foot button.quiet { background: #1d1a0c; color: #e9dfae; border: 1px solid #4d4420; }
@@ -41,12 +45,14 @@ export interface StatusInfo {
   keys: [string, string];
   /** Everything you may choose. */
   owned: AbilityId[];
+  passives: PassiveId[];
 }
 
 export class StatusScreen {
   private root = document.createElement('div');
   private panel = document.createElement('div');
   private slot: 0 | 1 = 0;
+  private tab: 'ability' | 'passive' = 'ability';
   private onClose: () => void = () => {};
   /** What was at the ready when this was opened (trying things out and putting them back costs nothing). */
   private before: Array<AbilityId | null> = [];
@@ -94,11 +100,24 @@ export class StatusScreen {
   }
 
   private render(): void {
-    const { lines, keys, owned } = this.info();
+    const { lines, keys, owned, passives } = this.info();
+    const wearing = this.tab === 'passive';
     const equip = this.profile.data.equip;
     const scroll = this.panel.querySelector('.sx-list')?.scrollTop ?? 0;
     this.panel.innerHTML = '';
     this.panel.appendChild(this.el('h2', '', t('status.title')));
+    const tabs = this.el('div', 'sx-tabs');
+    for (const id of ['ability', 'passive'] as const) {
+      const b = this.el('button', this.tab === id ? 'on' : '', t('status.tab.' + id)) as HTMLButtonElement;
+      b.onclick = () => {
+        this.tab = id;
+        this.slot = 0;
+        this.panel.querySelector('.sx-list')?.scrollTo(0, 0);
+        this.render();
+      };
+      tabs.appendChild(b);
+    }
+    this.panel.appendChild(tabs);
     const top = this.el('div', 'sx-top');
     const stat = this.el('div', 'sx-stat');
     for (const [k, v] of lines) {
@@ -107,6 +126,7 @@ export class StatusScreen {
       stat.appendChild(row);
     }
     top.appendChild(stat);
+    if (wearing) return this.renderPassives(top, passives);
     for (const i of [0, 1] as const) {
       const a = equip[i] && abilityOf(equip[i]!);
       const b = this.el('button', 'sx-slot' + (this.slot === i ? ' on' : '')) as HTMLButtonElement;
@@ -150,16 +170,64 @@ export class StatusScreen {
     if (!bosses.length) list.append(this.el('h3', '', t('status.sect.boss', { n: 0 })), this.el('small', '', t('status.from.boss')));
     this.panel.appendChild(list);
     list.scrollTop = scroll;
+    this.foot(t('status.clear', { n: this.slot + 1 }), () => this.profile.ready(this.slot, null));
+  }
 
+  private foot(off: string, take: () => void): void {
     const foot = this.el('div', 'sx-foot');
     const close = this.el('button', '', t('settings.close')) as HTMLButtonElement;
     close.onclick = () => this.hide();
-    const clear = this.el('button', 'quiet', t('status.clear', { n: this.slot + 1 })) as HTMLButtonElement;
+    const clear = this.el('button', 'quiet', off) as HTMLButtonElement;
     clear.onclick = () => {
-      this.profile.ready(this.slot, null);
+      take();
       this.render();
     };
     foot.append(close, clear);
     this.panel.appendChild(foot);
+  }
+
+  /** Passives: two places as well, always at work, changed at will. */
+  private renderPassives(top: HTMLElement, owned: PassiveId[]): void {
+    const { worn } = this.profile.data;
+    const badge = (id: PassiveId | null, known = true) => {
+      const e = this.el('div', 'sx-em', known ? '' : '?');
+      if (id && known) e.innerHTML = passiveIcon(id);
+      e.style.borderRadius = '10px';
+      e.style.borderColor = e.style.color = id && known ? hex(PASSIVES[id].color) : '#5a5030';
+      return e;
+    };
+    for (const i of [0, 1] as const) {
+      const a = worn[i] && PASSIVES[worn[i]!];
+      const b = this.el('button', 'sx-slot' + (this.slot === i ? ' on' : '')) as HTMLButtonElement;
+      const tx = document.createElement('div');
+      tx.append(this.el('small', '', t('status.wear', { n: i + 1 })), this.el('div', '', a ? a.name : t('status.empty')), this.el('small', '', a ? a.desc : ''));
+      b.append(badge(worn[i]), tx);
+      b.onclick = () => {
+        this.slot = i;
+        this.render();
+      };
+      top.appendChild(b);
+    }
+    this.panel.append(top, this.el('h3', '', t('status.pickPassive', { n: this.slot + 1 })), this.el('small', '', t('status.passiveNote')));
+    const list = this.el('div', 'sx-list');
+    list.style.marginTop = '12px';
+    const grid = this.el('div', 'sx-grid');
+    for (const id of PASSIVE_IDS) {
+      const have = owned.includes(id);
+      const at = worn.indexOf(id);
+      const b = this.el('button', 'sx-ab' + (at >= 0 ? ' on' : '')) as HTMLButtonElement;
+      b.disabled = !have;
+      const tx = document.createElement('div');
+      tx.append(this.el('b', '', have ? PASSIVES[id].name + (at >= 0 ? `  [${at + 1}]` : '') : '？？？'), this.el('small', '', have ? PASSIVES[id].desc : t('status.from.mid')));
+      b.append(badge(id, have), tx);
+      b.onclick = () => {
+        this.profile.wear(this.slot, id);
+        this.render();
+      };
+      grid.appendChild(b);
+    }
+    list.appendChild(grid);
+    this.panel.appendChild(list);
+    this.foot(t('status.clearPassive', { n: this.slot + 1 }), () => this.profile.wear(this.slot, null));
   }
 }

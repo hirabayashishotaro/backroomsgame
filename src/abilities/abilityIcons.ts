@@ -2,6 +2,7 @@
  * The emblem of every ability, drawn (user design: no writing). Pure SVG text
  * in a 48 x 48 box, all in `currentColor`; each shows what the technique does.
  */
+import type { PassiveId } from './passiveDefs';
 import { bossPart, type AbilityId, type BaseAbility } from './abilityDefs';
 
 // --- strokes and shapes ---
@@ -87,6 +88,18 @@ const BASE: Record<BaseAbility, string> = {
   skystep: at(24, 17, arrow, 0, 1.15) + s('M22 31Q10 28 6 34Q14 40 22 37M26 31Q38 28 42 34Q34 40 26 37', 2.6),
   starfall: at(33, 32, star, 0, 1.2) + at(15, 26, star, 0, 0.8) + at(29, 13, star, 0, 0.6) + s('M26 22L18 8M10 18L6 9M25 7L23 3', 2.2, 0.65),
 };
+
+/** The passives (no ring of time about them: always at work). */
+const PASSIVE_ART: Record<PassiveId, string> = {
+  hover: at(24, 17, man, 0, 1) + s('M10 38Q17 33 24 38T38 38', 2.6) + s('M15 44Q20 41 24 44T33 44', 2, 0.6) + ring(24, 7, 6.6, 1.8, 0.7),
+  wallwalk: f('M38 4H46V44H38Z', 0.8) + at(24, 27, runner, -52, 0.95) + s('M34 10V22M34 28V38', 2, 0.6) + at(11, 11, arrow, 0, 0.55),
+  siphon: f('M30 6Q41 20 30 27Q19 20 30 6Z') + s('M22 30Q13 32 13 41M7 35L13 42L19 35', 3) + s('M37 30V40M32 35H42', 3),
+  swift: f('M8 30V19Q14 24 20 17L31 27Q42 28 43 34V36H8Z') + s('M8 41H43', 3) + s('M4 12H15M2 18H6', 2, 0.6) + '<path d="M20 22L24 26M25 20L29 24" stroke="#0a0904" stroke-width="2"/>',
+  softfall: at(24, 12, man, 0, 0.8) + s('M24 27V33M20 30L24 34L28 30', 2.4) + f('M8 42Q8 35 15 36Q18 32 24 35Q30 32 33 36Q40 35 40 42Z'),
+  calm: f('M24 42Q5 28 8 16Q12 6 24 15Q36 6 40 16Q43 28 24 42Z', 0.4) + s('M4 26H15L19 20L24 32L28 26H44', 2.8),
+  fists: at(15, 25, f('M-8 8Q-9 -3 -4 -5V-11Q0 -14 2 -9L6 -8Q9 -3 9 4Q5 11 -3 11Z'), -8, 1.05) + at(34, 25, f('M8 8Q9 -3 4 -5V-11Q0 -14 -2 -9L-6 -8Q-9 -3 -9 4Q-5 11 3 11Z'), 8, 1.05) + s('M24 4V10M16 5L18 10M32 5L30 10', 2.2, 0.7),
+};
+export const passiveIcon = (id: PassiveId): string => `<svg viewBox="0 0 48 48" width="100%" height="100%" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${PASSIVE_ART[id]}</svg>`;
 
 /** The bosses' own techniques, then those random bosses share. */
 const MOVES: Record<string, string> = {

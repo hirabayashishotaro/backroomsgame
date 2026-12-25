@@ -5,6 +5,7 @@
  */
 import { ALL_ENTITIES, ENTITIES, type EntityKind } from '../entities/entityDefs';
 import { BOSSES, BOSS_IDS, bossDef, isRandomBoss, type BossId } from '../entities/bossDefs';
+import { MID_IDS, MIDS, type MidId } from '../entities/midDefs';
 import { ARENA_THEMES, type ArenaTheme } from '../levels/hand/bossArena';
 import { relicMoves } from '../weapons/relicDefs';
 import type { RelicId } from '../weapons/weaponDefs';
@@ -36,6 +37,7 @@ export interface LabCallbacks {
   startBoss: () => void;
   enterArena: () => void;
   spawn: (kind: EntityKind) => void;
+  spawnMid: (id: MidId) => void;
   clearEntities: () => void;
   refillWeapons: () => void;
   /** Eight new random weapons; one boss's keepsake. */
@@ -201,6 +203,22 @@ export class CombatLab {
       });
     }
     p.appendChild(grid);
+
+    this.heading(t('lab.mid'));
+    const mids = document.createElement('div');
+    mids.className = 'lab-grid';
+    for (const id of MID_IDS)
+      this.btn(mids, MIDS[id].name, MIDS[id].hint, () => {
+        this.hide();
+        if (!this.cb.inArena()) this.cb.enterArena();
+        // (On its own, not in the crowd.)
+        this.options.endless = 0;
+        this.changed();
+        this.cb.clearEntities();
+        this.cb.spawnMid(id);
+        this.cb.resume();
+      });
+    p.appendChild(mids);
 
     this.heading(t('lab.distance'));
     const drow = document.createElement('div');

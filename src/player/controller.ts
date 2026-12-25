@@ -1,4 +1,5 @@
 /** First-person movement with collision, stepping, jumping and falling (renderer-independent). */
+import { PASSIVE } from '../abilities/passiveDefs';
 import { ceilingHeight, groundHeight, rectCeiling, resolveCylinder, type FloorRect, type WBox } from '../world/collision';
 
 export interface MoveInput {
@@ -7,6 +8,8 @@ export interface MoveInput {
   sprint: boolean;
   crouch: boolean;
   jump: boolean;
+  /** The jump key is held down (passives: hovering). */
+  hold?: boolean;
   /** Exact speed (m/s) instead of walk/run/crouch (used by entities). */
   speed?: number;
 }
@@ -57,6 +60,63 @@ export class PlayerController {
 
   /** How much faster you move for now (an ability). */
   haste = 1;
+  /** The same from passives and from what slows you. */
+  pace = 1;
+  /** Passives at work: hanging in the air, climbing and leaping off walls. */
+  gift = { hover: false, wall: false };
+  /** What is left of them on this leap (whole again on the ground). */
+  air = { hover: PASSIVE.hover, climb: PASSIVE.climbTime, kicks: PASSIVE.kicks };
+  /** What they are doing now. */
+  aloft: 'hover' | 'climb' | null = null;
+
+  /** The way out of a wall within reach of the body, or null (towards (dx, dz) only, if given). */
+  private touchWall(world: WorldQuery, dx = 0, dz = 0): [number, number] | null {
+    let best: [number, number] | null = null;
+    let near = PLAYER_RADIUS + 0.22;
+    for (const b of world.boxes(this.x, this.z) as Array<WBox & { invisible?: boolean }>) {
+      if (b.invisible || b.maxY < this.y + 0.1 || b.minY > this.y + 1.2 || b.maxY - b.minY < 0.3) continue;
+      const ex = this.x - Math.max(b.minX, Math.min(this.x, b.maxX));
+      const ez = this.z - Math.max(b.minZ, Math.min(this.z, b.maxZ));
+      const d = Math.hypot(ex, ez);
+      if (d < 0.01 || d >= near || ((dx || dz) && (ex * dx + ez * dz) / d > -0.5)) continue;
+      near = d;
+      best = [ex / d, ez / d];
+    }
+    return best;
+  }
+
+  /** In the air: climb the wall you push against, leap off one, or hang there while jump is held. */
+  private gifts(dt: number, input: MoveInput, world: WorldQuery, mx: number, mz: number): void {
+    this.aloft = null;
+    if (this.grounded) {
+      this.air = { hover: PASSIVE.hover, climb: PASSIVE.climbTime, kicks: PASSIVE.kicks };
+      return;
+    }
+    if (this.rush.t > 0) return;
+    const { air, gift } = this;
+    if (gift.wall && input.jump && air.kicks > 0) {
+      const n = this.touchWall(world);
+      if (n) {
+        air.kicks--;
+        this.kx = n[0] * 5;
+        this.kz = n[1] * 5;
+        this.vy = JUMP_SPEED;
+        return;
+      }
+    }
+    const l = Math.hypot(mx, mz);
+    if (gift.wall && air.climb > 0 && l > 1e-4 && this.vy < PASSIVE.climb + 0.01 && Math.hypot(this.kx, this.kz) < 2 && this.touchWall(world, mx / l, mz / l)) {
+      air.climb -= dt;
+      this.vy = PASSIVE.climb + GRAVITY * dt;
+      this.aloft = 'climb';
+      return;
+    }
+    if (gift.hover && input.hold && air.hover > 0 && this.vy < 0.6) {
+      air.hover -= dt;
+      this.vy += -this.vy * Math.min(1, dt * 9) + GRAVITY * dt;
+      this.aloft = 'hover';
+    }
+  }
   /** Thrown along at a steady speed (a lunge): walking has no say until it ends. */
   private rush = { x: 0, y: 0, z: 0, t: 0 };
 
@@ -106,7 +166,7 @@ export class PlayerController {
       fx /= len;
       sx /= len;
     }
-    const spd = input.speed ?? (input.crouch ? CROUCH : input.sprint && fx > 0 ? RUN : WALK) * this.haste;
+    const spd = input.speed ?? (input.crouch ? CROUCH : input.sprint && fx > 0 ? RUN : WALK) * this.haste * this.pace;
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
     let mx = (-sin * fx + cos * sx) * spd * dt + this.kx * dt;
@@ -179,6 +239,7 @@ export class PlayerController {
     if (this.grounded) this.bobPhase += moved * 2.2;
 
     // Vertical
+    if (this.gift.hover || this.gift.wall) this.gifts(dt, input, world, -sin * fx + cos * sx, -cos * fx - sin * sx);
     const boxes = world.boxes(this.x, this.z);
     const terrainH = world.terrain ? world.terrain(this.x, this.z) : null;
     const withTerrain = (g: number, maxY: number) => (terrainH !== null && terrainH <= maxY && terrainH > g ? terrainH : g);

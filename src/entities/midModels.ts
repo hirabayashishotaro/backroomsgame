@@ -1,0 +1,353 @@
+/** The mid-bosses' bodies (they face -z): sculpted joints, moved by poses. */
+import * as THREE from 'three';
+import { mix, noise, Sculpt, sphere, lathe } from './bossSculpt';
+import type { MidId } from './midDefs';
+
+const basic = (color: number, o: THREE.MeshBasicMaterialParameters = {}) => new THREE.MeshBasicMaterial({ color, transparent: true, ...o });
+type P3 = [number, number, number];
+
+/** A joint with its parts, hung on `on`. */
+function hang(on: THREE.Object3D, name: string, at: P3, make: (s: Sculpt) => void, ambient = 0.62): THREE.Group {
+  const s = new Sculpt(ambient);
+  make(s);
+  const j = s.joint(name, at);
+  j.userData.home = at;
+  on.add(j);
+  return j;
+}
+
+function doctor(g: THREE.Group): void {
+  const COAT = 0xe9e6da;
+  const body = hang(g, 'body', [0, 0, 0], (s) => {
+    // The coat, open over a waistcoat, its tails hanging below.
+    s.add(lathe([[0.36, 0.42], [0.3, 0.75], [0.25, 1.0], [0.29, 1.3], [0.2, 1.46], [0.07, 1.5]], 22), (x, y, z) => (z < -0.1 && Math.abs(x) < 0.05 + (y - 0.4) * 0.1 ? (y > 0.9 ? 0x5a2c34 : 0x2c2c34) : mix(COAT, 0xbfb9a6, noise(x, y, z) * 0.35)), undefined, undefined, [1, 1, 0.72]);
+    for (let i = 0; i < 4; i++) s.add(sphere(0.02, 8, 6), 0xd8b050, [0, 0.98 + i * 0.09, -0.2]);
+    s.tube([[-0.13, 1.42, -0.1], [-0.12, 1.2, -0.22], [0, 1.1, -0.24], [0.12, 1.2, -0.22], [0.13, 1.42, -0.1]], 0.014, 0x30343a, 16, 6);
+    s.add(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 14), 0xc8ccd0, [0, 1.09, -0.25], [Math.PI / 2, 0, 0]);
+    s.limb([0, 1.46, 0], [0, 1.62, 0], 0.06, 0.05, 0x8a6a2c);
+  });
+  for (const sx of [-1, 1])
+    hang(body, sx < 0 ? 'legL' : 'legR', [sx * 0.12, 0.62, 0], (s) => {
+      s.limb([0, 0, 0], [sx * 0.02, -0.34, 0.05], 0.095, 0.075, 0x2c2c34).limb([sx * 0.02, -0.34, 0.05], [sx * 0.02, -0.6, 0.16], 0.075, 0.055, 0x26262e);
+      s.add(sphere(0.08, 12, 8), 0x15120f, [sx * 0.02, -0.65, 0.12], [0.7, 0, 0], [0.8, 0.7, 1.7]);
+    });
+  for (const sx of [-1, 1])
+    hang(body, sx < 0 ? 'armL' : 'armR', [sx * 0.27, 1.34, 0], (s) => {
+      s.add(sphere(0.1, 12, 9), COAT);
+      s.limb([0, 0, 0], [sx * 0.05, -0.3, -0.02], 0.09, 0.08, COAT).limb([sx * 0.05, -0.3, -0.02], [sx * 0.03, -0.56, -0.12], 0.085, 0.1, COAT);
+      s.add(sphere(0.1, 12, 10), 0xc9a06a, [sx * 0.03, -0.64, -0.15], undefined, [1, 0.95, 1.05]);
+      for (let i = 0; i < 4; i++) s.add(sphere(0.034, 8, 6), 0xb98e58, [sx * 0.03 - 0.06 + i * 0.04, -0.69, -0.23]);
+    });
+  // The clock that is its head.
+  const head = hang(body, 'head', [0, 1.86, 0], (s) => {
+    s.add(new THREE.CylinderGeometry(0.37, 0.37, 0.2, 36), 0x8a6424, undefined, [Math.PI / 2, 0, 0]);
+    s.add(new THREE.TorusGeometry(0.36, 0.045, 10, 40), 0xe0b04c, [0, 0, -0.1]);
+    s.add(new THREE.CylinderGeometry(0.325, 0.325, 0.02, 36), 0xf6eed6, [0, 0, -0.105], [Math.PI / 2, 0, 0]);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      s.add(new THREE.BoxGeometry(i % 3 ? 0.014 : 0.03, i % 3 ? 0.04 : 0.075, 0.012), 0x2a2018, [Math.sin(a) * 0.27, Math.cos(a) * 0.27, -0.122], [0, 0, -a]);
+    }
+    // Two bells and their hammer on top.
+    for (const sx of [-1, 1]) s.add(sphere(0.12, 16, 8), 0xe8bc58, [sx * 0.2, 0.4, 0], [0, 0, -sx * 0.5], [1, 0.75, 1]);
+    s.limb([0, 0.34, 0], [0, 0.5, 0], 0.016, 0.016, 0x5a4220).add(sphere(0.035, 8, 6), 0x5a4220, [0, 0.5, 0]);
+  });
+  hang(head, 'hour', [0, 0, -0.135], (s) => void s.add(new THREE.BoxGeometry(0.034, 0.17, 0.012), 0x201814, [0, 0.07, 0]), 1);
+  hang(head, 'minute', [0, 0, -0.15], (s) => void s.add(new THREE.BoxGeometry(0.02, 0.25, 0.01), 0x7a1c1c, [0, 0.11, 0]).add(sphere(0.026, 10, 8), 0x7a1c1c), 1);
+}
+
+function wheel(g: THREE.Group): void {
+  const body = hang(g, 'body', [0, 1.2, 0], () => {});
+  const rim = hang(body, 'rim', [0, 0, 0], (s) => {
+    s.add(new THREE.TorusGeometry(1.0, 0.13, 12, 44), (x, y, z) => mix(0x4a2a18, 0xd8582a, Math.pow(noise(x, y, z), 3) * 0.9), undefined, [0, Math.PI / 2, 0], [1.35, 1, 1]);
+    for (const sx of [-1, 1]) s.add(new THREE.TorusGeometry(0.94, 0.035, 8, 44), 0x2a2220, [sx * 0.13, 0, 0], [0, Math.PI / 2, 0]);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      s.limb([0, Math.cos(a) * 0.24, Math.sin(a) * 0.24], [0, Math.cos(a) * 0.92, Math.sin(a) * 0.92], 0.05, 0.04, 0x6a3c22, 7);
+      const b = a + 0.26;
+      s.add(sphere(0.045, 8, 6), 0x1c1816, [0.17, Math.cos(b) * 1.0, Math.sin(b) * 1.0]).add(sphere(0.045, 8, 6), 0x1c1816, [-0.17, Math.cos(b) * 1.0, Math.sin(b) * 1.0]);
+    }
+  });
+  void rim;
+  // The hub does not turn: an ember that watches you, on both sides and ahead.
+  const hub = hang(body, 'hub', [0, 0, 0], (s) => {
+    s.add(sphere(0.3, 22, 16), (x, y, z) => mix(0x3a1c12, 0x7a3418, noise(x, y, z)), undefined, undefined, [1.15, 1, 1]);
+    for (const sx of [-1, 1]) {
+      s.add(sphere(0.17, 16, 12), 0xffd070, [sx * 0.25, 0, -0.03], undefined, [0.6, 1, 1]);
+      s.add(sphere(0.08, 12, 8), 0x3a0c04, [sx * 0.34, 0, -0.07], undefined, [0.4, 1.5, 0.7]);
+    }
+  }, 0.85);
+  void hub;
+  const fire = new THREE.Group();
+  fire.name = 'fire';
+  // (Drop-shaped tongues, laid over one another so that they glow where they meet.)
+  const cone = lathe([[0.0, -0.14], [0.13, -0.05], [0.16, 0.08], [0.11, 0.3], [0.05, 0.55], [0, 0.8]], 9);
+  for (let i = 0; i < 54; i++) {
+    const a = (i / 54) * Math.PI * 2;
+    const f = new THREE.Mesh(cone, basic([0xff5a18, 0xff8a24, 0xffc850][i % 3], { opacity: [0.42, 0.36, 0.3][i % 3], depthWrite: false, blending: THREE.AdditiveBlending }));
+    f.position.set((i % 3) * 0.1 - 0.1, Math.cos(a) * 1.05, Math.sin(a) * 1.05);
+    f.userData.a = a;
+    fire.add(f);
+  }
+  body.add(fire);
+}
+
+function ghost(g: THREE.Group): void {
+  const CLOTH = (x: number, y: number, z: number) => mix(0x15141b, 0x2e2b3a, noise(x, y, z, 3) * 0.6 + Math.max(0, Math.sin(Math.atan2(z, x) * 9)) * 0.35);
+  const body = hang(g, 'body', [0, 0, 0], (s) => {
+    s.add(lathe([[0.66, 0.62], [0.52, 1.0], [0.42, 1.4], [0.4, 1.7], [0.24, 1.88], [0.1, 1.92]], 40), CLOTH, undefined, undefined, [1, 1, 0.78]);
+    // It ends in rags: nothing underneath.
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2;
+      const len = 0.28 + noise(i, 3, 5) * 0.42;
+      s.add(new THREE.ConeGeometry(0.12, len, 4), i % 2 ? 0x15141b : 0x232130, [Math.cos(a) * 0.62, 0.66 - len / 2, Math.sin(a) * 0.48], [Math.PI, 0, 0], [1, 1, 0.5]);
+    }
+    s.add(new THREE.TorusGeometry(0.27, 0.07, 8, 26), 0x2c2838, [0, 1.84, 0], [Math.PI / 2, 0, 0], [1.1, 0.85, 1]);
+    s.add(sphere(0.055, 10, 8), 0x8a8296, [0, 1.76, -0.27]);
+  }, 0.55);
+  hang(body, 'head', [0, 1.95, 0], (s) => {
+    s.add(new THREE.SphereGeometry(0.3, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.78), CLOTH, [0, 0.2, 0.03], [-0.35, 0, 0], [0.92, 1.12, 1.1]);
+    s.add(new THREE.ConeGeometry(0.16, 0.4, 12), CLOTH, [0, 0.42, 0.24], [1.15, 0, 0]);
+    // Inside the hood: dark, and two pale lights.
+    s.add(sphere(0.22, 18, 12), 0x040406, [0, 0.16, -0.12], undefined, [0.9, 1.15, 0.75]);
+  }, 0.6).add(
+    ...[-1, 1].map((sx) => {
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8).scale(1.3, 0.75, 0.6), basic(0xcfe8ff));
+      e.position.set(sx * 0.085, 0.2, -0.285);
+      e.rotation.z = sx * 0.3;
+      return e;
+    }),
+  );
+  for (const sx of [-1, 1])
+    hang(body, sx < 0 ? 'armL' : 'armR', [sx * 0.38, 1.64, 0], (s) => {
+      s.limb([0, 0, 0], [sx * 0.12, -0.5, -0.05], 0.13, 0.17, CLOTH, 12).limb([sx * 0.12, -0.5, -0.05], [sx * 0.12, -0.86, -0.12], 0.18, 0.27, CLOTH, 12);
+      for (let i = 0; i < 4; i++) {
+        const x = sx * 0.12 - 0.12 + i * 0.08;
+        s.tube([[x, -0.8, -0.14], [x * 1.1, -1.05, -0.2], [x * 1.15, -1.28, -0.1 - (i % 2) * 0.05]], 0.022, 0xd8d4e2, 7, 6);
+        s.add(new THREE.ConeGeometry(0.024, 0.2, 6), 0xf2f0fa, [x * 1.15, -1.36, -0.09 - (i % 2) * 0.05], [Math.PI, 0, 0]);
+      }
+    }, 0.55);
+}
+
+function dashman(g: THREE.Group): void {
+  const SKIN = 0xd99a68;
+  const skin = (x: number, y: number, z: number) => mix(SKIN, 0xbf7f50, noise(x, y, z) * 0.3);
+  const body = hang(g, 'body', [0, 0.92, 0], (s) => {
+    s.add(lathe([[0.13, 0], [0.155, 0.1], [0.14, 0.2], [0.2, 0.42], [0.2, 0.5], [0.07, 0.56]], 20), skin, undefined, undefined, [1.2, 1, 0.78]);
+    for (const sx of [-1, 1]) {
+      s.add(sphere(0.105, 14, 10), skin, [sx * 0.095, 0.4, -0.09], undefined, [1.05, 0.72, 0.6]);
+      for (let i = 0; i < 3; i++) s.add(sphere(0.045, 8, 6), skin, [sx * 0.045, 0.27 - i * 0.075, -0.115], undefined, [1, 0.75, 0.6]);
+      // The trunks: cut high at the sides.
+      s.add(sphere(0.13, 14, 10), 0xd42a34, [sx * 0.06, -0.01, 0.045], undefined, [0.95, 0.72, 0.9]);
+    }
+    s.add(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 20), 0xf4f0e4, [0, 0.055, 0], undefined, [1.14, 1, 0.8]);
+    s.add(new THREE.ConeGeometry(0.17, 0.2, 14), 0xd42a34, [0, -0.06, -0.03], [Math.PI, 0, 0], [1.1, 1, 0.75]);
+    s.limb([0, 0.5, 0], [0, 0.64, 0], 0.065, 0.06, skin);
+  });
+  // The running shoe that is its head, toe forward.
+  hang(body, 'head', [0, 0.62, 0], (s) => {
+    s.add(new THREE.BoxGeometry(0.24, 0.07, 0.66, 2, 1, 8), (_x, y) => (y < -0.005 ? 0xe85a20 : 0xf6f4ec), [0, 0.03, -0.09]);
+    s.add(sphere(0.12, 16, 10), 0xf6f4ec, [0, 0.05, -0.41], undefined, [1, 0.35, 0.6]);
+    s.add(sphere(0.13, 20, 14), (_x, _y, z) => (z < -0.4 ? 0xe85a20 : 0x2a6ad8), [0, 0.09, -0.32], undefined, [0.9, 0.75, 1.15]);
+    s.add(sphere(0.15, 20, 14), 0x2a6ad8, [0, 0.13, -0.1], undefined, [0.8, 0.95, 1.35]);
+    s.add(sphere(0.15, 20, 14), 0x2458b8, [0, 0.18, 0.1], undefined, [0.8, 1.25, 0.95]);
+    s.add(new THREE.TorusGeometry(0.1, 0.028, 8, 22), 0xf6f4ec, [0, 0.32, 0.09], [Math.PI / 2 - 0.12, 0, 0], [1, 1.15, 1]);
+    s.add(new THREE.CylinderGeometry(0.09, 0.09, 0.01, 18), 0x14161c, [0, 0.322, 0.09], undefined, [1, 1, 1.15]);
+    s.add(new THREE.BoxGeometry(0.11, 0.025, 0.24), 0xe85a20, [0, 0.285, -0.08], [-0.62, 0, 0]);
+    for (let i = 0; i < 4; i++) s.add(new THREE.BoxGeometry(0.17, 0.018, 0.028), 0xf6f4ec, [0, 0.185 + i * 0.034, -0.25 + i * 0.05], [-0.6, 0, i % 2 ? 0.14 : -0.14]);
+    for (const sx of [-1, 1]) {
+      s.tube([[0, 0.31, -0.07], [sx * 0.08, 0.37, -0.12], [sx * 0.12, 0.28, -0.14], [sx * 0.02, 0.31, -0.08]], 0.009, 0xf6f4ec, 12, 5);
+      for (const k of [0, 1, 2]) s.add(new THREE.BoxGeometry(0.012, 0.16, 0.026), 0xf6f4ec, [sx * 0.118, 0.13, -0.02 + k * 0.055 - 0.05], [0.45, 0, 0]);
+    }
+  });
+  for (const sx of [-1, 1]) {
+    const thigh = hang(body, sx < 0 ? 'legL' : 'legR', [sx * 0.105, -0.03, 0], (s) => void s.limb([0, 0, 0], [0, -0.42, 0], 0.105, 0.068, skin, 12).add(sphere(0.07, 10, 8), skin, [0, -0.42, 0]));
+    hang(thigh, 'shin', [0, -0.42, 0], (s) => {
+      s.limb([0, 0, 0], [0, -0.4, 0], 0.072, 0.042, skin, 12).add(sphere(0.065, 10, 8), skin, [0, -0.13, 0.03], undefined, [0.9, 1.5, 0.9]);
+      s.limb([0, -0.27, 0], [0, -0.42, 0], 0.056, 0.05, (_x, y) => (y > -0.33 && y < -0.3 ? 0xd42a34 : 0xf4f0e4), 12).add(sphere(0.055, 12, 8), 0xf4f0e4, [0, -0.44, -0.06], undefined, [0.9, 0.7, 2]);
+    });
+    const arm = hang(body, sx < 0 ? 'armL' : 'armR', [sx * 0.265, 0.45, 0], (s) => void s.add(sphere(0.082, 12, 9), skin).limb([0, 0, 0], [sx * 0.02, -0.28, 0], 0.07, 0.05, skin, 10));
+    hang(arm, 'fore', [sx * 0.02, -0.28, 0], (s) => void s.limb([0, 0, 0], [0, 0, -0.25], 0.052, 0.036, skin, 10).add(sphere(0.056, 10, 8), skin, [0, 0, -0.29]).add(new THREE.CylinderGeometry(0.047, 0.047, 0.05, 12), 0xf4f0e4, [0, 0, -0.2], [Math.PI / 2, 0, 0]));
+  }
+}
+
+function octopus(g: THREE.Group): void {
+  const RED = (x: number, y: number, z: number) => mix(0xc8404c, 0xe8806a, Math.max(0, Math.min(1, y * 0.5 + noise(x, y, z, 5) * 0.45)));
+  const body = hang(g, 'body', [0, 0.85, 0], (s) => {
+    s.add(sphere(0.62, 30, 22), (x, y, z) => (noise(Math.round(x * 3), Math.round(y * 3), Math.round(z * 3), 8) > 0.82 ? 0xa02c44 : RED(x, y, z)), [0, 0.46, 0.24], [0.45, 0, 0], [1, 1.12, 1.05]);
+    s.add(sphere(0.5, 24, 16), RED, [0, 0.02, -0.02], undefined, [1.05, 0.62, 1]);
+    // The spout, and a lined brow.
+    s.limb([0, -0.08, -0.4], [0, -0.1, -0.66], 0.1, 0.075, 0xe8907a, 14).add(new THREE.TorusGeometry(0.078, 0.026, 8, 18), 0x8a2438, [0, -0.1, -0.66]);
+    for (const sx of [-1, 1]) {
+      s.add(sphere(0.17, 18, 12), 0xd85a58, [sx * 0.33, 0.2, -0.33]).add(sphere(0.135, 18, 12), 0xf6ecc0, [sx * 0.36, 0.22, -0.4]);
+      s.add(sphere(0.07, 14, 8), 0x140c10, [sx * 0.375, 0.215, -0.505], [0, -sx * 0.25, 0], [1.35, 0.42, 0.45]);
+      s.limb([sx * 0.18, 0.36, -0.42], [sx * 0.52, 0.42, -0.36], 0.045, 0.03, 0x9a2c40);
+    }
+  });
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) / 8) * Math.PI * 2;
+    const root = new THREE.Group();
+    root.position.set(Math.sin(a) * 0.36, -0.14, -Math.cos(a) * 0.36);
+    root.rotation.y = -a;
+    body.add(root);
+    let on: THREE.Object3D = root;
+    for (let k = 0; k < 4; k++) {
+      const [ra, rb] = [0.15 - k * 0.032, 0.118 - k * 0.032];
+      on = hang(on, `t${i}_${k}`, k ? [0, 0, -0.36] : [0, 0, 0], (s) => {
+        s.add(sphere(ra, 10, 8), RED).limb([0, 0, 0], [0, 0, -0.36], ra, Math.max(0.018, rb), RED, 10);
+        for (let q = 0; q < 3; q++) s.add(sphere(0.045 - k * 0.008, 8, 6), 0xf8d0c0, [0, -ra * 0.9 + q * 0.008, -0.05 - q * 0.115], undefined, [1, 0.5, 1]);
+      });
+    }
+  }
+}
+
+function wings(on: THREE.Object3D, size: number, at: P3): void {
+  for (const sx of [-1, 1]) {
+    const w = new THREE.Group();
+    w.name = sx < 0 ? 'wingL' : 'wingR';
+    w.position.set(sx * at[0], at[1], at[2]);
+    for (const [k, b] of [[1, 0.3], [0.68, 0.75]]) {
+      const sh = new THREE.Shape().absellipse(size * 0.55 * k, 0, size * 0.56 * k, size * 0.2 * k, 0, Math.PI * 2);
+      const m = new THREE.Mesh(new THREE.ShapeGeometry(sh, 14).rotateX(-Math.PI / 2).rotateY(sx < 0 ? Math.PI + b : -b), basic(0xdff2ff, { opacity: 0.42, side: THREE.DoubleSide, depthWrite: false }));
+      w.add(m);
+    }
+    on.add(w);
+  }
+}
+
+function bee(g: THREE.Group): void {
+  const body = hang(g, 'body', [0, 0.38, 0], (s) => {
+    s.add(sphere(0.27, 26, 18), (_x, _y, z) => (Math.floor((z + 2) * 8.2) % 2 ? 0x2a2018 : 0xf0b428), [0, -0.02, 0.32], [-0.18, 0, 0], [0.85, 0.85, 1.4]);
+    s.add(sphere(0.19, 20, 14), (x, y, z) => mix(0xe8b040, 0xf8dc90, noise(x, y, z, 2)), [0, 0.03, -0.08]);
+    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) s.tube([[sx * 0.1, -0.1, -0.14 + i * 0.09], [sx * 0.24, -0.2, -0.16 + i * 0.12], [sx * 0.2, -0.34, -0.1 + i * 0.15]], 0.016, 0x201810, 7, 5);
+  });
+  // The syringe: collar, plunger, barrel with its marks, and far too long a needle.
+  const head = hang(body, 'head', [0, 0.05, -0.24], (s) => {
+    s.add(new THREE.CylinderGeometry(0.2, 0.2, 0.035, 22), 0xe6eaee, [0, 0, 0.02], [Math.PI / 2, 0, 0]);
+    s.add(new THREE.CylinderGeometry(0.135, 0.135, 0.05, 22), 0x30343a, [0, 0, -0.1], [Math.PI / 2, 0, 0]);
+    s.limb([0, 0, 0], [0, 0, -0.1], 0.04, 0.04, 0xc8ced4);
+    s.add(new THREE.CylinderGeometry(0.128, 0.128, 0.24, 22), 0x58d89a, [0, 0, -0.245], [Math.PI / 2, 0, 0]);
+    for (let i = 0; i < 6; i++) s.add(new THREE.BoxGeometry(i % 2 ? 0.05 : 0.09, 0.008, 0.008), 0x203040, [0.03, 0.143, -0.12 - i * 0.045], [0, 0, 0]);
+    s.add(new THREE.ConeGeometry(0.145, 0.1, 22), 0xd8dee4, [0, 0, -0.44], [-Math.PI / 2, 0, 0]);
+    s.limb([0, 0, -0.46], [0, 0, -0.56], 0.05, 0.036, 0xb8c0c8).limb([0, 0, -0.56], [0, 0, -1.18], 0.016, 0.01, 0xf0f4f8, 8);
+    for (const sx of [-1, 1]) s.add(sphere(0.058, 12, 8), 0x180e0c, [sx * 0.15, 0.1, -0.06]).add(sphere(0.018, 8, 6), 0xffffff, [sx * 0.175, 0.125, -0.1]);
+  }, 0.75);
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.34, 22, 1, true).rotateX(Math.PI / 2).translate(0, 0, -0.22), basic(0xd8f4ff, { opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+  head.add(glass);
+  wings(body, 0.62, [0.08, 0.17, -0.02]);
+}
+
+function fly(g: THREE.Group): void {
+  const body = hang(g, 'body', [0, 0.18, 0], (s) => {
+    s.add(sphere(0.16, 18, 12), (_x, _y, z) => (Math.floor((z + 2) * 16) % 2 ? 0x34343c : 0x4a4c58), [0, 0, 0.16], undefined, [0.85, 0.8, 1.2]);
+    s.add(sphere(0.13, 16, 12), 0x3a3c46, [0, 0.03, -0.04]);
+    s.add(sphere(0.1, 14, 10), 0x2a2a32, [0, 0.02, -0.17]);
+    for (const sx of [-1, 1]) {
+      s.add(sphere(0.092, 14, 10), (x, y, z) => mix(0xc02a2a, 0xe8584a, noise(x, y, z, 6)), [sx * 0.085, 0.06, -0.2], undefined, [0.85, 1.05, 0.95]);
+      s.add(sphere(0.02, 6, 5), 0xffffff, [sx * 0.1, 0.12, -0.27]);
+      for (let i = 0; i < 3; i++) s.tube([[sx * 0.06, -0.06, -0.1 + i * 0.09], [sx * 0.17, -0.1, -0.14 + i * 0.13], [sx * 0.2, -0.2, -0.14 + i * 0.16]], 0.01, 0x18181e, 6, 4);
+    }
+    s.limb([0, -0.03, -0.24], [0, -0.12, -0.28], 0.022, 0.03, 0x1c1c22, 7);
+  });
+  wings(body, 0.42, [0.05, 0.11, 0.0]);
+}
+
+const BUILD: Record<MidId, (g: THREE.Group) => void> = { doctor, wheel, ghost, dashman, octopus, bee, flies: fly };
+
+/** Copy of a built body (the flies are eight alike). */
+export function buildMidMesh(id: MidId): THREE.Group {
+  const g = new THREE.Group();
+  BUILD[id](g);
+  const joints: Record<string, THREE.Object3D> = {};
+  g.traverse((o) => {
+    if (o.name) joints[o.name === 'shin' || o.name === 'fore' ? o.parent!.name + '_' + o.name : o.name] = o;
+  });
+  g.userData.joints = joints;
+  return g;
+}
+
+export type MidPose = 'rest' | 'ready' | 'strike' | 'low' | 'spin' | 'dizzy' | 'down';
+
+/** Turn joint `n` towards angles at a rate (1/s). */
+export function animateMid(g: THREE.Group, id: MidId, pose: MidPose, t: number, walk: number, speed: number, dt: number): void {
+  const J = g.userData.joints as Record<string, THREE.Object3D>;
+  const k = 1 - Math.exp(-dt * (pose === 'strike' ? 22 : 9));
+  const to = (n: string, x: number, y = 0, z = 0) => {
+    const j = J[n];
+    if (!j) return;
+    j.rotation.x += (x - j.rotation.x) * k;
+    j.rotation.y += (y - j.rotation.y) * k;
+    j.rotation.z += (z - j.rotation.z) * k;
+  };
+  const lift = (n: string, dy: number) => {
+    const j = J[n];
+    if (j) j.position.y += ((j.userData.home as P3)[1] + dy - j.position.y) * k;
+  };
+  const s = Math.sin;
+  const dizzy = pose === 'dizzy' ? 1 : 0;
+  if (id === 'doctor') {
+    to('body', pose === 'strike' ? 1.0 : pose === 'ready' ? -0.25 : 0.08 + speed * 0.04, 0, s(t * 1.3) * 0.05 + dizzy * s(t * 6) * 0.3);
+    to('armR', pose === 'strike' ? 2.7 : pose === 'ready' ? -2.5 : pose === 'spin' ? 2.6 : 0.25 + s(t * 1.7) * 0.1, 0, pose === 'spin' ? 0.3 : 0.1);
+    to('armL', pose === 'strike' ? -0.7 : pose === 'spin' ? 2.6 : 0.2 - s(t * 1.7) * 0.1, 0, pose === 'spin' ? -0.3 : -0.1);
+    to('legL', 0.25 + s(t * 1.5) * 0.14);
+    to('legR', 0.1 - s(t * 1.5) * 0.14);
+    to('head', pose === 'strike' ? -0.7 : 0, 0, s(t * 2) * 0.06);
+    const rate = pose === 'spin' ? 9 : dizzy ? -14 : 1;
+    J.minute.rotation.z -= dt * rate;
+    J.hour.rotation.z -= (dt * rate) / 6;
+  } else if (id === 'wheel') {
+    J.rim.rotation.x -= dt * (pose === 'ready' ? 17 : pose === 'spin' ? 13 : speed / 1.15);
+    to('body', 0, 0, pose === 'spin' ? s(t * 9) * 0.3 : pose === 'ready' ? s(t * 34) * 0.05 : dizzy ? s(t * 4) * 0.5 : s(t * 2) * 0.05);
+    J.fire.children.forEach((f, i) => {
+      const a = f.userData.a as number;
+      // Flames always lick upwards, and back from where it goes.
+      const up = Math.cos(a);
+      f.rotation.x = a + Math.sin(a) * -0.75 + s(t * 11 + i * 1.7) * 0.25 + Math.min(1, speed / 14) * 0.5;
+      f.scale.set(1, (dizzy ? 0.35 : 0.75 + up * 0.35 + (pose === 'ready' || pose === 'strike' ? 0.5 : 0)) * (0.8 + 0.35 * s(t * 15 + i * 2.3)), 1);
+    });
+  } else if (id === 'ghost') {
+    lift('body', s(t * 1.4) * 0.09 + (pose === 'ready' ? 0.25 : 0));
+    to('body', pose === 'strike' ? 0.55 : pose === 'ready' ? -0.2 : 0.06 + speed * 0.05, 0, s(t * 0.9) * 0.05 + dizzy * s(t * 5) * 0.25);
+    const arm = pose === 'ready' ? 2.75 : pose === 'strike' ? 0.75 : pose === 'spin' ? 1.4 : 0.3 + s(t * 1.2) * 0.12;
+    to('armL', arm, 0, pose === 'spin' ? -1.1 : -0.12);
+    to('armR', arm, 0, pose === 'spin' ? 1.1 : 0.12);
+    to('head', pose === 'ready' ? 0.35 : pose === 'spin' ? -0.4 : 0.1, s(t * 0.7) * 0.15);
+  } else if (id === 'dashman') {
+    // Always running, on the spot if it must.
+    const w = walk * 2.1;
+    const run = dizzy ? 0.12 : pose === 'low' ? 0.2 : 1;
+    to('body', pose === 'low' ? -0.95 : dizzy ? 0.2 : 0.12 + Math.min(0.35, speed * 0.028), dizzy ? s(t * 5) * 0.4 : s(w) * 0.12, dizzy * s(t * 4) * 0.35);
+    lift('body', pose === 'low' ? -0.5 : Math.abs(s(w)) * 0.09 * run - dizzy * 0.12);
+    const snap = 1 - Math.exp(-dt * 30);
+    for (const [L, A, f] of [['legL', 'armR', 0], ['legR', 'armL', Math.PI]] as const) {
+      const q = s(w + f);
+      const set = (n: string, x: number) => J[n] && (J[n].rotation.x += (x - J[n].rotation.x) * snap);
+      set(L, pose === 'low' ? (f ? 1.35 : 0.9) : q * 1.05 * run + 0.25 * run);
+      set(L + '_shin', pose === 'low' ? (f ? 0 : -1.4) : -(0.35 + Math.max(0, Math.cos(w + f)) * 1.5) * run);
+      set(A, pose === 'strike' ? 1.7 : q * 1.0 * run + dizzy * 0.4);
+      set(A + '_fore', dizzy ? -1 : 0.25);
+    }
+    to('head', pose === 'low' ? 0.8 : dizzy ? 0.3 : 0, dizzy * s(t * 7) * 0.9);
+  } else if (id === 'octopus') {
+    lift('body', s(t * 2.2) * 0.12);
+    to('body', pose === 'ready' ? -0.4 : pose === 'strike' ? 0.35 : 0.08, 0, dizzy * s(t * 5) * 0.4);
+    const b = J.body;
+    b.scale.setScalar(b.scale.x + ((pose === 'ready' ? 1.18 : 1 + s(t * 2.2) * 0.025) - b.scale.x) * k);
+    if (pose === 'spin') g.userData.whirl = ((g.userData.whirl as number) ?? 0) + dt * 13;
+    else g.userData.whirl = 0;
+    b.rotation.y = g.userData.whirl as number;
+    for (let i = 0; i < 8; i++)
+      for (let q = 0; q < 4; q++) {
+        const wave = s(t * 2.2 - q * 0.8 + i * 0.6) * 0.22;
+        const base = pose === 'spin' ? (q ? 0.02 : -0.1) : pose === 'ready' ? (q ? 0.5 : 0.7) : pose === 'strike' ? (q ? -0.05 : -1.35) : q ? -0.12 : -0.75;
+        to(`t${i}_${q}`, base + (pose === 'spin' ? 0 : wave), 0, 0);
+      }
+  } else {
+    // Bee and fly: the wings never rest.
+    const flap = s(t * 70) * 0.75 + 0.2;
+    if (J.wingL) J.wingL.rotation.z = -flap;
+    if (J.wingR) J.wingR.rotation.z = flap;
+    lift('body', s(t * 5) * 0.05);
+    to('body', pose === 'ready' ? 0.35 : pose === 'strike' ? 0 : pose === 'spin' ? 0.9 : -0.12, 0, s(t * 3) * 0.1 + dizzy * s(t * 9) * 0.6);
+    to('head', pose === 'ready' ? -0.35 : pose === 'spin' ? -0.2 : pose === 'strike' ? 0 : 0.12);
+  }
+}

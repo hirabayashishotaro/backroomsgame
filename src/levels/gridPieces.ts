@@ -101,6 +101,34 @@ const czOf = (c: PieceCtx) => (c.z0 + c.z1) / 2;
 // ---------------------------------------------------------------------------
 
 export const GRID_PIECES: Record<string, GridPieceDef> = {
+  // Narrow levels get one in every feature cell: room for a mid-boss to move about.
+  court: {
+    id: 'court',
+    name: '広間',
+    desc: '壁も柱も途切れて、急に天井が高くなる。何もない床が広がっているだけなのに、落ち着かない。',
+    metres: [22, 22],
+    ceiling: (H) => Math.max(H, 7.5),
+    border: 'open',
+    build(c) {
+      const s = c.out.solids;
+      // Slender piers at the four corners, joined by a ledge under the ceiling; a sunk line runs round the floor.
+      for (const x of [c.x0 + 0.5, c.x1 - 0.5])
+        for (const z of [c.z0 + 0.5, c.z1 - 0.5]) {
+          box(s, x - 0.35, 0, z - 0.35, x + 0.35, c.top, z + 0.35, 'pillar');
+          box(s, x - 0.5, 0, z - 0.5, x + 0.5, 0.35, z + 0.5, 'stone');
+          c.out.lights.push({ x: x + (x < cxOf(c) ? 0.9 : -0.9), y: 1.2, z: z + (z < czOf(c) ? 0.9 : -0.9), I: 0.7 });
+        }
+      const d = c.out.decor;
+      for (const [k, w] of [[1.6, 0.14], [2.0, 0.05]]) {
+        box(d, c.x0 + k, 0.004, c.z0 + k, c.x1 - k, 0.012, c.z0 + k + w, 'stone');
+        box(d, c.x0 + k, 0.004, c.z1 - k - w, c.x1 - k, 0.012, c.z1 - k, 'stone');
+        box(d, c.x0 + k, 0.004, c.z0 + k + w, c.x0 + k + w, 0.012, c.z1 - k - w, 'stone');
+        box(d, c.x1 - k - w, 0.004, c.z0 + k + w, c.x1 - k, 0.012, c.z1 - k - w, 'stone');
+      }
+      item(c, c.x0 + 1.3, 0, czOf(c));
+      panelGrid(c, 6, 2.6);
+    },
+  },
   statue: {
     id: 'statue',
     name: '巨大な像',
@@ -654,6 +682,9 @@ export const PIECE_FEATURE_CELL = 3;
 const placeCache = new WeakMap<GridParams, Map<string, GridPiece | null>>();
 const buildCache = new WeakMap<GridParams, Map<string, PieceOut>>();
 
+/** Mazes too narrow for anything big. */
+export const needsCourt = (p: GridParams): boolean => p.wallP >= 0.4;
+
 /** The set piece hosted by chunk (cx,cz) of a grid level, if any. */
 export function gridPieceForChunk(seed: number, p: GridParams, cx: number, cz: number): GridPiece | null {
   if (!p.pieces?.length) return null;
@@ -672,15 +703,21 @@ export function gridPieceForChunk(seed: number, p: GridParams, cx: number, cz: n
   const slotA = Math.floor(hash01(seed, 502, fx, fz) * n);
   const slotB = (slotA + 1 + Math.floor(hash01(seed, 503, fx, fz) * (n - 1))) % n;
   const local = (cx - fx * F) * F + (cz - fz * F);
+  let court = -1;
+  if (needsCourt(p)) {
+    court = Math.floor(hash01(seed, 510, fx, fz) * n);
+    while (n > 2 && (court === slotA || (count > 1 && court === slotB))) court = (court + 1) % n;
+  }
   let which = -1;
   if (local === slotA) which = 0;
   else if (count > 1 && local === slotB) which = 1;
+  if (local === court) which = 2;
   let piece: GridPiece | null = null;
   if (which >= 0) {
     const list = p.pieces;
     const a = Math.floor(hash01(seed, 504, fx, fz) * list.length);
     const idx = which === 0 ? a : (a + 1 + Math.floor(hash01(seed, 505, fx, fz) * Math.max(1, list.length - 1))) % list.length;
-    const def = GRID_PIECES[list[idx]];
+    const def = which === 2 ? GRID_PIECES.court : GRID_PIECES[list[idx]];
     const N = p.cellsPerChunk;
     const maxCells = N - 2;
     if (def && maxCells >= 1) {

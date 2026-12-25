@@ -260,7 +260,7 @@ export class JournalScreen {
         nm.textContent = e.name;
         const sub = document.createElement('div');
         sub.className = 'sub';
-        sub.textContent = (e.kind === 'chimera' ? t('journal.randomEntity') + ' / ' : e.kind === 'boss' ? t('journal.boss') + ' / ' : '') + t('journal.defeated', { n: e.defeated });
+        sub.textContent = (e.kind === 'chimera' ? t('journal.randomEntity') + ' / ' : e.kind === 'boss' ? t('journal.boss') + ' / ' : e.kind === 'mid' ? t('journal.mid') + ' / ' : '') + t('journal.defeated', { n: e.defeated });
         b.append(nm, sub);
         b.onclick = () => {
           this.picked = e.key;
@@ -299,7 +299,7 @@ export class JournalScreen {
     where.textContent = t('journal.metIn') + ' ' + c.levels.map((l) => l.title).join('、');
     const def = document.createElement('div');
     def.className = 'line';
-    def.textContent = t('journal.defeated', { n: c.defeated }) + (c.kind === 'chimera' ? ' / ' + t('journal.randomEntity') : c.kind === 'boss' ? ' / ' + t('journal.boss') : '');
+    def.textContent = t('journal.defeated', { n: c.defeated }) + (c.kind === 'chimera' ? ' / ' + t('journal.randomEntity') : c.kind === 'boss' ? ' / ' + t('journal.boss') : c.kind === 'mid' ? ' / ' + t('journal.mid') : '');
     const tip = document.createElement('div');
     tip.className = 'line';
     tip.style.opacity = '0.55';

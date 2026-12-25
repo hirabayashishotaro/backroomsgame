@@ -6,6 +6,7 @@
 import { getStore, type KeyValueStore } from '../core/storage';
 import { isItemId, isWeapon, type ItemId } from '../items/itemDefs';
 import { isAbility, type AbilityId } from '../abilities/abilityDefs';
+import { isPassive, type PassiveId } from '../abilities/passiveDefs';
 import { COSPLAYS, GOLD, randomSkinId, SILVER, SKINS, type Skin } from '../player/skins';
 
 export interface ProfileData {
@@ -22,13 +23,16 @@ export interface ProfileData {
   /** Abilities learnt (every run), and the two that are ready. */
   abilities: AbilityId[];
   equip: [AbilityId | null, AbilityId | null];
+  /** Passives taken from mid-bosses, and the two worn. */
+  passives: PassiveId[];
+  worn: [PassiveId | null, PassiveId | null];
 }
 
 export const VAULT_SIZE = 48;
 
 const KEY = 'profile';
 
-const blank = (): ProfileData => ({ skin: 'suit', won: [], clears: 0, vault: [], rangeBest: 0, bosses: [], abilities: [], equip: [null, null] });
+const blank = (): ProfileData => ({ skin: 'suit', won: [], clears: 0, vault: [], rangeBest: 0, bosses: [], abilities: [], equip: [null, null], passives: [], worn: [null, null] });
 
 export class Profile {
   data: ProfileData = blank();
@@ -52,6 +56,8 @@ export class Profile {
         bosses: Array.isArray(d?.bosses) ? d.bosses.filter((x: unknown) => typeof x === 'string') : [],
         abilities: Array.isArray(d?.abilities) ? d.abilities.filter(isAbility) : [],
         equip: [0, 1].map((i) => (isAbility(d?.equip?.[i]) ? d.equip[i] : null)) as ProfileData['equip'],
+        passives: Array.isArray(d?.passives) ? d.passives.filter(isPassive) : [],
+        worn: [0, 1].map((i) => (isPassive(d?.worn?.[i]) ? d.worn[i] : null)) as ProfileData['worn'],
       };
     } catch {
       this.data = blank();
@@ -105,6 +111,24 @@ export class Profile {
     const q = this.data.equip;
     if (id && q[1 - slot] === id) q[1 - slot] = q[slot];
     q[slot] = id;
+    this.save();
+  }
+
+  /** A new passive (false: had already). Worn at once if there is room. */
+  gain(id: PassiveId): boolean {
+    if (this.data.passives.includes(id)) return false;
+    this.data.passives.push(id);
+    const free = this.data.worn.indexOf(null);
+    if (free >= 0 && !this.data.worn.includes(id)) this.data.worn[free] = id;
+    this.save();
+    return true;
+  }
+
+  /** Wear a passive in place 0 or 1 (null: none; worn in the other place: they trade). */
+  wear(slot: 0 | 1, id: PassiveId | null): void {
+    const w = this.data.worn;
+    if (id && w[1 - slot] === id) w[1 - slot] = w[slot];
+    w[slot] = id;
     this.save();
   }
 

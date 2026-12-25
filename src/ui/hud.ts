@@ -48,6 +48,12 @@ const CSS = `
 .hud-ab .g { position: absolute; inset: 5px; border-radius: 50%; background: rgba(10,9,4,0.65); display: flex; align-items: center; justify-content: center; font-size: 21px; padding: 6px; box-sizing: border-box; }
 .hud-ab .g b { position: absolute; font-weight: 400; color: #fff; text-shadow: 0 0 4px #000; }
 .hud-ab .key { position: absolute; left: 50%; top: -15px; transform: translateX(-50%); font-size: 11px; opacity: 0.75; white-space: nowrap; }
+.hud-veil { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.hud-veil.ink { background:
+  radial-gradient(ellipse 34% 40% at 46% 44%, #07050a 62%, rgba(7,5,10,0) 100%), radial-gradient(ellipse 30% 34% at 20% 24%, #0a070e 60%, rgba(10,7,14,0) 100%),
+  radial-gradient(ellipse 30% 36% at 80% 30%, #08060c 58%, rgba(8,6,12,0) 100%), radial-gradient(ellipse 36% 30% at 70% 78%, #0a070e 60%, rgba(10,7,14,0) 100%),
+  radial-gradient(ellipse 30% 30% at 24% 78%, #07050a 58%, rgba(7,5,10,0) 100%), rgba(8,6,12,0.72); }
+.hud-veil.slow { background: radial-gradient(ellipse at center, rgba(236,206,120,0) 42%, rgba(196,152,60,0.5) 100%); }
 .hud-boss { position: absolute; left: 50%; top: 26px; transform: translateX(-50%); width: min(620px, 60vw); display: none; text-align: center; }
 .hud-boss span { font-size: 15px; letter-spacing: 0.4em; }
 .hud-boss div { height: 7px; margin-top: 6px; background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.22); }
@@ -345,6 +351,19 @@ export class Hud {
       (g.firstElementChild as HTMLElement).style.opacity = a.left > 0 ? '0.28' : '1';
       if (key.textContent !== a.key) key.textContent = a.key;
     });
+  }
+
+  private veils: Partial<Record<'ink' | 'slow', HTMLElement>> = {};
+  /** Ink over your eyes, or time running thick about you (0..1). */
+  veil(kind: 'ink' | 'slow', k: number): void {
+    let d = this.veils[kind];
+    if (!d) {
+      if (k <= 0) return;
+      d = this.veils[kind] = document.createElement('div');
+      d.className = 'hud-veil ' + kind;
+      this.root.prepend(d);
+    }
+    d.style.opacity = Math.max(0, Math.min(1, k)).toFixed(2);
   }
 
   private boss: HTMLElement | null = null;

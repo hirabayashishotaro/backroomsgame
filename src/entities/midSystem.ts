@@ -1294,9 +1294,9 @@ const MOVES: Record<MidId, Record<string, Move>> = {
       m.track = false;
       let bite = 0;
       let hum = 0;
-      for (let t = 0; t < 2.4; t += 0.03) {
+      for (let t = 0; t < 1.4; t += 0.03) {
         const p = s.host.player;
-        m.drive = { k: 'to', x: p.x, y: m.body.y, z: p.z, speed: 8.2 };
+        m.drive = { k: 'to', x: p.x, y: m.body.y, z: p.z, speed: 13 };
         bite -= 0.03;
         if ((hum -= 0.03) < 0) {
           hum = 0.24;

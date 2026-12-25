@@ -707,7 +707,7 @@ export class MidSystem {
     const [rx, rz] = this.host.toRender(m.body.x, m.body.z);
     m.mesh.position.set(rx, m.body.y - m.sunk, rz);
     m.mesh.rotation.y = m.yaw;
-    animateMid(m.mesh, m.id, m.flick > 0 && m.pose !== 'spin' ? 'strike' : m.pose, m.t, m.walk, m.speed, dt);
+    animateMid(m.mesh, m.id, m.flick > 0 && m.pose !== 'spin' ? 'guard' : m.pose, m.t, m.walk, m.speed, dt);
     const red = 1 - m.flash * 0.6;
     m.mesh.traverse((o) => {
       const mat = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;

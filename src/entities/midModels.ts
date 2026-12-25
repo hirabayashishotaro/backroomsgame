@@ -374,7 +374,7 @@ export function buildMidMesh(id: MidId): THREE.Group {
   return g;
 }
 
-export type MidPose = 'rest' | 'ready' | 'strike' | 'low' | 'spin' | 'dart' | 'kick' | 'dizzy' | 'down';
+export type MidPose = 'rest' | 'ready' | 'strike' | 'low' | 'spin' | 'dart' | 'kick' | 'guard' | 'dizzy' | 'down';
 
 /** Turn joint `n` towards angles at a rate (1/s). */
 export function animateMid(g: THREE.Group, id: MidId, pose: MidPose, t: number, walk: number, speed: number, dt: number): void {
@@ -447,7 +447,11 @@ export function animateMid(g: THREE.Group, id: MidId, pose: MidPose, t: number, 
       r.y += (y - r.y) * fast;
       r.z += (z - r.z) * fast;
     };
-    J.arc.visible = pose === 'strike' || pose === 'spin';
+    J.arc.visible = pose === 'strike' || pose === 'spin' || pose === 'guard';
+    // (Arms out straight when he holds the blade before him: never across his own face.)
+    const held = pose === 'rest' || pose === 'guard';
+    set('armR_fore', held ? -0.75 : 0);
+    set('armL_fore', held ? -0.6 : 0);
     J.arc.position.x = pose === 'spin' ? 0.17 : 0;
     if (pose === 'spin') {
       // Head over heels.
@@ -462,7 +466,7 @@ export function animateMid(g: THREE.Group, id: MidId, pose: MidPose, t: number, 
       body.rotation.x = Math.atan2(s(body.rotation.x), Math.cos(body.rotation.x));
       body.rotation.y = Math.atan2(s(body.rotation.y), Math.cos(body.rotation.y));
       const cut = Math.floor(t * 9) % 2 ? 1 : -1;
-      set('body', pose === 'strike' ? -0.35 : pose === 'ready' ? -0.3 : pose === 'down' ? -0.5 : -0.1 - run * 0.25, pose === 'strike' ? cut * 0.8 : pose === 'ready' ? 0.7 : dizzy * s(t * 5) * 0.4, dizzy * s(t * 4) * 0.35);
+      set('body', pose === 'strike' ? -0.35 : pose === 'ready' ? -0.3 : pose === 'down' ? -0.5 : -0.1 - run * 0.25, pose === 'strike' ? cut * 0.8 : pose === 'guard' ? cut * 0.3 : pose === 'ready' ? 0.7 : dizzy * s(t * 5) * 0.4, dizzy * s(t * 4) * 0.35);
       J.arc.rotation.set(cut * 0.35, cut * 0.8 - 0.3, cut * 0.4);
     }
     const low = pose === 'ready' ? 0.09 : pose === 'down' ? 0.06 + s(t * 8) * 0.02 : 0;
@@ -484,11 +488,11 @@ export function animateMid(g: THREE.Group, id: MidId, pose: MidPose, t: number, 
       set('armR', 1.5, 0, 0);
       set('sword', -1.5, 0, 0);
     } else {
-      // Held before him in both hands; drawn back over the shoulder; hanging.
-      set('armR', pose === 'ready' ? 1.9 : pose === 'down' ? 0.1 : 0.75 + s(t * 2) * 0.05, pose === 'ready' ? -0.7 : 0.45, 0);
-      set('sword', pose === 'ready' ? 0.7 : pose === 'down' ? -1.9 : -0.35 + s(t * 2) * 0.05, 0, pose === 'rest' ? 0.12 : 0);
+      // Held out before him, or whipped across a shot; drawn back over the shoulder; hanging.
+      set('armR', pose === 'ready' ? 1.9 : pose === 'down' ? 0.1 : 1.05 + s(t * 2) * 0.05, pose === 'ready' ? -0.7 : 0, 0);
+      set('sword', pose === 'ready' ? 0.7 : pose === 'down' ? -1.9 : -1.15 + s(t * 2) * 0.05, 0, pose === 'guard' ? (Math.floor(t * 9) % 2 ? 0.95 : -0.95) : pose === 'rest' ? -0.4 : 0);
     }
-    set('armL', pose === 'rest' ? 0.75 : pose === 'ready' ? 1.2 : pose === 'down' ? 0.5 : pose === 'spin' ? 1.4 : -0.6, pose === 'rest' ? -0.6 : 0, 0);
+    set('armL', held ? 0.7 : pose === 'ready' ? 1.2 : pose === 'down' ? 0.5 : pose === 'spin' ? 1.4 : -0.6, held ? -0.35 : 0, 0);
     to('head', pose === 'spin' ? -0.4 : pose === 'dart' || pose === 'kick' ? 0.8 : pose === 'ready' ? 0.3 : pose === 'down' ? 0.25 + s(t * 8) * 0.06 : run * 0.2, dizzy * s(t * 6) * 0.6, 0);
   } else if (id === 'octopus') {
     // Swimming in pulses: the arms part a little, then close and drive it on.

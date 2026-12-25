@@ -1598,7 +1598,6 @@ export class Game {
     const loss = held && dmg >= DEADLY ? this.stats.health / 2 : Math.min(this.stats.health, dmg * k * (held ? GUARD.share : 1));
     this.stats.damage(loss);
     if (!held) return true;
-    this.guardLoss = loss;
     this.audio.bossNote('bell', 330, 0.3, 0, 2);
     const p = this.player;
     for (let i = -2; i <= 2; i++) this.ents.puff(p.x + p.dirX * 1.1 - p.dirZ * i * 0.16, p.y + p.eye - 0.2 + (i % 2) * 0.12, p.z + p.dirZ * 1.1 + p.dirX * i * 0.16, 0xffe8a0, 1.4, 0.2);
@@ -2005,17 +2004,10 @@ export class Game {
       else this.audio.entityVoice('spaan', 0, 6);
     } else if (a.k === 'short') {
       this.hud.dashShort();
-    } else if (a.k === 'late') {
-      // A hair too late: the blow is thrown back all the same.
-      this.stats.heal(this.guardLoss);
-      if (this.guardLoss > 0) this.run.hurt = Math.max(0, this.run.hurt - 1);
-      this.guardLoss = 0;
-      this.parryOf = Math.max(this.parryOf, 20);
     } else this.audio.throwWhoosh();
   }
 
-  /** What got through your guard in the last blow; the strength of a blow to be thrown back now (-1: none). */
-  private guardLoss = 0;
+  /** The strength of a blow to be thrown back now (-1: none). */
   private parryOf = -1;
   private parryT = 0;
   private updateParry(dt: number): void {
@@ -2024,7 +2016,7 @@ export class Game {
     const dmg = this.parryOf;
     this.parryOf = -1;
     if (this.parryT > 0) return;
-    this.parryT = 0.4;
+    this.parryT = 0.12;
     this.ents.parry(dmg);
     this.viewmodel.play('blade', 0.4);
     this.audio.parry();

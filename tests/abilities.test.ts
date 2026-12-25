@@ -91,17 +91,56 @@ describe('melee moves', () => {
     const g = f.gauge;
     expect(f.blow(30)).toBe('guard');
     expect(f.gauge).toBeCloseTo(g - 30 * GUARD.hit);
-    run(f, 'sword', 0.3, { guardHeld: true });
-    run(f, 'sword', 0.1, {});
+    run(f, 'sword', 0.4, { guardHeld: true });
+    run(f, 'sword', 0.03, {});
     expect(f.blow(30)).toBe('just');
     run(f, 'sword', 1, {});
     run(f, 'sword', 0.5, { guardHeld: true }, { guardPress: true });
-    run(f, 'sword', 0.4, {});
+    run(f, 'sword', 0.12, {});
     expect(f.blow(30)).toBeNull();
-    // A hair late
-    run(f, 'sword', 0.5, { guardHeld: true }, { guardPress: true });
-    f.blow(10);
-    expect(run(f, 'sword', 0.05, {}).some((a) => a.k === 'late')).toBe(true);
+  });
+  it('a blow is thrown back only in frames 1 to 5 after letting go, frames 4 to 8 after a tap, and not out of the stun', () => {
+    const base: FightInput = { press: false, held: false, back: false, dashing: false, grounded: true, guardHeld: false, guardPress: false, breath: 100 };
+    /** Frames of guard, then a blow `n` frames after it was let go; `hit` = a blow held off so many frames before that. */
+    const after = (hold: number, n: number, dt = 1 / 60, prep?: (f: Fighter) => void) => {
+      const f = new Fighter();
+      prep?.(f);
+      f.update(dt, 'sword', 0.4, { ...base, guardHeld: true, guardPress: true });
+      for (let i = 1; i < hold; i++) f.update(dt, 'sword', 0.4, { ...base, guardHeld: true });
+      for (let i = 0; i < n; i++) f.update(dt, 'sword', 0.4, base);
+      return f.blow(20);
+    };
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((n) => after(20, n))).toEqual(['guard', 'just', 'just', 'just', 'just', 'just', null, null]);
+    // A tap: held for one frame, it stays up for three.
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => after(1, n))).toEqual(['guard', 'guard', 'guard', 'just', 'just', 'just', 'just', 'just', null]);
+    // As long on a slow machine as on a quick one.
+    expect([1, 2, 3].map((n) => after(10, n, 1 / 30))).toEqual(['just', 'just', null]);
+    expect([5, 10, 12].map((n) => after(40, n, 1 / 120))).toEqual(['just', 'just', null]);
+
+    /** Held off a blow of 20 (9 frames of stun), lets go `wait` frames after it; a second one the moment the guard is down. */
+    const chain = (wait: number, flow: boolean) => {
+      const f = new Fighter();
+      const go = (n: number, i: Partial<FightInput>) => {
+        for (let k = 0; k < n; k++) f.update(1 / 60, 'sword', 0.4, { ...base, ...i });
+      };
+      const up = () => (go(1, { guardHeld: true, guardPress: true }), go(5, { guardHeld: true }));
+      up();
+      if (flow) {
+        go(1, {});
+        expect(f.blow(20)).toBe('just');
+        up();
+      }
+      expect(f.blow(20)).toBe('guard');
+      go(wait, { guardHeld: true });
+      let n = 0;
+      while (f.guarding && n++ < 40) go(1, {});
+      return [f.blow(20), wait + n];
+    };
+    // Pinned behind the guard until the stun ends, and nothing is thrown back in the three frames after it.
+    expect(chain(0, false)).toEqual([null, 9]);
+    expect(chain(10, false)[0]).toBeNull();
+    expect(chain(14, false)[0]).toBe('just');
+    expect(chain(0, true)[0]).toBe('just');
   });
   it('the big moves need dash gauge: without it, a plain cut', () => {
     expect(run(new Fighter(), 'sword', 0.05, { back: true }, { press: true })).toContainEqual({ k: 'start', move: STYLES.sword.rise, cost: COST.rise });

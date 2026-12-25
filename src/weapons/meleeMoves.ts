@@ -21,10 +21,21 @@ export type Motion = 'jab' | 'cutL' | 'cutR' | 'chop' | 'thrust' | 'lunge' | 'ri
 /**
  * The guard's gauge (0..100): what holding (per second), raising it, each point
  * of damage held off and the blade of light take; what comes back per second,
- * after `rest` seconds. `share` of a blow still gets through. Let go within
- * `just` seconds before a blow (or `late` after) and it is thrown back.
+ * after `rest` seconds. `share` of a blow still gets through.
  */
-export const GUARD = { hold: 14, raise: 6, hit: 0.7, blade: 35, back: 22, rest: 0.7, share: 0.2, just: 0.22, late: 0.1, reward: 35 };
+export const GUARD = { hold: 14, raise: 6, hit: 0.7, blade: 35, back: 22, rest: 0.7, share: 0.2, reward: 35 };
+/**
+ * A blow is thrown back in the first `open` frames after you let go of the
+ * guard, and at no other time. Once raised it stays up for `least` frames; a
+ * blow it holds off pins you behind it (`stun` + `per` for each point of
+ * damage, `most` at most), and letting go within `heavy` frames after that
+ * throws nothing back - unless you did so less than `flow` frames ago.
+ * (In frames of 1/60 s, whatever the machine manages.)
+ */
+export const JUST = { open: 5, least: 3, stun: 4, per: 0.25, most: 20, heavy: 3, flow: 30 };
+const F = 1 / 60;
+/** A hair, so that the last frame of a count belongs to it. */
+const HAIR = F / 4;
 /** What the big moves take from the dash gauge. */
 export const COST = { rise: 35, dash: 28 };
 /** Holding longer than this starts a charge. */
@@ -201,8 +212,6 @@ export type Act =
   | { k: 'start'; move: Move; cost: number }
   /** Too little in the dash gauge for the move asked for. */
   | { k: 'short' }
-  /** Let go a moment after the blow: it is thrown back after all. */
-  | { k: 'late' }
   | { k: 'cut'; cut: Cut; move: Move; scale: number }
   | { k: 'spin'; cut: Cut; first: boolean }
   | { k: 'blade' }
@@ -223,8 +232,10 @@ export class Fighter {
   /** Seconds left in which a blow is thrown back. */
   private justT = 0;
   private rewarded = false;
-  /** Seconds since a blow landed on the guard. */
-  private struckT = 9;
+  /** Seconds left of being pinned behind the guard (below 0: since then). */
+  private stunT = -9;
+  /** Seconds since a blow was thrown back. */
+  private flowT = 9;
   private hold = -1;
   private wish = 0;
   private combo = 0;
@@ -255,16 +266,15 @@ export class Fighter {
     }
     if (!this.guarding) return null;
     this.gauge = Math.max(0, this.gauge - dmg * GUARD.hit);
-    this.struckT = 0;
+    this.stunT = Math.max(this.stunT, Math.min(JUST.most, JUST.stun + dmg * JUST.per) * F);
     return 'guard';
   }
 
   private reward(): void {
+    this.flowT = 0;
     if (this.rewarded) return;
     this.rewarded = true;
     this.gauge = Math.min(100, this.gauge + GUARD.reward);
-    // (Whatever else lands in the same moment is turned away too.)
-    this.justT = Math.max(this.justT, 0.25);
   }
 
   private stopCharge(): void {
@@ -281,7 +291,8 @@ export class Fighter {
   private tick(dt: number): void {
     this.cd = Math.max(0, this.cd - dt);
     this.justT -= dt;
-    this.struckT += dt;
+    this.stunT -= dt;
+    this.flowT += dt;
     if (this.guarding) return;
     this.restT += dt;
     if (this.restT > GUARD.rest) this.gauge = Math.min(100, this.gauge + dt * GUARD.back);
@@ -320,19 +331,16 @@ export class Fighter {
         this.wish = 0;
         this.cd = 0.45;
         out.push({ k: 'blade' });
-      } else if (!i.guardHeld) {
+      } else if (!i.guardHeld && this.guardT > JUST.least * F - HAIR && this.stunT < HAIR) {
         this.dropGuard();
         this.rewarded = false;
-        if (this.struckT < GUARD.late) {
-          this.reward();
-          out.push({ k: 'late' });
-        } else if (this.guardT > 0.08) this.justT = GUARD.just;
+        if (this.stunT < -(JUST.heavy * F + HAIR) || this.flowT < JUST.flow * F) this.justT = Math.max(HAIR, JUST.open * F + HAIR - dt); // (this frame is the first)
       } else if (this.gauge <= 0) this.dropGuard();
     } else if (S.blade && i.guardPress && this.gauge > GUARD.raise * 2 && !this.cur) {
       this.stopCharge();
       this.guarding = true;
       this.guardT = 0;
-      this.struckT = 9;
+      this.stunT = -9;
       this.gauge -= GUARD.raise;
       out.push({ k: 'guard' });
     }

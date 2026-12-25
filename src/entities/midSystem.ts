@@ -79,6 +79,8 @@ export interface Mid {
   flash: number;
   dying: number;
   home: [number, number, number];
+  /** The flies: slipping out of your aim (see `evade`). */
+  slip: { v: P; t: number; cool: number; aimed: number; turn: number };
 }
 
 interface Mark {
@@ -192,7 +194,7 @@ export class MidSystem {
       body.y = y + (def.flier ? def.alt : 0);
       const mesh = buildMidMesh(id);
       this.host.fx.add(mesh);
-      pack.all.push({ id, def, body, mesh, pack, n, yaw: this.angleTo(body.x, body.z), drive: { k: 'hover' }, pose: 'rest', track: true, t: n * 1.7, walk: 0, speed: 0, v: [0, 0, 0], bumped: false, alpha: 0, sunk: 0, stun: 0, flash: 0, dying: -1, home: [x, y, z] });
+      pack.all.push({ id, def, body, mesh, pack, n, yaw: this.angleTo(body.x, body.z), drive: { k: 'hover' }, pose: 'rest', track: true, t: n * 1.7, walk: 0, speed: 0, v: [0, 0, 0], bumped: false, alpha: 0, sunk: 0, stun: 0, flash: 0, dying: -1, home: [x, y, z], slip: { v: [0, 0, 0], t: 0, cool: 0, aimed: 0, turn: 0 } });
     }
     return pack.all;
   }
@@ -451,7 +453,13 @@ export class MidSystem {
       const s = Math.min(d.speed, l * 6);
       if (l > 0.01) want = [(q[0] / l) * s, (q[1] / l) * s, (q[2] / l) * s];
       snap = 14;
-    } else if (d.k === 'hover') want = this.hover(m);
+    } else if (d.k === 'hover') {
+      want = this.hover(m);
+      if (m.id === 'flies' && m.pack.awake && this.evade(m, dt)) {
+        want = m.slip.v;
+        snap = 26;
+      }
+    }
     const k = 1 - Math.exp(-dt * snap);
     for (let i = 0; i < 3; i++) m.v[i] += (want[i] - m.v[i]) * k;
     const flat = Math.hypot(m.v[0], m.v[2]);
@@ -501,6 +509,49 @@ export class MidSystem {
     if (b.y < p.y - 25) m.pack.leaving = true;
   }
 
+  /**
+   * A fly you take aim at darts aside, square to your aim, after a moment's
+   * notice; then it needs a breath before it can do so again. Not while it
+   * attacks, nor within arm's reach: that is when to hit it.
+   */
+  private evade(m: Mid, dt: number): boolean {
+    const p = this.host.player;
+    const b = m.body;
+    const q = m.slip;
+    q.cool -= dt;
+    if (q.t > 0) {
+      q.t -= dt;
+      // It goes on round you from where it has got to.
+      if (q.t <= 0) q.turn += wrap(Math.atan2(b.z - p.z, b.x - p.x) - this.orbit(m));
+      return true;
+    }
+    const cp = Math.cos(p.pitch);
+    const d: P = [p.dirX * cp, Math.sin(p.pitch), p.dirZ * cp];
+    const to: P = [b.x - p.x, b.y + 0.2 - (p.y + p.eye), b.z - p.z];
+    const along = to[0] * d[0] + to[1] * d[1] + to[2] * d[2];
+    const off: P = [to[0] - d[0] * along, to[1] - d[1] * along, to[2] - d[2] * along];
+    const l = Math.hypot(...off);
+    if (along < 2.6 || along > 40 || l > 0.45 + along * 0.02) {
+      q.aimed = 0;
+      return false;
+    }
+    q.aimed += dt;
+    if (q.aimed < 0.16 || q.cool > 0) return false;
+    // Away from the line of aim, mostly sideways, now up and now down.
+    const side = Math.sign(off[0] * -d[2] + off[2] * d[0]) || (m.n % 2 ? 1 : -1);
+    const n = Math.hypot(d[0], d[2]) || 1;
+    q.v = [(-d[2] / n) * side * 11, (b.y - this.ground > 2.2 ? -1 : 1) * (1 + Math.random() * 4), (d[0] / n) * side * 11];
+    q.t = 0.2;
+    q.cool = 0.7 + Math.random() * 0.5;
+    q.aimed = 0;
+    return true;
+  }
+
+  /** Where on its round about you a fly means to be. */
+  private orbit(m: Mid): number {
+    return m.t * 1.5 * (m.n % 2 ? 1 : -1) + (m.n / SWARM) * TAU + m.slip.turn;
+  }
+
   /** Between motions: at its favourite distance, going round you. */
   private hover(m: Mid): [number, number, number] {
     const p = this.host.player;
@@ -514,7 +565,7 @@ export class MidSystem {
       return [(tx - b.x) * 0.9, def.flier ? ty - b.y : 0, (tz - b.z) * 0.9];
     }
     if (m.id === 'flies') {
-      const a = m.t * 1.5 * (m.n % 2 ? 1 : -1) + (m.n / SWARM) * TAU;
+      const a = this.orbit(m);
       const r = def.near + Math.sin(m.t * 2.1 + m.n * 2) * 1.4;
       const q = [p.x + Math.cos(a) * r - b.x, this.ground + def.alt + Math.sin(m.t * 3.3 + m.n) * 0.7 - b.y, p.z + Math.sin(a) * r - b.z];
       const l = Math.hypot(q[0], q[1], q[2]) || 1;

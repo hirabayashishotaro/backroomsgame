@@ -95,7 +95,7 @@ export const MIDS: Record<MidId, MidDef> = {
   flies: {
     id: 'flies', name: '集団バエ', hp: 8, flier: true, r: 0.18, h: 0.4, alt: 1.6, speed: 7, near: 4.5, rest: 0.9,
     moves: ['bite', 'close', 'stream'],
-    hint: '8匹で飛び回る大きなハエ。小さくて当てづらいが、どれも一発当てれば落ちる。残りの数が、そのまま体力になる。',
+    hint: '8匹で飛び回る大きなハエ。小さくて当てづらいが、どれも一発当てれば落ちる。狙いをつけると横へ逃げるが、襲ってくる時は逃げない。残りの数が、そのまま体力になる。',
     hitboxes: [{ f: 0, y0: -0.05, y1: 0.42, r: 0.26, d: 0.3, head: false }],
   },
 };

@@ -123,6 +123,37 @@ describe('mid-bosses', () => {
     }
   });
 
+  it('a fly slips out of your aim, but not for ever', () => {
+    const { ents, p, run } = setup();
+    ents.spawnMid('flies', 0, 0, -5);
+    const pack = ents.entities[0].mid!.pack;
+    pack.awake = true;
+    const aim = () => {
+      const m = ents.entities[0].mid!.body;
+      p.yaw = Math.atan2(-(m.x - p.x), -(m.z - p.z));
+      p.pitch = Math.atan2(m.y + 0.2 - p.y - p.eye, Math.hypot(m.x - p.x, m.z - p.z));
+    };
+    const slip = ents.entities[0].mid!.slip;
+    let slips = 0;
+    let was = 0;
+    let first = -1;
+    let t = 0;
+    run(6, () => {
+      pack.wait = 9; // no attacks
+      p.x = p.z = p.y = 0;
+      if (slip.t > was) {
+        slips++;
+        if (first < 0) first = t;
+      }
+      was = slip.t;
+      t += 1 / 60;
+      aim();
+    });
+    expect(first).toBeGreaterThan(0.12);
+    expect(slips).toBeGreaterThanOrEqual(4);
+    expect(slips).toBeLessThanOrEqual(8);
+  });
+
   it('eight flies share one bar; each falls to a single blow, and only the last one counts', () => {
     const { ents, log, run } = setup();
     ents.spawnMid('flies', 0, 0, -12);

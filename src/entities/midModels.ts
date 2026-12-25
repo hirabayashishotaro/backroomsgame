@@ -170,32 +170,52 @@ function dashman(g: THREE.Group): void {
   }
 }
 
+/** Long and pale, stretched out level as it swims: the mantle goes first (-z), the arms stream behind. */
 function octopus(g: THREE.Group): void {
-  const RED = (x: number, y: number, z: number) => mix(0xc8404c, 0xe8806a, Math.max(0, Math.min(1, y * 0.5 + noise(x, y, z, 5) * 0.45)));
-  const body = hang(g, 'body', [0, 0.85, 0], (s) => {
-    s.add(sphere(0.62, 30, 22), (x, y, z) => (noise(Math.round(x * 3), Math.round(y * 3), Math.round(z * 3), 8) > 0.82 ? 0xa02c44 : RED(x, y, z)), [0, 0.46, 0.24], [0.45, 0, 0], [1, 1.12, 1.05]);
-    s.add(sphere(0.5, 24, 16), RED, [0, 0.02, -0.02], undefined, [1.05, 0.62, 1]);
-    // The spout, and a lined brow.
-    s.limb([0, -0.08, -0.4], [0, -0.1, -0.66], 0.1, 0.075, 0xe8907a, 14).add(new THREE.TorusGeometry(0.078, 0.026, 8, 18), 0x8a2438, [0, -0.1, -0.66]);
+  const skin = (x: number, y: number, z: number) => {
+    const wrinkle = noise(x * 1.6, y * 1.6, z * 0.5, 5) * 0.4 + Math.max(0, Math.sin(y * 34 + Math.sin(z * 9) * 1.5)) * 0.22;
+    return mix(mix(0xe2cdbc, 0xb7988a, wrinkle), 0xf2ead2, Math.max(0, Math.min(1, -y * 3.4 - 0.25)));
+  };
+  // Along an arm: the same skin, creamier and more golden towards the tip.
+  const arm = (k: number) => (x: number, y: number, z: number) => mix(mix(0xdcc3aa, 0xb4917a, noise(x * 2, y * 2, z * 0.4, 9) * 0.5), 0xe6c48c, k * 0.2 + z * 0.2);
+  const body = hang(g, 'body', [0, 0.75, 0], (s) => {
+    // The mantle: a smooth, blunt sack, a little heavier below.
+    s.add(sphere(0.42, 46, 32), skin, [0, -0.06, -0.8], [0.13, 0, 0], [0.84, 0.9, 1.75]);
+    // The narrow neck and the head, then the web that holds the arms together.
+    s.add(sphere(0.3, 30, 22), skin, [0, 0, -0.14], undefined, [0.94, 1, 1.75]);
+    s.add(new THREE.CylinderGeometry(0.2, 0.3, 1.75, 30, 18, true).rotateX(Math.PI / 2), skin, [0, -0.01, 0.86], undefined, [0.86, 1, 1]);
     for (const sx of [-1, 1]) {
-      s.add(sphere(0.17, 18, 12), 0xd85a58, [sx * 0.33, 0.2, -0.33]).add(sphere(0.135, 18, 12), 0xf6ecc0, [sx * 0.36, 0.22, -0.4]);
-      s.add(sphere(0.07, 14, 8), 0x140c10, [sx * 0.375, 0.215, -0.505], [0, -sx * 0.25, 0], [1.35, 0.42, 0.45]);
-      s.limb([sx * 0.18, 0.36, -0.42], [sx * 0.52, 0.42, -0.36], 0.045, 0.03, 0x9a2c40);
+      // Eyes on the sides, high up: gold, with a black bar.
+      s.add(sphere(0.1, 18, 12), 0xc8aa98, [sx * 0.2, 0.2, -0.16], undefined, [0.9, 0.9, 1.25]);
+      s.add(sphere(0.068, 18, 12), 0xf4cc1c, [sx * 0.262, 0.215, -0.165], undefined, [0.6, 0.85, 1.15]);
+      s.add(sphere(0.034, 12, 8), 0x0c0a08, [sx * 0.297, 0.217, -0.165], undefined, [0.45, 0.42, 1.35]);
+      // The slit of the mantle behind the head.
+      s.tube([[sx * 0.23, 0.02, -0.3], [sx * 0.27, -0.12, -0.27], [sx * 0.2, -0.27, -0.24]], 0.022, 0xa8643a, 10, 6);
     }
-  });
+    // The spout under the head, orange.
+    s.limb([0, -0.2, -0.26], [0, -0.38, -0.08], 0.13, 0.105, 0xe0a050, 16).limb([0, -0.38, -0.08], [0, -0.44, 0.1], 0.105, 0.085, 0xeab25c, 16);
+    s.add(new THREE.CircleGeometry(0.07, 16), 0x5a2c18, [0, -0.442, 0.106], [0.32, 0, 0]);
+  }, 0.68);
   for (let i = 0; i < 8; i++) {
     const a = ((i + 0.5) / 8) * Math.PI * 2;
+    // In its own frame each arm runs along +z, with +y away from the bundle.
     const root = new THREE.Group();
-    root.position.set(Math.sin(a) * 0.36, -0.14, -Math.cos(a) * 0.36);
-    root.rotation.y = -a;
+    root.position.set(-Math.sin(a) * 0.15, Math.cos(a) * 0.15, 0.2);
+    root.rotation.z = a;
     body.add(root);
+    const len = 0.52 + ((i * 5) % 8) * 0.022;
     let on: THREE.Object3D = root;
-    for (let k = 0; k < 4; k++) {
-      const [ra, rb] = [0.15 - k * 0.032, 0.118 - k * 0.032];
-      on = hang(on, `t${i}_${k}`, k ? [0, 0, -0.36] : [0, 0, 0], (s) => {
-        s.add(sphere(ra, 10, 8), RED).limb([0, 0, 0], [0, 0, -0.36], ra, Math.max(0.018, rb), RED, 10);
-        for (let q = 0; q < 3; q++) s.add(sphere(0.045 - k * 0.008, 8, 6), 0xf8d0c0, [0, -ra * 0.9 + q * 0.008, -0.05 - q * 0.115], undefined, [1, 0.5, 1]);
-      });
+    for (let k = 0; k < 5; k++) {
+      const [ra, rb] = [0.125 - k * 0.023, k === 4 ? 0.006 : 0.102 - k * 0.023];
+      on = hang(on, `t${i}_${k}`, k ? [0, 0, len] : [0, 0, 0], (s) => {
+        s.add(sphere(ra, 12, 8), arm(k)).limb([0, 0, 0], [0, 0, len], ra, rb, arm(k), 12);
+        const n = 6;
+        for (let q = 0; q < n; q++) {
+          const u = (q + 0.5) / n;
+          const r = ra + (rb - ra) * u;
+          for (const sx of [-1, 1]) s.add(sphere(Math.max(0.006, r * 0.26), 7, 5), 0xf6dfc4, [sx * r * 0.42, -r * 0.88, u * len], undefined, [1, 0.55, 1]);
+        }
+      }, 0.68);
     }
   }
 }
@@ -328,18 +348,20 @@ export function animateMid(g: THREE.Group, id: MidId, pose: MidPose, t: number, 
     }
     to('head', pose === 'low' ? 0.8 : dizzy ? 0.3 : 0, dizzy * s(t * 7) * 0.9);
   } else if (id === 'octopus') {
-    lift('body', s(t * 2.2) * 0.12);
-    to('body', pose === 'ready' ? -0.4 : pose === 'strike' ? 0.35 : 0.08, 0, dizzy * s(t * 5) * 0.4);
+    // Swimming in pulses: the arms part a little, then close and drive it on.
+    const beat = s(t * 2.4);
+    lift('body', s(t * 1.7) * 0.1);
+    to('body', pose === 'strike' ? 0.5 : pose === 'ready' ? 0.22 : beat * 0.05, 0, dizzy * s(t * 5) * 0.8);
     const b = J.body;
-    b.scale.setScalar(b.scale.x + ((pose === 'ready' ? 1.18 : 1 + s(t * 2.2) * 0.025) - b.scale.x) * k);
-    if (pose === 'spin') g.userData.whirl = ((g.userData.whirl as number) ?? 0) + dt * 13;
-    else g.userData.whirl = 0;
-    b.rotation.y = g.userData.whirl as number;
+    const full = pose === 'ready' ? 1.14 : 1 - beat * 0.02;
+    b.scale.x += (full - b.scale.x) * k;
+    b.scale.y += (full - b.scale.y) * k;
     for (let i = 0; i < 8; i++)
-      for (let q = 0; q < 4; q++) {
-        const wave = s(t * 2.2 - q * 0.8 + i * 0.6) * 0.22;
-        const base = pose === 'spin' ? (q ? 0.02 : -0.1) : pose === 'ready' ? (q ? 0.5 : 0.7) : pose === 'strike' ? (q ? -0.05 : -1.35) : q ? -0.12 : -0.75;
-        to(`t${i}_${q}`, base + (pose === 'spin' ? 0 : wave), 0, 0);
+      for (let q = 0; q < 5; q++) {
+        const wave = s(t * 2.4 - q * 0.75 + i * 0.35) * (0.03 + q * 0.028);
+        // (Less than zero: away from the bundle.)
+        const open = pose === 'spin' ? (q ? -0.05 : -0.42) : pose === 'strike' ? (q ? 0.13 : -0.62) : pose === 'ready' ? 0.02 : q === 0 ? -0.05 - Math.max(0, beat) * 0.08 : q === 4 ? -0.07 : 0.012;
+        to(`t${i}_${q}`, open + wave * (pose === 'spin' ? 0.3 : 1), wave * 0.5);
       }
   } else {
     // Bee and fly: the wings never rest.

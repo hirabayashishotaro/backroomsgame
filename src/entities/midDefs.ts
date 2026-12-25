@@ -76,10 +76,11 @@ export const MIDS: Record<MidId, MidDef> = {
   octopus: {
     id: 'octopus', name: '空中ダコ', hp: 3000, flier: true, r: 0.8, h: 1.8, alt: 3.6, speed: 3.4, near: 9, rest: 1.3,
     moves: ['ink', 'stab', 'whirl'],
-    hint: '空中を泳ぐ大ダコ。すみを吐いて目をふさぎ、その間に触手を上から突き刺してくる。床の印から離れれば、見えなくても避けられる。',
+    hint: '長い体をまっすぐ伸ばして、空中を泳ぐ大ダコ。すみを吐いて目をふさぎ、その間に触手を上から突き刺してくる。床の印から離れれば、見えなくても避けられる。',
     hitboxes: [
-      { f: 0.1, y0: 0.7, y1: 1.9, r: 0.65, d: 0.7, head: true },
-      { f: 0, y0: -0.4, y1: 0.7, r: 0.75, head: false },
+      { f: -0.72, y0: 0.32, y1: 1.15, r: 0.38, d: 0.72, head: true }, // mantle, going first
+      { f: 0.75, y0: 0.4, y1: 1.1, r: 0.36, d: 0.8, head: false }, // head and web
+      { f: 2.25, y0: 0.45, y1: 1.05, r: 0.3, d: 0.75, head: false }, // arms
     ],
   },
   bee: {

@@ -161,8 +161,8 @@ const clockHand = () => {
 /** One tentacle straight down, its tip at the ground. */
 const tentacle = () => {
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.ConeGeometry(0.34, 4.4, 12).rotateX(Math.PI).translate(0, 2.2, 0), basic(0xd04c50)));
-  for (let i = 0; i < 9; i++) g.add(new THREE.Mesh(new THREE.SphereGeometry(0.03 + i * 0.009, 8, 6), basic(0xf8d0c0)).translateX(-0.04 - i * 0.034).translateY(0.35 + i * 0.44));
+  g.add(new THREE.Mesh(new THREE.ConeGeometry(0.34, 4.4, 12).rotateX(Math.PI).translate(0, 2.2, 0), basic(0xd8bca4)));
+  for (let i = 0; i < 9; i++) g.add(new THREE.Mesh(new THREE.SphereGeometry(0.03 + i * 0.009, 8, 6), basic(0xf6e4cc)).translateX(-0.04 - i * 0.034).translateY(0.35 + i * 0.44));
   return g;
 };
 const drip = () => {
@@ -355,11 +355,19 @@ export class MidSystem {
     }
     if (!frozen && dt > 0) this.go(m, dt);
     if (m.track && m.stun <= 0 && !frozen) {
-      const want = this.angleTo(m.body.x, m.body.z);
+      const want = m.id === 'octopus' ? this.swimYaw(m) : this.angleTo(m.body.x, m.body.z);
       m.yaw = wrap(m.yaw + wrap(want - m.yaw) * Math.min(1, dt * (m.id === 'ghost' ? 3 : 7)));
-    }
+    } else if (m.id === 'octopus' && m.pose === 'spin' && !frozen) m.yaw = wrap(m.yaw + dt * 13);
     this.show(m, dt);
     return true;
+  }
+
+  /** The octopus goes mantle first; it turns its side to you to spout, its arms to stab. */
+  private swimYaw(m: Mid): number {
+    const at = this.angleTo(m.body.x, m.body.z);
+    if (m.pose === 'ready') return at + (Math.PI / 2) * m.pack.side;
+    if (m.pose === 'strike') return at + Math.PI;
+    return Math.hypot(m.v[0], m.v[2]) > 0.4 ? Math.atan2(-m.v[0], -m.v[2]) : m.yaw;
   }
 
   /** Dazed: whatever it was doing is over. */
@@ -915,10 +923,8 @@ const MOVES: Record<MidId, Record<string, Move>> = {
       m.drive = { k: 'stay' };
       s.note(m, 'whale', 147, 0.8);
       yield 0.85;
-      m.pose = 'strike';
-      const [fx, fz] = fwd(m.yaw);
       for (let i = 0; i < 3; i++) {
-        s.shoot(m, [m.body.x + fx * 0.8, m.body.y + 0.75, m.body.z + fz * 0.8], chest(s), 13, { dmg: 4, r: 0.4, mesh: orb(0x181020, 0.45, 0x050308), color: 0x14101c, ink: true });
+        s.shoot(m, [m.body.x, m.body.y + 0.35, m.body.z], chest(s), 13, { dmg: 4, r: 0.4, mesh: orb(0x181020, 0.45, 0x050308), color: 0x14101c, ink: true });
         s.say(m, 'whoosh');
         yield 0.22;
       }

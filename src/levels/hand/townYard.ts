@@ -113,8 +113,9 @@ function lab(o: Out): void {
   pinned(o, -19.98, 0, -97, E, 2.6, 18);
 
   // Almond water: every bottle anyone brings in is weighed, boiled, lit through.
-  labBench(o, -31, 0, -87, 0, 3.4, ['water', 'water', 'water']);
-  labBench(o, -31, 0, -86.2, S, 3.4, ['water', 'water']);
+  // (Two rows back to back: each worked at from its own side.)
+  labBench(o, -31, 0, -87, S, 3.4, ['water', 'water', 'water']);
+  labBench(o, -31, 0, -86.2, 0, 3.4, ['water', 'water']);
   labBench(o, -33.4, 0, -80.85, S, 3, ['water']);
   rack(o, -27.4, 0, -80.6, S, 1.8, 2.3, 'water', true);
   rack(o, -23.4, 0, -80.6, S, 1.8, 2.3, 'water', true);
@@ -161,7 +162,7 @@ function lab(o: Out): void {
   person('entity', -31.5, 0, -96.9, S, 'lean');
   medTrolley(o, -33.2, 0, -100.4, 0.6);
   examTable(o, -26.2, 0, -100.2, E + 0.15);
-  person('entity', -27.4, 0, -100.4, E, 'lean');
+  person('entity', -28, 0, -100.4, E, 'lean');
   medTrolley(o, -25, 0, -99, 2);
   table(o, -36.6, 0, -99.6, 0.5, 1, 0.45, { papers: 10, food: 3, steel: true });
   person('entity', -36.4, 0, -98.4, S + 0.4, 'lean');

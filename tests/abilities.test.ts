@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { abilityOf, allAbilities, BASE_ABILITIES, bossPart, isAbility, scrollAbility, SCROLL_ABILITIES, seenAbility, type AbilityId } from '../src/abilities/abilityDefs';
+import { Abilities } from '../src/abilities/cast';
 import { DEFAULT_SETTINGS, findConflict, sanitizeSettings } from '../src/core/settings';
 import { bladeOf, Fighter, COST, GUARD, meleeClass, STYLES, type Act, type FightInput, type MeleeClass } from '../src/weapons/meleeMoves';
 import { weaponOf } from '../src/weapons/weaponIndex';
@@ -237,6 +238,18 @@ describe('abilities', () => {
     let rare = 0;
     for (let i = 0; i < 400; i++) if (SCROLL_ABILITIES.includes(scrollAbility(i, [])!)) rare++;
     expect(rare / 400).toBeGreaterThan(0.65);
+  });
+  it('an ability just put at the ready waits twice as long; going back and forth does not help', () => {
+    const a = new Abilities({} as never);
+    a.swapped(['dashcut', null], ['dashcut', 'bomb']);
+    expect(a.left('dashcut')).toBe(0);
+    expect([a.left('bomb'), a.full('bomb')]).toEqual([12, 12]);
+    expect(a.use('bomb')).toBe(false);
+    a.swapped(['dashcut', 'bomb'], ['bomb', 'dashcut']); // only the places traded
+    expect(a.left('dashcut')).toBe(0);
+    a.swapped(['bomb', 'dashcut'], ['blink', 'dashcut']);
+    a.swapped(['blink', 'dashcut'], ['bomb', 'dashcut']);
+    expect(a.left('bomb')).toBe(12);
   });
   it('learnt abilities fill the empty places, trade places, and are kept', () => {
     const m = new Map<string, string>();

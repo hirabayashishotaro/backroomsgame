@@ -122,7 +122,7 @@ function* dash(s: S, b: Boss, warn: number): Script {
     yield* arc(b, x, 0, z, 0.3, 0);
   } else yield s.glide(b, x, z, 0.22);
   s.afterimage(b, 0.3, DARK);
-  slashWave(s, b, yaw, 26, 0.7);
+  if (s.real) slashWave(s, b, yaw, 26, 0.7); // (the player's echo only cuts)
   yield 0.2;
   b.track = true;
 }

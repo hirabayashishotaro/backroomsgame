@@ -67,6 +67,7 @@ export const FOLK: Folk[] = [
   f('store1', 'store1', -14.2, 0.6, [-9, 1.5]),
   f('store2', 'store2', -15.6, 7.6, [-13.4, 9.6]),
   // The square.
+  f('blade', 'blade', 4.4, -24.6, [1, -21]),
   f('boss', 'boss', -3.4, -30.8, [0, -25]),
   f('birds', 'birds', -13, -33.5, [-15, -36]),
   f('bench1', 'bench1', -8.4, -27, [-8.4, -40], { pose: 'sit' }),

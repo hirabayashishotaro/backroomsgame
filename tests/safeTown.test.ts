@@ -74,6 +74,14 @@ describe('safe town', () => {
     if (!reach(-30, -45, 0, 1)) bad.push('range');
     expect(bad).toEqual([]);
   });
+  it('has nobody standing in a desk, a bench or a table', () => {
+    const bad: string[] = [];
+    for (const f of townPeople()) {
+      if (f.route || f.circle || (f.pose && f.pose !== 'stand' && f.pose !== 'lean')) continue;
+      for (const b of boxes) if (b.maxY > f.y + 0.5 && b.minY < f.y + 1.6 && Math.hypot(Math.max(b.minX - f.x, 0, f.x - b.maxX), Math.max(b.minZ - f.z, 0, f.z - b.maxZ)) < 0.2) bad.push(`${f.id}:${f.who} ${f.x},${f.z}`);
+    }
+    expect(bad).toEqual([]);
+  });
   it('keeps walkers out of walls', () => {
     const bad: string[] = [];
     for (const f of townPeople()) {

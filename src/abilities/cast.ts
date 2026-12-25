@@ -40,7 +40,7 @@ const muzzle = (g: THREE.Group, z: number) => {
   g.add(o);
   return g;
 };
-function kodachi(): THREE.Group {
+export function kodachi(): THREE.Group {
   const g = new THREE.Group();
   box(g, 0.022, 0.028, 0.15, 0, 0, 0.05, 0x3a2430);
   for (const z of [0.01, 0.05, 0.09]) box(g, 0.024, 0.03, 0.012, 0, 0, z, 0xb8a070);
@@ -65,9 +65,14 @@ const small = (m: THREE.Group, k: number) => {
   return g;
 };
 
+/** An ability just put at the ready has to wait this many times its usual wait. */
+export const SWAP_WAIT = 2;
+
 export class Abilities {
   /** Seconds until each can be used again. */
   private cd = new Map<AbilityId, number>();
+  /** Out of how long that is (longer than usual after changing abilities). */
+  private whole = new Map<AbilityId, number>();
   /** How long strength, speed and the shell of light still last. */
   readonly on = { might: 0, haste: 0, ward: 0 };
   private later: Array<{ t: number; fn: () => void }> = [];
@@ -77,6 +82,21 @@ export class Abilities {
 
   left(id: AbilityId): number {
     return this.cd.get(id) ?? 0;
+  }
+
+  /** The full length of the present wait (for the ring). */
+  full(id: AbilityId): number {
+    return this.whole.get(id) ?? abilityOf(id)?.cd ?? 1;
+  }
+
+  /** What is at the ready was changed: whatever was not there before starts with twice its usual wait. */
+  swapped(before: ReadonlyArray<AbilityId | null>, now: ReadonlyArray<AbilityId | null>): void {
+    for (const id of now) if (id && !before.includes(id)) this.wait(id, SWAP_WAIT * (abilityOf(id)?.cd ?? 0));
+  }
+
+  private wait(id: AbilityId, time: number): void {
+    this.cd.set(id, time);
+    this.whole.set(id, time);
   }
 
   /** A new run, or another world: nothing under way. */
@@ -113,7 +133,7 @@ export class Abilities {
       this.h.view.borrow(null, 'cast', 0.7);
       if (!this.h.ents.castRelic(b.relic, [p.x, p.y + p.eye, p.z], this.h.aim(0), BOSS_POWER)) return false;
     } else if (this.base[id as BaseAbility](a.color) === false) return false;
-    this.cd.set(id, a.cd);
+    this.wait(id, a.cd);
     return true;
   }
 
@@ -132,7 +152,6 @@ export class Abilities {
       soften();
       this.on.ward = Math.max(this.on.ward, 0.4);
       audio.entityVoice('spaan', 0, 0);
-      ents.shootFrom(def(120, c, { speed: 80, range: 45, size: 1.1, pierce: 99, push: 5, fx: { color: c, second: 0xffffff, shape: 'wave' } }), 1.7);
       const once = new Set<object>();
       const w = def(150, c, { kind: 'melee', reach: 3.4 });
       for (let i = 0; i < 7; i++) this.then(i * 0.05, () => ents.cut(w, { arc: 3.6, round: true, once, quiet: i % 2 === 1, tilt: 0.25 }));

@@ -28,7 +28,7 @@ export interface AbilityDef {
 const e = (name: string, color: number, cd: number, desc: string, from: AbilityDef['from'] = 'entity') => ({ name, color, cd, desc, from });
 
 const BASE: Record<BaseAbility, Omit<AbilityDef, 'id'>> = {
-  dashcut: e('風切り', 0xd8f0f4, 5, '小刀を抜き、向いている方へ風のように斬り抜けて、その先へ風の刃も飛ばす。上にも飛べる。その間は傷つかない。'),
+  dashcut: e('風切り', 0xd8f0f4, 5, '小刀を抜き、向いている方へ風のように踏み込みながら斬り抜ける。上にも飛べる。その間は傷つかない。'),
   bomb: e('爆弾投げ', 0xff8a4a, 6, '爆弾を放り投げる。当たった所で爆発する(自分は傷つかない)。'),
   lightning: e('落雷', 0xa8d8ff, 6, '見ている地面に雷を落とし、1秒しびれさせる。'),
   quickshot: e('早撃ち', 0xffd080, 5, '拳銃を抜いて、6発を一気に撃つ。'),

@@ -10,6 +10,7 @@ import { ACE, type Folk } from '../levels/hand/townFolk';
 import { levelSafeTown, SPRINGS, townPeople } from '../levels/hand/safeTown';
 import type { GenContext } from '../levels/levelDefinition';
 import { buildFolk, compactAvatar, holdInHand, poseAvatar, type FolkRole } from '../player/avatar';
+import { kodachi } from '../abilities/cast';
 import { buildWeaponModel } from '../weapons/weaponModels';
 import type { Prop } from './chunkData';
 
@@ -84,6 +85,7 @@ export class TownLife {
       compactAvatar(body, def.pose === 'lie', light);
       const yaw = Math.atan2(-(def.look[0] - def.x), -(def.look[1] - def.z));
       if (def.pose === 'aim') holdInHand(body, buildWeaponModel(i % 2 ? 'shotgun' : 'magnum'), 1.4);
+      if (def.who === 'blade') holdInHand(body, kodachi(), 0.5);
       const p: Person = { def, body, yaw, phase: i, leg: 1, a: i * 2.1, prop: { uid: 'npc:' + def.id, kind: 'npc', x: def.x, y: def.y, z: def.z, rotY: yaw + Math.PI, key: '' } };
       this.people.push(p);
       this.root.add(body);

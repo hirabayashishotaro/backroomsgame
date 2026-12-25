@@ -476,7 +476,7 @@ export class Game {
       ],
       keys: [this.keyOf('ability1'), this.keyOf('ability2')],
       owned: this.ownedAbilities(),
-    }));
+    }), (before, now) => this.abilities.swapped(before, now));
     this.vaultScreen = new VaultScreen(container, this.inventory, this.profile, (id, taken) => {
       if (taken) this.arsenal.gainWeapon(id as Extract<ItemId, WeaponId>);
       this.audio.pickup();
@@ -2265,6 +2265,11 @@ export class Game {
       this.saveNow();
       return;
     }
+    if (id === 'blade' && !this.profile.data.abilities.includes('dashcut')) {
+      this.learn('dashcut', 'folk.blade.give');
+      this.saveNow();
+      return;
+    }
     const lines = t(`folk.${id}`).split('|');
     const n = this.talkIdx.get(p.uid) ?? 0;
     this.talkIdx.set(p.uid, n + 1);
@@ -2462,7 +2467,7 @@ export class Game {
         const a = aid && abilityOf(aid);
         if (!a) return null;
         const on = this.abilities.on;
-        return { id: a.id, color: hex(a.color), key: this.keyOf(i ? 'ability2' : 'ability1'), left: this.abilities.left(aid), cd: a.cd, lit: aid === 'veil' ? this.ents.hidden > 0 : aid === 'might' || aid === 'haste' || aid === 'ward' ? on[aid] > 0 : false };
+        return { id: a.id, color: hex(a.color), key: this.keyOf(i ? 'ability2' : 'ability1'), left: this.abilities.left(aid), cd: this.abilities.full(aid), lit: aid === 'veil' ? this.ents.hidden > 0 : aid === 'might' || aid === 'haste' || aid === 'ward' ? on[aid] > 0 : false };
       }),
     );
     // The bare fist wears the outfit's hand and sleeve.

@@ -48,8 +48,10 @@ export class StatusScreen {
   private panel = document.createElement('div');
   private slot: 0 | 1 = 0;
   private onClose: () => void = () => {};
+  /** What was at the ready when this was opened (trying things out and putting them back costs nothing). */
+  private before: Array<AbilityId | null> = [];
 
-  constructor(parent: HTMLElement, private profile: Profile, private info: () => StatusInfo) {
+  constructor(parent: HTMLElement, private profile: Profile, private info: () => StatusInfo, private onSwap: (before: Array<AbilityId | null>, now: Array<AbilityId | null>) => void) {
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.appendChild(style);
@@ -67,6 +69,7 @@ export class StatusScreen {
   }
   show(onClose: () => void): void {
     this.onClose = onClose;
+    this.before = [...this.profile.data.equip];
     this.slot = this.profile.data.equip[0] && !this.profile.data.equip[1] ? 1 : 0;
     this.root.style.display = 'flex';
     this.render();
@@ -74,6 +77,7 @@ export class StatusScreen {
   hide(): void {
     if (!this.visible) return;
     this.root.style.display = 'none';
+    this.onSwap(this.before, this.profile.data.equip);
     this.onClose();
   }
 
@@ -118,7 +122,7 @@ export class StatusScreen {
       };
       top.appendChild(b);
     }
-    this.panel.append(top, this.el('h3', '', t('status.pick', { n: this.slot + 1 })));
+    this.panel.append(top, this.el('h3', '', t('status.pick', { n: this.slot + 1 })), this.el('small', '', t('status.swap')));
 
     const list = this.el('div', 'sx-list');
     const section = (title: string, ids: AbilityId[]) => {
@@ -132,7 +136,7 @@ export class StatusScreen {
         b.disabled = !have;
         const tx = document.createElement('div');
         const at = equip.indexOf(id);
-        tx.append(this.el('b', '', have ? a.name + (at >= 0 ? `  [${at + 1}]` : '') : '？？？'), this.el('small', '', have ? `${a.desc}(${t('status.cd', { n: a.cd })})` : t('status.from.' + a.from)));
+        tx.append(this.el('b', '', have ? a.name + (at >= 0 ? `  [${at + 1}]` : '') : '？？？'), this.el('small', '', have ? `${a.desc}(${t('status.cd', { n: a.cd })})` : t(id === 'dashcut' ? 'status.from.town' : 'status.from.' + a.from)));
         b.append(have ? this.emblem(id) : this.emblem(null), tx);
         b.onclick = () => {
           this.profile.ready(this.slot, id);

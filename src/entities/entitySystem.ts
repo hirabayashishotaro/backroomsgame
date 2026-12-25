@@ -10,7 +10,7 @@ import { ENTITIES, type EntityKind } from './entityDefs';
 import type { ChimeraGenome, ChimeraSound } from './chimera';
 import { shadeLook } from './bossShade';
 import { bossDef, phaseOf, type BossId } from './bossDefs';
-import { BossSystem, disposeTree, type Boss } from './bossSystem';
+import { BossSystem, disposeTree, type Ball, type Boss, type Flung, type Side } from './bossSystem';
 import { BLAST_KNOCK, BLOATER, BOMBER, BOULDER, FANMAN, GIANT, GUST, NAMAHAGE, NAMAHAGE_DASH, PEEKER, WITCH, inSlash, chimeraReach, hurt, newBrain, think, type BrainState } from './brain';
 import { animateEntity, buildBombMesh, buildBoulderMesh, buildChimeraMesh, buildEntityMesh, buildFxProjectile, buildWindMesh, buildRocketMesh, disposeEntityMesh, setEntityAlpha } from './models';
 import { stepProjectile } from '../weapons/weaponLogic';
@@ -37,11 +37,13 @@ export interface Host {
   spawnRange: () => [number, number];
   /** Ground at this height is hazardous (under the lava line): entities keep out. */
   isHazard: (groundY: number) => boolean;
-  onPlayerHit: (kind: EntityKind, damage: number, name?: string) => void;
+  /** `from`: where it comes from, seen from you (null: from above). `ball`: hands over what flew, to be thrown back. True: met by a perfect guard. */
+  onPlayerHit: (kind: EntityKind, damage: number, from: Side, name?: string) => boolean;
   /** The player was thrown by their own rocket's blast (no fall damage until they land). */
   onSelfBlast: () => void;
   /** Hit by a ranged attack (bullet, lightning): damage without the jump scare. */
-  onRangedHit: (kind: EntityKind, damage: number) => void;
+  onRangedHit: (kind: EntityKind, damage: number, from: Side, ball?: Ball) => boolean;
+  catches: (from: Side) => boolean;
   onSeen: (kind: EntityKind, name?: string, genome?: ChimeraGenome, boss?: BossId) => void;
   onKilled: (kind: EntityKind, at: { x: number; y: number; z: number }, name?: string, genome?: ChimeraGenome, boss?: BossId) => void;
   onHit: (head: boolean, kill: boolean) => void;
@@ -112,6 +114,7 @@ interface EnemyShot {
   mesh: THREE.Object3D;
   damage: number;
   kind: EntityKind;
+  by: Entity;
 }
 
 /** A lightning strike: a glowing ring on the ground, then the bolt. */
@@ -146,6 +149,7 @@ interface Wind {
   /** Who blew it (damage, knockback); a witch's gust does not chase chest height. */
   kind: 'fanman' | 'witch';
   damage?: number;
+  by: Entity;
   /** Spark colour when it bursts (a random entity's own). */
   color?: number;
   snd?: ChimeraSound;
@@ -225,6 +229,8 @@ interface Projectile {
   back?: boolean;
   /** One of the pieces a splitting shot bursts into. */
   piece?: boolean;
+  /** Thrown back at whoever sent it: how its body is cleared away. */
+  drop?: (mesh: THREE.Object3D) => void;
 }
 
 export interface LooseKunai {
@@ -356,7 +362,8 @@ export class EntitySystem {
       toRender: host.toRender,
       rayWorld: host.rayWorld,
       round: () => host.world.round?.() ?? 40,
-      hurt: (dmg) => host.onRangedHit('boss', dmg),
+      hurt: (dmg, from, ball) => host.onRangedHit('boss', dmg, from ?? null, ball),
+      catches: (from) => host.catches(from),
       spark: (x, y, z, c, size, life) => this.spark(x, y, z, c, size, life),
     });
   }
@@ -760,7 +767,7 @@ export class EntitySystem {
       const contact = e.genome ? e.genome.attack === 'contact' : e.kind !== 'bloater' && e.kind !== 'giant' && e.kind !== 'gunman' && e.kind !== 'witch' && e.kind !== 'bomber' && e.kind !== 'peeker' && e.kind !== 'fanman' && e.kind !== 'namahage' && e.kind !== 'bug';
       const reachC = e.genome ? chimeraReach(e.genome) : 1.15;
       if (!stop && contact && dist < reachC && vertical && e.brain.alpha > 0.35 && e.brain.mode !== 'fade' && e.brain.mode !== 'flee' && e.brain.mode !== 'frozen') {
-        this.host.onPlayerHit(e.kind, e.genome?.damage ?? ENTITIES[e.kind].damage, e.name);
+        this.host.onPlayerHit(e.kind, e.genome?.damage ?? ENTITIES[e.kind].damage, [b.x - p.x, b.z - p.z], e.name);
         e.brain.mode = 'flee';
         e.brain.t = 0;
       }
@@ -1231,6 +1238,7 @@ export class EntitySystem {
   // --- shots of random weapons ---
 
   private dropShot(pr: Projectile): void {
+    if (pr.drop) return pr.drop(pr.mesh);
     pr.mesh.removeFromParent();
     if (pr.def.fx) pr.mesh.traverse((o) => ((o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).material as THREE.Material).dispose() : undefined));
   }
@@ -1429,30 +1437,29 @@ export class EntitySystem {
     this.projectiles[this.projectiles.length - 1].mesh.scale.multiplyScalar(scale);
   }
 
-  /** A blow thrown back: those near reel, what flies at you is swept away, and a flash of light finds the one who struck. */
-  parry(dmg: number): void {
-    const p = this.host.player;
-    const def: WeaponDef = { id: 'fist', name: '', kind: 'projectile', mag: 0, interval: 0, reloadTime: 0, damage: Math.max(140, dmg * 6), hipSpread: 0, adsSpread: 0, adsZoom: 1, headMultiplier: 1, range: 60, speed: 62, size: 0.9, home: 9, fx: { color: 0xffe08a, second: 0xffffff, shape: 'wave' } };
-    for (const e of this.foes()) {
-      if (e.boss || this.gap(e, p.x, p.z) > 5) continue;
-      e.brain.stunT = Math.max(e.brain.stunT, 1.6);
-      this.shove(e, p.x, p.z, 13, 3);
-    }
-    for (const s of this.shots) if (Math.hypot(s.x - p.x, s.z - p.z) < 8) s.life = 0;
-    this.bosses.sweepShots(p.x, p.z, 8);
-    const cp = Math.cos(p.pitch);
-    const o: [number, number, number] = [p.x, p.y + p.eye - 0.1, p.z];
-    let d: [number, number, number] = [-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp];
-    const e = this.aimed(o, d, 45, 0.3);
-    if (e) {
-      const v = [e.body.x - o[0], e.body.y + Math.min(1.4, this.bulk(e).h * 0.55) - o[1], e.body.z - o[2]];
-      const l = Math.hypot(v[0], v[1], v[2]) || 1;
-      d = [v[0] / l, v[1] / l, v[2] / l];
-    }
-    const [rx, rz] = this.host.toRender(p.x + d[0], p.z + d[2]);
-    this.launch(def, o, d, new THREE.Vector3(rx, o[1] + d[1], rz));
-    this.arcFx(3, Math.PI * 2, 0, 0xffe08a);
+  /** A blow met perfectly: only a flash. What was no ball simply comes to nothing. */
+  clash(): void {
     this.arcFx(2.2, 2.2, 0.8, 0xfff4c8);
+  }
+
+  /** A ball met perfectly goes back to whoever sent it, just as it is. */
+  throwBack(b: Flung, dmg: number): void {
+    const p = this.host.player;
+    const speed = Math.max(22, Math.hypot(b.vx, b.vy, b.vz));
+    const o: [number, number, number] = [p.x, Math.max(p.y + 0.4, Math.min(p.y + 1.7, b.y)), p.z];
+    // To the one who sent it, or (it is gone) back along its way.
+    const e = this.foes().find((q) => q.body === b.by || q.boss === b.by);
+    const v = e ? [e.body.x - o[0], e.body.y + Math.min(1.6, this.bulk(e).h * 0.55) - o[1], e.body.z - o[2]] : [-b.vx, -b.vy, -b.vz];
+    const l = Math.hypot(v[0], v[1], v[2]) || 1;
+    const d = v.map((q) => q / l);
+    const def: WeaponDef = {
+      id: 'fist', name: '', kind: 'projectile', mag: 0, interval: 0, reloadTime: 0, damage: Math.max(140, dmg * 6), hipSpread: 0, adsSpread: 0, adsZoom: 1, headMultiplier: 1,
+      range: 70, speed, size: Math.min(0.9, b.r), home: 5, push: b.push, explosive: b.burst ? { radius: b.burst, knock: 8, selfKnock: 0 } : undefined, fx: { color: b.color, second: 0xffffff, shape: 'orb' },
+    };
+    const [rx, rz] = this.host.toRender(o[0] + d[0] * 0.8, o[2] + d[2] * 0.8);
+    this.host.fx.add(b.mesh);
+    b.mesh.position.set(rx, o[1] + d[1] * 0.8, rz);
+    this.projectiles.push({ x: o[0], y: o[1], z: o[2], vx: d[0] * speed, vy: d[1] * speed, vz: d[2] * speed, g: 0, def, mesh: b.mesh, travelled: 0, bounces: 0, drop: b.drop });
   }
 
   /** Thrown away from (x, z) (negative: toward it) and up. Bosses and giants stand firm. */
@@ -1594,10 +1601,11 @@ export class EntitySystem {
     if (dist < radius && Math.abs(p.y - y) < 3) {
       const k = 1 - dist / radius;
       const dmg = damage * (0.25 + 0.75 * k);
-      if (kind === 'bloater' || kind === 'chimera') this.host.onPlayerHit(kind, dmg, source?.name);
-      else this.host.onRangedHit(kind, dmg);
+      // (Right at your feet: from below.)
+      const from: Side = dist < 0.6 ? null : [x - p.x, z - p.z];
+      const met = kind === 'bloater' || kind === 'chimera' ? this.host.onPlayerHit(kind, dmg, from, source?.name) : this.host.onRangedHit(kind, dmg, from);
       // Blown back (and a little up): stronger the closer you were.
-      p.knock(p.x - x || 0.01, p.z - z, knock * (0.4 + 0.6 * k), 3 + 4 * k);
+      if (!met) p.knock(p.x - x || 0.01, p.z - z, knock * (0.4 + 0.6 * k), 3 + 4 * k);
     }
     for (const e of this.entities) {
       if (e === source || e.brain.hp <= 0) continue;
@@ -1782,7 +1790,7 @@ export class EntitySystem {
     const n = Math.hypot(dx, dy, dz);
     const mesh: THREE.Object3D = e.genome ? buildFxProjectile(e.genome.fx, e.genome.seed, 0.09) : new THREE.Mesh(this.shotGeo, new THREE.MeshBasicMaterial({ color: 0xffd080, transparent: true, opacity: 0.95 }));
     this.host.fx.add(mesh);
-    this.shots.push({ x: ox, y: oy, z: oz, vx: (dx / n) * ENEMY_SHOT_SPEED, vy: (dy / n) * ENEMY_SHOT_SPEED, vz: (dz / n) * ENEMY_SHOT_SPEED, life: 1.5, mesh, damage: e.genome?.damage ?? ENTITIES.gunman.damage, kind: e.kind });
+    this.shots.push({ x: ox, y: oy, z: oz, vx: (dx / n) * ENEMY_SHOT_SPEED, vy: (dy / n) * ENEMY_SHOT_SPEED, vz: (dz / n) * ENEMY_SHOT_SPEED, life: 1.5, mesh, damage: e.genome?.damage ?? ENTITIES.gunman.damage, kind: e.kind, by: e });
     this.spark(ox, oy, oz, e.genome?.fx.second ?? 0xffc060, 3, 0.08);
     this.say(e.genome?.sound, 'shot', this.panTo(b.x, b.z), dist);
   }
@@ -1807,7 +1815,11 @@ export class EntitySystem {
       const wall = this.host.rayWorld(s.x, s.y, s.z, dx, dy, dz, len);
       let done = s.life <= 0;
       if (hitPlayer && (wall === null || wall > tc)) {
-        this.host.onRangedHit(s.kind, s.damage);
+        this.host.onRangedHit(s.kind, s.damage, [-s.vx, -s.vz], () => {
+          const mesh = s.mesh;
+          s.mesh = new THREE.Group();
+          return { mesh, x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, r: 0.12, color: s.by.genome?.fx.main ?? 0xffd080, by: s.by.body, drop: (m) => disposeEntityMesh(m as THREE.Group) };
+        });
         done = true;
       } else if (wall !== null) {
         this.spark(s.x + dx * wall, s.y + dy * wall, s.z + dz * wall, 0xffe0a0);
@@ -1839,8 +1851,7 @@ export class EntitySystem {
     this.say(e.genome?.sound, 'swish', this.panTo(b.x, b.z), dist);
     // Everything in the box in front of it is cut (the player, and other entities too).
     if (inSlash(b.x, b.y, b.z, yaw, p.x, p.y, p.z, 0.3, k)) {
-      this.host.onRangedHit(e.kind, dmg);
-      p.knock(p.x - b.x || 0.01, p.z - b.z, 6, 2.5);
+      if (!this.host.onRangedHit(e.kind, dmg, [b.x - p.x, b.z - p.z])) p.knock(p.x - b.x || 0.01, p.z - b.z, 6, 2.5);
     }
     for (const o of this.entities) {
       if (o === e || o.brain.hp <= 0 || !inSlash(b.x, b.y, b.z, yaw, o.body.x, o.body.y, o.body.z, 0.4, k)) continue;
@@ -1944,10 +1955,10 @@ export class EntitySystem {
       const cz = oz + sz * u - p.z;
       if (Math.hypot(cx, cz) < dashWidth(e)) {
         dsh.hit = true;
-        this.host.onRangedHit(e.kind, e.genome ? Math.round(e.genome.damage * 1.5) : D.damage);
+        const met = this.host.onRangedHit(e.kind, e.genome ? Math.round(e.genome.damage * 1.5) : D.damage, [dsh.x0 - p.x, dsh.z0 - p.z]);
         // Thrown aside, away from the line.
         const side = (p.x - ox) * -sz + (p.z - oz) * sx >= 0 ? 1 : -1;
-        p.knock(-sz * side || 0.01, sx * side, 9, 3);
+        if (!met) p.knock(-sz * side || 0.01, sx * side, 9, 3);
       }
     }
     if (k >= 1) {
@@ -2070,7 +2081,7 @@ export class EntitySystem {
     const mesh = e.genome ? buildWindMesh(e.genome.fx.main, e.genome.fx.second) : buildWindMesh();
     if (e.genome && e.genome.fx.shape !== 'ring') mesh.add(buildFxProjectile(e.genome.fx, e.genome.seed, 0.12));
     this.host.fx.add(mesh);
-    this.winds.push({ x, y, z, vx: (dx / l) * FANMAN.speed, vz: (dz / l) * FANMAN.speed, life: FANMAN.maxRange / FANMAN.speed + 1, mesh, kind: 'fanman', damage: e.genome?.damage, color: e.genome?.fx.second, snd: e.genome?.sound });
+    this.winds.push({ x, y, z, vx: (dx / l) * FANMAN.speed, vz: (dz / l) * FANMAN.speed, life: FANMAN.maxRange / FANMAN.speed + 1, mesh, kind: 'fanman', damage: e.genome?.damage, color: e.genome?.fx.second, snd: e.genome?.sound, by: e });
     this.say(e.genome?.sound, 'whoosh', this.panTo(b.x, b.z), dist);
   }
 
@@ -2087,9 +2098,13 @@ export class EntitySystem {
       const wall = this.host.rayWorld(w.x, w.y, w.z, w.vx / sp, 0, w.vz / sp, step + 0.4);
       const hitPlayer = Math.hypot(p.x - w.x, p.z - w.z) < 0.85 && w.y > p.y - 0.3 && w.y < p.y + 2.1;
       if (hitPlayer) {
-        this.host.onRangedHit(w.kind, w.damage ?? (w.kind === 'witch' ? GUST.damage : ENTITIES.fanman.damage));
+        const met = this.host.onRangedHit(w.kind, w.damage ?? (w.kind === 'witch' ? GUST.damage : ENTITIES.fanman.damage), [-w.vx, -w.vz], () => {
+          const mesh = w.mesh;
+          w.mesh = new THREE.Group();
+          return { mesh, x: w.x, y: w.y, z: w.z, vx: w.vx, vy: 0, vz: w.vz, r: 0.6, color: w.color ?? 0xd8f4ff, push: 30, by: w.by.body, drop: (m) => disposeEntityMesh(m as THREE.Group) };
+        });
         // Thrown far aside, along the way the wind was going.
-        p.knock(w.vx, w.vz, w.kind === 'witch' ? GUST.knock : FANMAN.knock, w.kind === 'witch' ? GUST.lift : FANMAN.lift);
+        if (!met) p.knock(w.vx, w.vz, w.kind === 'witch' ? GUST.knock : FANMAN.knock, w.kind === 'witch' ? GUST.lift : FANMAN.lift);
         this.spark(w.x, w.y, w.z, w.color ?? 0xd8f4ff, 22, 0.35);
         this.say(w.snd, 'whoosh', this.panTo(w.x, w.z), 0);
       } else if (wall !== null) this.spark(w.x, w.y, w.z, w.color ?? 0xd8f4ff, 10, 0.3);
@@ -2160,7 +2175,7 @@ export class EntitySystem {
       (disc.material as THREE.MeshBasicMaterial).opacity = 0.18 + 0.4 * k;
       (edge.material as THREE.MeshBasicMaterial).opacity = Math.sin(r.t * (8 + 20 * k)) > -0.3 ? 0.95 : 0.4;
       if (landed || (wall !== null && r.t > 0.3)) {
-        this.crush(r.x, Math.min(r.y, r.ty + 0.6) - 0.6, r.z, r.colors, r.snd);
+        this.crush(r.x, Math.min(r.y, r.ty + 0.6) - 0.6, r.z, [-r.vx, -r.vz], r.colors, r.snd);
         disposeEntityMesh(r.mesh);
         disposeEntityMesh(r.ring);
         this.boulders.splice(i, 1);
@@ -2174,7 +2189,7 @@ export class EntitySystem {
   }
 
   /** The boulder lands: damage and knockback around it (the player and entities, giants excepted). */
-  private crush(x: number, y: number, z: number, colors?: [number, number], snd?: ChimeraSound): void {
+  private crush(x: number, y: number, z: number, way: Side, colors?: [number, number], snd?: ChimeraSound): void {
     const p = this.host.player;
     this.spark(x, y + 0.5, z, colors?.[0] ?? 0x8a8070, 50, 0.6);
     this.spark(x, y + 0.3, z, colors?.[1] ?? 0xc8b898, 20, 0.35);
@@ -2182,8 +2197,7 @@ export class EntitySystem {
     this.say(snd, 'stomp', this.panTo(x, z), d);
     if (d < BOULDER.radius && Math.abs(p.y - y) < 2.5) {
       const k = 1 - d / BOULDER.radius;
-      this.host.onRangedHit('giant', BOULDER.damage * (0.5 + 0.5 * k));
-      p.knock(p.x - x || 0.01, p.z - z, BOULDER.knock * (0.5 + 0.5 * k), 3 + 3 * k);
+      if (!this.host.onRangedHit('giant', BOULDER.damage * (0.5 + 0.5 * k), d < 1.5 ? way : [x - p.x, z - p.z])) p.knock(p.x - x || 0.01, p.z - z, BOULDER.knock * (0.5 + 0.5 * k), 3 + 3 * k);
     }
     for (const e of this.entities) {
       if (e.kind === 'giant' || e.brain.hp <= 0) continue;
@@ -2204,7 +2218,7 @@ export class EntitySystem {
       const vz = Math.cos(a) * GUST.speed;
       const mesh = e.genome ? buildWindMesh(e.genome.fx.second, e.genome.fx.main) : buildWindMesh();
       this.host.fx.add(mesh);
-      this.winds.push({ x: b.x + Math.sin(a) * 0.6, y: b.y + 1.1, z: b.z + Math.cos(a) * 0.6, vx, vz, life: GUST.range / GUST.speed, mesh, kind: 'witch', color: e.genome?.fx.main, snd: e.genome?.sound });
+      this.winds.push({ x: b.x + Math.sin(a) * 0.6, y: b.y + 1.1, z: b.z + Math.cos(a) * 0.6, vx, vz, life: GUST.range / GUST.speed, mesh, kind: 'witch', color: e.genome?.fx.main, snd: e.genome?.sound, by: e });
     }
     this.spark(b.x, b.y + 1.2, b.z, e.genome?.fx.second ?? 0xd8f4ff, 30, 0.4);
     e.actT = 0.6;
@@ -2253,7 +2267,13 @@ export class EntitySystem {
       const cx = ox + dir[0] * tc - p.x;
       const cz = oz + dir[2] * tc - p.z;
       const cy = oy + dir[1] * tc;
-      if (Math.hypot(cx, cz) < 0.4 && cy > p.y - 0.1 && cy < p.y + 1.9 && tc < len) this.host.onRangedHit(e.kind, e.genome?.damage ?? ENTITIES.peeker.damage);
+      if (Math.hypot(cx, cz) < 0.4 && cy > p.y - 0.1 && cy < p.y + 1.9 && tc < len)
+        this.host.onRangedHit(e.kind, e.genome?.damage ?? ENTITIES.peeker.damage, [-dir[0], -dir[2]], () => {
+          // (Its round is too fast to be seen coming: it is seen going back.)
+          const v = ENEMY_SHOT_SPEED * 1.6;
+          const mesh = e.genome ? buildFxProjectile(e.genome.fx, e.genome.seed, 0.09) : new THREE.Mesh(this.shotGeo, new THREE.MeshBasicMaterial({ color: 0xffd080, transparent: true, opacity: 0.95 }));
+          return { mesh, x: p.x, y: cy, z: p.z, vx: dir[0] * v, vy: dir[1] * v, vz: dir[2] * v, r: 0.12, color: e.genome?.fx.main ?? 0xfff0c0, by: e.body, drop: (m) => disposeEntityMesh(m as THREE.Group) };
+        });
       const [rx, rz] = this.host.toRender(ox, oz);
       this.beam(new THREE.Vector3(rx, oy, rz), [ox + dir[0] * len, oy + dir[1] * len, oz + dir[2] * len], e.genome?.fx.main ?? 0xfff0c0);
       this.spark(ox, oy, oz, 0xffe0a0, 6, 0.12);
@@ -2314,7 +2334,7 @@ export class EntitySystem {
         this.spark(s.x, s.y + 0.5, s.z, s.colors?.[1] ?? 0xbfe6ff, 60, 0.35);
         const d = Math.hypot(p.x - s.x, p.z - s.z);
         this.say(s.snd, 'thunder', this.panTo(s.x, s.z), d);
-        if (s.owner === 'witch' && d < s.radius && Math.abs(p.y - s.y) < 3) this.host.onRangedHit('witch', s.damage);
+        if (s.owner === 'witch' && d < s.radius && Math.abs(p.y - s.y) < 3) this.host.onRangedHit('witch', s.damage, d < 1 ? null : [s.x - p.x, s.z - p.z]);
         for (const e of this.entities) {
           // Lightning hurts anything standing in it (a witch is not hurt by its own kind's spell).
           if (e.brain.hp <= 0 || (s.owner === 'witch' && e.kind === 'witch')) continue;
@@ -2472,7 +2492,7 @@ export class EntitySystem {
     this.say(e.genome?.sound, 'stomp', this.panTo(b.x, b.z), Math.max(0, dist - 10));
     const p = this.host.player;
     const reach = e.genome ? chimeraReach(e.genome) : GIANT.reach;
-    if (dist < reach + 1.2 && Math.abs(p.y - b.y) < 3) this.host.onPlayerHit(e.kind, e.genome?.damage ?? ENTITIES.giant.damage, e.name);
+    if (dist < reach + 1.2 && Math.abs(p.y - b.y) < 3) this.host.onPlayerHit(e.kind, e.genome?.damage ?? ENTITIES.giant.damage, [b.x - p.x, b.z - p.z], e.name);
   }
 
   private updateFx(dt: number): void {

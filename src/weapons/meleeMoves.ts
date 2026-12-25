@@ -23,7 +23,10 @@ export type Motion = 'jab' | 'cutL' | 'cutR' | 'chop' | 'thrust' | 'lunge' | 'ri
  * of damage held off and the blade of light take; what comes back per second,
  * after `rest` seconds. `share` of a blow still gets through.
  */
-export const GUARD = { hold: 14, raise: 6, hit: 0.7, blade: 35, back: 22, rest: 0.7, share: 0.2, reward: 35 };
+export const GUARD = { hold: 14, raise: 6, hit: 0.7, blade: 35, back: 22, rest: 0.7, share: 0.2, reward: 35, behind: 1.5 };
+
+/** Does what comes from (x, z) - seen from you - meet a guard held toward (dx, dz)? Your whole front half; null: from right above or below. */
+export const meetsGuard = (from: readonly [number, number] | null | undefined, dx: number, dz: number): boolean => !from || from[0] * dx + from[1] * dz >= 0;
 /**
  * A blow is thrown back in the first `open` frames after you let go of the
  * guard, and at no other time. Once raised it stays up for `least` frames; a
@@ -258,8 +261,14 @@ export class Fighter {
     this.justT = 0;
   }
 
-  /** A blow of `dmg` comes: 'just' = thrown back, 'guard' = GUARD.share of it gets through. */
-  blow(dmg: number): 'just' | 'guard' | null {
+  /** A blow met now would be thrown back. */
+  get open(): boolean {
+    return this.justT > 0;
+  }
+
+  /** A blow of `dmg` comes: 'just' = met perfectly, 'guard' = GUARD.share of it gets through, 'behind' = into the back of whoever guards: GUARD.behind times as much. */
+  blow(dmg: number, front = true): 'just' | 'guard' | 'behind' | null {
+    if (!front) return this.guarding ? 'behind' : null;
     if (this.justT > 0) {
       this.reward();
       return 'just';

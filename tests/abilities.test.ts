@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { abilityOf, allAbilities, BASE_ABILITIES, bossPart, isAbility, scrollAbility, SCROLL_ABILITIES, seenAbility, type AbilityId } from '../src/abilities/abilityDefs';
 import { Abilities } from '../src/abilities/cast';
 import { DEFAULT_SETTINGS, findConflict, sanitizeSettings } from '../src/core/settings';
-import { bladeOf, Fighter, COST, GUARD, meleeClass, STYLES, type Act, type FightInput, type MeleeClass } from '../src/weapons/meleeMoves';
+import { bladeOf, Fighter, COST, GUARD, meetsGuard, meleeClass, STYLES, type Act, type FightInput, type MeleeClass } from '../src/weapons/meleeMoves';
 import { weaponOf } from '../src/weapons/weaponIndex';
 import { weaponGenome } from '../src/weapons/weaponGenome';
 import type { WeaponId } from '../src/weapons/weaponDefs';
@@ -84,6 +84,22 @@ describe('melee moves', () => {
     expect(f.guarding).toBe(false);
     run(f, 'sword', 8, {});
     expect(f.gauge).toBe(100);
+  });
+  it('a guard meets only what comes from the front half; the back of whoever guards takes it in full', () => {
+    // (Looking along -z.)
+    expect([[0, -5], [4, -1], [-4, -1], [3, 0]].map((q) => meetsGuard(q as [number, number], 0, -1))).toEqual([true, true, true, true]);
+    expect([[0, 5], [4, 1]].map((q) => meetsGuard(q as [number, number], 0, -1))).toEqual([false, false]);
+    expect(meetsGuard(null, 0, -1)).toBe(true);
+    const f = new Fighter();
+    expect(f.blow(30, false)).toBeNull();
+    run(f, 'sword', 0.5, { guardHeld: true }, { guardPress: true });
+    const g = f.gauge;
+    expect(f.blow(30, false)).toBe('behind');
+    expect(f.gauge).toBe(g);
+    run(f, 'sword', 0.03, {});
+    expect(f.open).toBe(true);
+    expect(f.blow(30, false)).toBeNull(); // not even at the right moment
+    expect(f.blow(30)).toBe('just');
   });
   it('a blow on the guard costs gauge; let go just before it and it is thrown back; too early does nothing', () => {
     const f = new Fighter();

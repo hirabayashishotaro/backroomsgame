@@ -29,7 +29,7 @@ import { LECTURE_T, LectureEnding, type Slide } from './world/lectureEnding';
 import { ModelViewer } from './ui/modelViewer';
 import { shadeLook } from './entities/bossShade';
 import { BOSS_IDS, bossDef, DEADLY, bossKey, bossOf, type BossId } from './entities/bossDefs';
-import type { Boss } from './entities/bossSystem';
+import type { Ball, Boss, Side } from './entities/bossSystem';
 import { creatureMesh } from './entities/creature';
 import { disposeEntityMesh } from './entities/models';
 import { Crowd } from './world/crowd';
@@ -54,7 +54,7 @@ import { ALL_ENTITIES, ENTITIES, type EntityKind } from './entities/entityDefs';
 import { ARENA_THEMES, arenaSlots, bossTestArena, isBossLevel, isBossTest } from './levels/hand/bossArena';
 import { Abilities } from './abilities/cast';
 import { abilityOf, allAbilities, bossPart, isAbility, LEARN_P, scrollAbility, seenAbility, type AbilityId } from './abilities/abilityDefs';
-import { bladeOf, Fighter, GUARD, meleeClass, STYLES, volleyOf, type Act, type Volley } from './weapons/meleeMoves';
+import { bladeOf, Fighter, GUARD, meetsGuard, meleeClass, STYLES, volleyOf, type Act, type Volley } from './weapons/meleeMoves';
 import { StatusScreen, hex } from './ui/statusScreen';
 import { augmentLoot } from './items/weaponLoot';
 import { isWeapon } from './items/itemDefs';
@@ -365,17 +365,21 @@ export class Game {
         const id: AbilityId = `boss:${boss}:${move}`;
         if (bossPart(id)) this.watch(id, LEARN_P.boss);
       },
-      onPlayerHit: (kind, dmg, name) => this.onEntityHit(kind, dmg, name),
+      onPlayerHit: (kind, dmg, from, name) => this.onEntityHit(kind, dmg, from, name),
+      catches: (from) => this.fighter.open && meetsGuard(from, this.player.dirX, this.player.dirZ),
       onSelfBlast: () => {
         this.blastAirborne = true;
         this.blastT = 0;
       },
       onLeech: (hp) => this.stats.heal(hp),
-      onRangedHit: (_kind, dmg) => {
-        if (this.level.id === SAFE_LEVEL) return; // nothing hurts here, not even your own rocket
-        if (!this.takeBlow(dmg)) return;
-        this.audio.hurt();
-        this.hud.hurtFlash();
+      onRangedHit: (_kind, dmg, from, ball) => {
+        if (this.level.id === SAFE_LEVEL) return false; // nothing hurts here, not even your own rocket
+        const felt = this.takeBlow(dmg, from, ball);
+        if (felt === 'full') {
+          this.audio.hurt();
+          this.hud.hurtFlash();
+        }
+        return felt === 'met';
       },
       onSeen: (kind, name, genome, boss) => {
         if (this.bossTest) return; // a developer's fight leaves no record
@@ -1584,24 +1588,31 @@ export class Game {
     if (this.abilities.left(id) <= 0) this.hud.message(t('ability.none'), 1.2);
   }
 
-  /** A blow lands on you. True if it is felt in full: a guard lets a fifth through, and thrown back at the right moment, nothing. */
-  private takeBlow(dmg: number): boolean {
-    if (this.unhurtT > 0 || this.abilities.on.ward > 0) return false;
-    const held = dmg > 0 ? this.fighter.blow(dmg) : null;
-    if (held === 'just') {
-      this.parryOf = Math.max(this.parryOf, dmg);
-      return false;
+  /**
+   * A blow lands on you, coming `from` there. A guard lets a fifth of what
+   * comes from the front through (into the back of whoever guards: half as
+   * much again); met at the right moment, nothing - and a ball goes back.
+   */
+  private takeBlow(dmg: number, from: Side, ball?: Ball): 'full' | 'met' | null {
+    if (this.unhurtT > 0 || this.abilities.on.ward > 0) return null;
+    const blow = dmg > 0 ? this.fighter.blow(dmg, meetsGuard(from, this.player.dirX, this.player.dirZ)) : null;
+    if (blow === 'just') {
+      if (ball) this.ents.throwBack(ball(), dmg);
+      this.met = true;
+      return 'met';
     }
+    if (blow === 'behind') dmg *= GUARD.behind;
+    const held = blow === 'guard';
     if (dmg > 0) this.run.hurt++;
     const k = this.settings.difficulty === 'easy' ? 0.7 : this.settings.difficulty === 'hard' ? 1.3 : 1;
     // (A blow that kills leaves whoever guards with half of what they had.)
     const loss = held && dmg >= DEADLY ? this.stats.health / 2 : Math.min(this.stats.health, dmg * k * (held ? GUARD.share : 1));
     this.stats.damage(loss);
-    if (!held) return true;
+    if (!held) return 'full';
     this.audio.bossNote('bell', 330, 0.3, 0, 2);
     const p = this.player;
     for (let i = -2; i <= 2; i++) this.ents.puff(p.x + p.dirX * 1.1 - p.dirZ * i * 0.16, p.y + p.eye - 0.2 + (i % 2) * 0.12, p.z + p.dirZ * 1.1 + p.dirX * i * 0.16, 0xffe8a0, 1.4, 0.2);
-    return false;
+    return null;
   }
 
   /** However high you leap, landing does not hurt. */
@@ -2007,17 +2018,16 @@ export class Game {
     } else this.audio.throwWhoosh();
   }
 
-  /** The strength of a blow to be thrown back now (-1: none). */
-  private parryOf = -1;
+  /** A blow has just been met perfectly. */
+  private met = false;
   private parryT = 0;
   private updateParry(dt: number): void {
     this.parryT -= dt;
-    if (this.parryOf < 0) return;
-    const dmg = this.parryOf;
-    this.parryOf = -1;
+    if (!this.met) return;
+    this.met = false;
     if (this.parryT > 0) return;
     this.parryT = 0.12;
-    this.ents.parry(dmg);
+    this.ents.clash();
     this.viewmodel.play('blade', 0.4);
     this.audio.parry();
     this.hud.message(t('guard.just'), 0.9);
@@ -2545,14 +2555,17 @@ export class Game {
     return this.chimeras[Math.floor(this.rng.float() * this.chimeras.length)] ?? chimeraGenome(1);
   }
 
-  private onEntityHit(kind: EntityKind, dmg: number, name?: string): void {
-    if (this.level.id === SAFE_LEVEL || !this.takeBlow(dmg)) return;
+  private onEntityHit(kind: EntityKind, dmg: number, from: Side, name?: string): boolean {
+    if (this.level.id === SAFE_LEVEL) return false;
+    const felt = this.takeBlow(dmg, from);
+    if (felt !== 'full') return felt === 'met';
     this.hud.jumpscare(this.settings.jumpscare, kind === 'smiler' ? '#f0f0e8' : kind === 'faceling' ? '#d8cfc4' : '#c8b8a8');
     this.audio.sting(this.settings.jumpscare === 'full' ? 1 : this.settings.jumpscare === 'mild' ? 0.5 : 0);
     this.audio.hurt();
     this.hud.message(t('msg.caught', { name: name ?? ENTITIES[kind].name }), 2);
     this.flickerT = 1.2;
     this.director.encounterOver({ rate: DIFFICULTY[this.settings.difficulty].entity, maxActive: 1 });
+    return false;
   }
 
   // --- Boss arenas ---

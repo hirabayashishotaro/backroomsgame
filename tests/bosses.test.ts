@@ -6,7 +6,7 @@ import { MOVES, movesOf } from '../src/entities/bossMoves';
 import { applyPose, buildBossMesh, posesOf } from '../src/entities/bossModels';
 import { shadeLook, wielded } from '../src/entities/bossShade';
 import { formOf } from '../src/entities/bossElder';
-import { BossSystem, type Boss, type BossHost } from '../src/entities/bossSystem';
+import { BossSystem, type Boss, type BossHost, type Ball, type Side } from '../src/entities/bossSystem';
 import { hurt, type BrainState } from '../src/entities/brain';
 import { ENTITIES } from '../src/entities/entityDefs';
 import { PlayerController } from '../src/player/controller';
@@ -50,6 +50,50 @@ describe('the bosses', () => {
       expect(bossFromKey(bossKey(id))).toBe(id);
     }
     expect(bossFromKey('chimera:3')).toBeNull();
+  });
+
+  it('say where each blow comes from, and hand over only what flies: shots and lobs, never blasts', () => {
+    const got: Array<{ from: Side; ball?: Ball }> = [];
+    const world = (z = 10) => {
+      const o = setup('gunner', { pz: z });
+      o.boss.script = null;
+      o.sys.update(o.boss, 1, 0);
+      o.sys.clear();
+      got.length = 0;
+      o.sys.host.hurt = (_d, from, ball) => (got.push({ from: from ?? null, ball }), true);
+      return o;
+    };
+    const run = (s: BossSystem) => { for (let i = 0; i < 90; i++) s.updateHazards(1 / 60); };
+    // A shot from the boss (at the origin; you stand at +z).
+    const a = world();
+    const mesh = new THREE.Group();
+    a.sys.shot({ x: 0, y: 1, z: 0, aim: true, speed: 20, dmg: 10, r: 0.3, life: 3, burst: 3, mesh, color: 1 });
+    run(a.sys);
+    expect(got).toHaveLength(1);
+    expect(got[0].from![1]).toBeLessThan(0);
+    // A lob is a ball while it flies; once taken, it never lands.
+    const lob = { shape: 'circle' as const, x: 0, z: 10, yaw: 0, r: 5, w: 0, warn: 1, dmg: 20, motion: 'lob' as const, from: [0, 3, 0] as [number, number, number], prop: () => new THREE.Group() };
+    let landed = 0;
+    const b = world();
+    b.sys.host.hurt = (_d, from, ball) => {
+      got.push({ from: from ?? null, ball });
+      const f = ball!();
+      expect(f.vz).toBeGreaterThan(0);
+      expect(f.burst).toBeGreaterThan(0);
+      return true;
+    };
+    b.sys.zone({ ...lob, then: () => landed++ });
+    run(b.sys);
+    expect([got.length, landed, b.sys.zones.length]).toEqual([1, 0, 0]);
+    // Its blast, a wave and a mark on the ground: nothing to throw back.
+    const c = world(13);
+    c.sys.zone(lob);
+    run(c.sys);
+    c.sys.zone({ ...lob, z: 13, motion: undefined, prop: undefined, from: undefined });
+    run(c.sys);
+    expect(got).toHaveLength(2);
+    expect(got.every((g) => !g.ball)).toBe(true);
+    expect(got[1].from![1]).toBeLessThan(0); // (right under you: from the boss)
   });
 
   it('choose by the situation, never twice in a row, and use everything in the end', () => {

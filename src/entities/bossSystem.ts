@@ -22,6 +22,29 @@ import { enterSage } from './bossSageMoves';
 import { applyPose, buildBossMesh, posesOf, type Pose } from './bossModels';
 import { movesOf } from './bossMoves';
 
+/** Something that flies and was met by a perfect guard: it goes back the way it came, as it is. */
+export interface Flung {
+  mesh: THREE.Object3D;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  /** Half its width, its colour, and how far its burst reaches (0: none). */
+  r: number;
+  color: number;
+  burst?: number;
+  /** Throws what it strikes. */
+  push?: number;
+  /** Who sent it. */
+  by?: { x: number; z: number };
+  drop: (mesh: THREE.Object3D) => void;
+}
+/** Where a blow comes from (seen from you; null: from above), and what hands over the ball if it is one. */
+export type Side = readonly [number, number] | null;
+export type Ball = () => Flung;
+
 export interface BossHost {
   fx: THREE.Object3D;
   player: PlayerController;
@@ -29,7 +52,10 @@ export interface BossHost {
   toRender: (x: number, z: number) => [number, number];
   rayWorld: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number) => number | null;
   round: () => number;
-  hurt: (damage: number) => void;
+  /** True: met by a perfect guard. */
+  hurt: (damage: number, from?: Side, ball?: Ball) => boolean | void;
+  /** What comes from there now would be met by a perfect guard. */
+  catches?: (from: Side) => boolean;
   spark: (x: number, y: number, z: number, color: number, size?: number, life?: number) => void;
 }
 
@@ -160,6 +186,8 @@ interface Zone extends ZoneOpts {
   fill: THREE.Mesh;
   edge: THREE.Mesh;
   obj: THREE.Object3D | null;
+  /** Thrown back in flight. */
+  gone?: boolean;
   struck: boolean;
 }
 
@@ -363,6 +391,8 @@ export class BossSystem {
   /** Pull toward a point: seconds left, strength (m/s). */
   private pulls: Array<{ boss: Boss | null; x: number; z: number; t: number; v: number }> = [];
   protected mercy = 0;
+  /** The one that fights now. */
+  private boss: Boss | null = null;
   /** Developer: use only this technique (null = choose by the situation). */
   only: string | null = null;
   /** What every hit is multiplied by now (a boss with raised strength). */
@@ -384,8 +414,8 @@ export class BossSystem {
   }
 
   /** One of them is struck. */
-  protected strike(_m: Mark, dmg: number, kx: number, kz: number, knock: number, up: number): void {
-    this.hit(dmg, kx, kz, knock, up);
+  protected strike(_m: Mark, dmg: number, kx: number, kz: number, knock: number, up: number, from?: Side, ball?: Ball): void {
+    this.hit(dmg, kx, kz, knock, up, from, ball);
   }
 
   /** One of them is drawn along (unit direction, m/s). */
@@ -437,6 +467,7 @@ export class BossSystem {
   /** One frame of a boss. `hp` = health left (0..1; 0 = beaten). Returns false once it is gone. */
   update(b: Boss, hp: number, dt: number, stopped = false): boolean {
     const p = this.host.player;
+    this.boss = b;
     b.t += dt;
     if (hp <= 0) return this.die(b, dt);
     b.alpha = Math.min(1, b.alpha + dt * 0.8);
@@ -594,15 +625,6 @@ export class BossSystem {
     this.say(b, 'swish', 0.9);
   }
 
-  /** Everything of its flying within `r` m of (x, z) is swept away. */
-  sweepShots(x: number, z: number, r: number): void {
-    for (const s of this.shots) {
-      if (s.gone || s.t < (s.delay ?? 0) || Math.hypot(s.x - x, s.z - z) > r) continue;
-      s.gone = true;
-      this.host.spark(s.x, s.y, s.z, s.color, 8, 0.25);
-    }
-  }
-
   /** Things of its that can be shot down (big bubbles). */
   private shootDown(o: [number, number, number], d: [number, number, number], b: Boss): void {
     const to = Math.hypot(b.x - o[0], b.z - o[2]);
@@ -681,7 +703,7 @@ export class BossSystem {
         const f = -Math.sin(b.yaw) * dx - Math.cos(b.yaw) * dz;
         const s = Math.cos(b.yaw) * dx - Math.sin(b.yaw) * dz;
         const [front, back] = b.def.length ? b.def.length.map((l) => l * b.def.scale) : [b.def.body, b.def.body];
-        if (f < front + p.r && f > -back - p.r && Math.abs(s) < b.def.body * 0.75 + 0.3 + p.r) this.strike(p, g.dmg, Math.cos(b.yaw) * Math.sign(s || 1) - Math.sin(b.yaw) * 0.6, -Math.sin(b.yaw) * Math.sign(s || 1) - Math.cos(b.yaw) * 0.6, 13, 5);
+        if (f < front + p.r && f > -back - p.r && Math.abs(s) < b.def.body * 0.75 + 0.3 + p.r) this.strike(p, g.dmg, Math.cos(b.yaw) * Math.sign(s || 1) - Math.sin(b.yaw) * 0.6, -Math.sin(b.yaw) * Math.sign(s || 1) - Math.cos(b.yaw) * 0.6, 13, 5, [g.x0 - p.x, g.z0 - p.z]);
       }
     if (k >= 1) {
       b.glide = null;
@@ -966,12 +988,20 @@ export class BossSystem {
     this.pulls.push({ boss: b, x, z, t, v });
   }
 
-  hit(dmg: number, kx = 0, kz = 0, knock = 0, up = 0): boolean {
-    if (this.mercy > 0) return false;
+  /** Where the boss stands, seen from you. */
+  private toBoss(): Side {
+    const p = this.host.player;
+    return this.boss && [this.boss.x - p.x, this.boss.z - p.z];
+  }
+
+  /** `from`: where it comes from (left out: against the way it throws you, or from the boss). */
+  hit(dmg: number, kx = 0, kz = 0, knock = 0, up = 0, from: Side = kx || kz ? [-kx, -kz] : this.toBoss(), ball?: Ball): boolean {
+    // (Of several balls at once, each can be thrown back.)
+    if (this.mercy > 0 && !(ball && this.host.catches?.(from))) return false;
     this.mercy = MERCY;
     // (What is meant to do more than any other hit does just that.)
-    this.host.hurt(dmg > MAX_HIT ? dmg : Math.min(MAX_HIT, dmg * this.power));
-    if (knock) this.host.player.knock(kx || 0.01, kz, knock, up);
+    const met = this.host.hurt(dmg > MAX_HIT ? dmg : Math.min(MAX_HIT, dmg * this.power), from, ball) === true;
+    if (knock && !met) this.host.player.knock(kx || 0.01, kz, knock, up);
     return true;
   }
 
@@ -1040,6 +1070,11 @@ export class BossSystem {
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
       z.t += dt;
+      if (z.gone) {
+        disposeTree(z.g);
+        this.zones.splice(i, 1);
+        continue;
+      }
       const [rx, rz] = this.host.toRender(z.x, z.z);
       z.g.position.set(rx, Y, rz);
       const k = Math.min(1, z.t / z.warn);
@@ -1059,7 +1094,8 @@ export class BossSystem {
             const y = fy + (0.8 - fy) * u + Math.sin(u * Math.PI) * 4;
             z.obj.position.set(lx, y, lz);
             // In flight it strikes whoever is in its way.
-            if (u > 0 && z.dmg > 0) for (const p of this.targets()) if (!z.hit.has(p) && touches(fx + (z.x - fx) * u, y, fz + (z.z - fz) * u, LOB_R * (z.fly ?? 1), p)) this.zoneHit(z, p);
+            if (u > 0 && z.dmg > 0) for (const p of this.targets()) if (!z.hit.has(p) && touches(fx + (z.x - fx) * u, y, fz + (z.z - fz) * u, LOB_R * (z.fly ?? 1), p)) this.zoneHit(z, p, () => this.takeLob(z, u, y));
+            if (z.gone) continue;
             z.obj.scale.setScalar((z.fly ?? 1) * Math.min(1, 0.1 + k / (z.hold || 1)) * (1 + 0.06 * Math.sin(z.t * 25)));
           } else {
             // The blast: swells to the size of the mark, then thins out.
@@ -1108,10 +1144,31 @@ export class BossSystem {
     }
   }
 
-  private zoneHit(z: Zone, p: Mark): void {
+  private zoneHit(z: Zone, p: Mark, ball?: Ball): void {
     z.hit.add(p);
     const [kx, kz] = z.shape === 'circle' ? [p.x - z.x, p.z - z.z] : [-Math.sin(z.yaw), -Math.cos(z.yaw)];
-    this.strike(p, z.dmg, kx, kz, z.knock ?? 7, z.up ?? 3.5);
+    // (Right under you: it comes from whoever sent it.)
+    const from: Side = z.motion === 'lob' && ball ? [z.from![0] - p.x, z.from![2] - p.z] : z.shape === 'circle' && Math.hypot(kx, kz) < 1.5 ? this.toBoss() : [-kx, -kz];
+    this.strike(p, z.dmg, kx, kz, z.knock ?? 7, z.up ?? 3.5, from, ball);
+  }
+
+  /** The ball of a lob, caught in flight (it never lands). */
+  private takeLob(z: Zone, u: number, y: number): Flung {
+    const [fx, , fz] = z.from!;
+    const mesh = z.obj!;
+    const time = z.warn * (1 - (z.hold ?? 0));
+    z.obj = null;
+    z.gone = z.struck = true;
+    return { mesh, x: fx + (z.x - fx) * u, y, z: fz + (z.z - fz) * u, vx: (z.x - fx) / time, vy: 0, vz: (z.z - fz) / time, r: LOB_R * (z.fly ?? 1) * 0.6, color: z.color ?? 0xffb060, burst: z.r * 0.6, by: this.boss ?? undefined, drop: disposeTree };
+  }
+
+  /** A shot, caught: it is nobody's now. */
+  private takeShot(s: Shot): Flung {
+    const mesh = s.mesh;
+    const burst = s.burst;
+    s.mesh = new THREE.Object3D();
+    s.burst = 0;
+    return { mesh, x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, r: s.r, color: s.color, burst, by: this.boss ?? undefined, drop: disposeTree };
   }
 
   private updateWaves(dt: number): void {
@@ -1207,7 +1264,7 @@ export class BossSystem {
           const near = Math.hypot(x0 + mx * f - m.x, z0 + mz * f - m.z);
           const hy = y0 + my * f;
           if (near >= s.r + 0.32 + m.r || hy <= m.y - s.r || hy >= m.y + m.h + s.r) continue;
-          this.strike(m, s.dmg, s.vx, s.vz, 4, 2);
+          this.strike(m, s.dmg, s.vx, s.vz, 4, 2, undefined, () => this.takeShot(s));
           s.gone = true;
           break;
         }

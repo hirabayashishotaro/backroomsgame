@@ -1016,10 +1016,8 @@ export class Game {
     this.bossTestReady();
   }
 
-  /** Full health, every weapon but the kunai (one slot stays for almond water). */
+  /** Full health, every weapon, and almond water in the last slot. */
   private bossTestReady(): void {
-    const k = this.inventory.slots.indexOf('kunai');
-    if (k >= 0) this.inventory.take(k);
     this.labRefill();
     if (!this.inventory.has('almond_water')) this.inventory.add('almond_water');
     this.stats.health = 100;
@@ -1039,10 +1037,9 @@ export class Game {
 
   /** Every weapon with a full magazine; hold the pistol. */
   private labRefill(): void {
-    for (const id of ['pistol', 'magnum', 'shotgun', 'kunai', 'rocket', 'staff', 'laser', 'axe'] as const) {
-      if (id === 'kunai' && this.bossTest) continue;
+    for (const id of ['pistol', 'magnum', 'shotgun', 'rocket', 'staff', 'laser', 'axe'] as const) {
       if (!this.inventory.has(id)) {
-        // Eight weapons fill the bar: make room by putting the almond water away.
+        // No room: put the almond water away.
         if (this.inventory.full && this.inventory.has('almond_water')) this.inventory.take(this.inventory.slots.indexOf('almond_water'));
         if (!this.inventory.add(id)) continue;
         this.arsenal.gainWeapon(id);
@@ -1967,9 +1964,6 @@ export class Game {
       this.ents.launch(def, o, d, this.viewmodel.muzzleWorld);
       if (def.explosive) this.audio.rocketLaunch();
       else this.audio.gunshot('magnum');
-    } else if (def.kind === 'thrown') {
-      this.ents.launch(def, o, d, this.viewmodel.muzzleWorld);
-      this.audio.throwWhoosh();
     }
     this.player.pitch = Math.min(1.55, this.player.pitch + r.kick);
     this.viewmodel.fire(def.returns || def.kind === 'melee' ? 'thrown' : def.kind, def.fx?.shape === 'flame' ? 0.25 : isGun(id) ? Math.min(2.4, 0.35 + def.interval * 2.2) : def.explosive ? 2.4 : def.pellets ? 2 : def.kind === 'projectile' ? 1.6 : 0.6);
@@ -2568,7 +2562,7 @@ export class Game {
         else if (isRelic(id)) {
           if (this.input.wasPressed('attack')) this.fireRelic(id);
         }
-        // Kunai keep flying while the button is held.
+        // Automatic ones go on while the button is held.
         else if (this.input.wasPressed('attack') || (weaponOf(id).auto && this.input.isDown('attack') && this.arsenal.loaded(id) > 0)) this.fireWeapon(id);
         if (this.input.wasPressed('reload') && this.arsenal.startReload(id)) this.beginReloadFx(id);
       } else if (held === 'almond_water' && this.input.wasPressed('attack')) this.useHeld();

@@ -1,3 +1,4 @@
+import { Inventory } from '../src/player/inventory';
 import { describe, expect, it } from 'vitest';
 import { Arsenal, stepProjectile } from '../src/weapons/weaponLogic';
 import { WEAPONS, falloffFactor } from '../src/weapons/weaponDefs';
@@ -65,15 +66,14 @@ describe('weapons', () => {
     expect(a.fire('magnum')).toBe('empty');
   });
 
-  it('kunai: no magazine, never runs out', () => {
+  it('a weapon that no longer exists (the kunai) is dropped from an old save', () => {
+    const inv = new Inventory();
+    inv.load({ slots: ['kunai', 'pistol'], selected: 0 } as never);
+    expect(inv.slots[0]).toBeNull();
+    expect(inv.slots[1]).toBe('pistol');
     const a = new Arsenal();
-    a.gainWeapon('kunai');
-    for (let i = 0; i < 100; i++) {
-      const r = a.fire('kunai');
-      expect(r && r !== 'empty').toBeTruthy();
-      a.update(1);
-    }
-    expect(a.canReload('kunai')).toBe(false);
+    a.load({ mags: { kunai: 0, magnum: 2 } } as never);
+    expect(a.loaded('magnum')).toBe(2);
   });
 
   it('axe never runs out', () => {
@@ -84,25 +84,10 @@ describe('weapons', () => {
     }
   });
 
-  it('kunai: two per second while the button is held', () => {
-    expect(WEAPONS.kunai.auto).toBe(true);
-    expect(WEAPONS.kunai.interval).toBeCloseTo(0.5);
-    const a = new Arsenal();
-    a.gainWeapon('kunai');
-    let thrown = 0;
-    for (let t = 0; t < 2; t += 1 / 60) {
-      a.update(1 / 60);
-      const r = a.fire('kunai');
-      if (r && r !== 'empty') thrown++;
-    }
-    expect(thrown).toBeGreaterThanOrEqual(4);
-    expect(thrown).toBeLessThanOrEqual(5);
-  });
-
-  it('rocket launcher: 150 damage, 0.8x kunai speed, explosive, one at a time', () => {
+  it('rocket launcher: 150 damage, 36 m/s, explosive, one at a time', () => {
     const r = WEAPONS.rocket;
     expect(r.damage).toBe(150);
-    expect(r.speed).toBeCloseTo(WEAPONS.kunai.speed! * 0.8);
+    expect(r.speed).toBe(36);
     expect(r.explosive!.selfKnock).toBeGreaterThan(15);
     const a = new Arsenal();
     a.gainWeapon('rocket');
@@ -138,8 +123,7 @@ describe('weapons', () => {
     expect(bolts).toBe(5);
   });
 
-  it('magnum and kunai fly straight (no gravity)', () => {
-    expect(WEAPONS.kunai.gravity).toBe(0);
+  it('the magnum flies straight (no gravity)', () => {
     expect(WEAPONS.magnum.gravity ?? 0).toBe(0);
   });
 

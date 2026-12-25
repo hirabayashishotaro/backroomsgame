@@ -416,7 +416,7 @@ export function hurt(b: BrainState, dmg: number): boolean {
     b.mode = 'flee';
     return true;
   }
-  // Only heavy hits (magnum, kunai, axe) make them stagger, so pistol fire cannot stun-lock.
+  // Only heavy hits (magnum, axe) make them stagger, so pistol fire cannot stun-lock.
   if ((b.kind === 'hound' || b.kind === 'skinstealer') && dmg >= 50) {
     b.mode = 'stagger';
     b.t = 0;

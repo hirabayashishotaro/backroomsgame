@@ -27,7 +27,6 @@ const RACK_WEAPONS: Array<[ItemId, number]> = [
   ['pistol', 30],
   ['shotgun', 18],
   ['magnum', 16],
-  ['kunai', 14],
   ['axe', 10],
   ['laser', 6],
   ['rocket', 6],

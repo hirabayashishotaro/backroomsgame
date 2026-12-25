@@ -783,7 +783,7 @@ function buildProps(g: ArenaGenome, seed: number, o: Out): void {
 function buildItems(g: ArenaGenome, seed: number, o: Out): Slot[] {
   const r = new Rng(hashInts(seed, 3401));
   // Something for every kind of player.
-  const weapons: ItemId[] = ['axe', 'pistol', 'shotgun', 'magnum', 'kunai', r.pick<ItemId>(['laser', 'rocket']), r.pick<ItemId>(['shotgun', 'magnum', 'kunai', 'laser']), gunFrom(r.int(1, 1e9)), gunFrom(r.int(1, 1e9))];
+  const weapons: ItemId[] = ['axe', 'pistol', 'shotgun', 'magnum', r.pick<ItemId>(['laser', 'rocket']), r.pick<ItemId>(['shotgun', 'magnum', 'laser']), gunFrom(r.int(1, 1e9)), gunFrom(r.int(1, 1e9)), gunFrom(r.int(1, 1e9))];
   const list: Array<{ id: ItemId; kind: Slot['kind'] }> = [...weapons.map((id) => ({ id, kind: 'weapon' as const })), ...Array.from({ length: 4 }, () => ({ id: 'almond_water' as ItemId, kind: 'water' as const }))];
   for (let i = list.length - 1; i > 0; i--) {
     const j = r.int(0, i);

@@ -100,18 +100,6 @@ export function buildWeaponModel(id: WeaponId, shade = 1): THREE.Group {
       b(g, 0.022, 0.012, 0.008, 0, 0.078, -0.03, k(0x2a2a2a)); // rear notch
       muzzle.position.set(0, 0.045, -0.29);
       break;
-    case 'kunai': {
-      b(g, 0.018, 0.018, 0.11, 0, 0, 0.04, k(0x2a1c14)); // wrapped handle
-      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.16, 4), mat(k(0xb8bcc0)));
-      blade.rotation.x = -Math.PI / 2;
-      blade.position.set(0, 0, -0.095);
-      g.add(blade);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.005, 6, 12), mat(k(0x6a6e72)));
-      ring.position.set(0, 0, 0.105);
-      g.add(ring);
-      muzzle.position.set(0, 0, -0.18);
-      break;
-    }
     case 'rocket': {
       // Olive tube on the shoulder, grip and sight below/left, warhead peeking out.
       cyl(g, 0.055, 0.78, 0, 0.07, -0.2, k(0x4f5a3a), 14); // tube

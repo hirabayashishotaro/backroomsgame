@@ -6,7 +6,7 @@ import { weaponGenome } from '../weapons/weaponGenome';
 import { relicInfo } from '../weapons/relicDefs';
 import { isGun, isRelic } from '../weapons/weaponIndex';
 
-export type BaseItemId = 'almond_water' | 'pistol' | 'magnum' | 'kunai' | 'axe' | 'rocket' | 'shotgun' | 'staff' | 'laser' | 'silver_pistol' | 'gold_pistol';
+export type BaseItemId = 'almond_water' | 'pistol' | 'magnum' | 'axe' | 'rocket' | 'shotgun' | 'staff' | 'laser' | 'silver_pistol' | 'gold_pistol';
 
 /** A scroll that teaches an ability (abilities/abilityDefs.ts): read where it lies, never carried. */
 export type ScrollId = `scroll:${number}`;
@@ -28,7 +28,6 @@ export const ITEMS: Record<BaseItemId, ItemDef> = {
   almond_water: { id: 'almond_water', name: 'アーモンドウォーター', desc: '甘い香りの水。飲むと体力が回復し、ダッシュが満タンになる。', kind: 'consumable', heal: 35 },
   pistol: { id: 'pistol', name: 'ピストル', desc: '調査隊の標準装備。即着弾、遠いほど威力が落ちる。12発。', kind: 'weapon', heal: 0, weapon: 'pistol' },
   magnum: { id: 'magnum', name: 'マグナム', desc: '重い一撃。弾は飛んでいくので偏差撃ちが必要。6発。', kind: 'weapon', heal: 0, weapon: 'magnum' },
-  kunai: { id: 'kunai', name: 'クナイ', desc: '投げて使う。まっすぐ飛び、押しっぱなしで毎秒2本。尽きることはない。', kind: 'weapon', heal: 0, weapon: 'kunai' },
   rocket: { id: 'rocket', name: 'ロケットランチャー', desc: '滅多に見つからない。遅い弾が爆発し、何もかも吹き飛ばす。足元に撃てば大ジャンプ(自分は傷つかない)。1発ずつ装填。', kind: 'weapon', heal: 0, weapon: 'rocket' },
   shotgun: { id: 'shotgun', name: 'ショットガン', desc: '8粒の散弾。近距離で全部当てれば200。離れるほど散って弱くなる。6発。', kind: 'weapon', heal: 0, weapon: 'shotgun' },
   staff: { id: 'staff', name: '魔法の杖', desc: 'ウィッチャーが落とした杖。左クリックで魔法弾(30・連射可)、右クリック長押しで地面に魔法陣、離すと雷(100・1秒スタン、3秒ごと)。', kind: 'weapon', heal: 0, weapon: 'staff' },

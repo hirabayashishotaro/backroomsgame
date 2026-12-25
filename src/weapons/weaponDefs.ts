@@ -6,12 +6,11 @@
  * - Magnum: projectile with travel time, no damage falloff, 6 rounds; each
  *   shot kicks the aim up, and the next shot fires from where you were aiming
  *   before the kick (the reticle returns).
- * - Kunai: thrown, flies straight, no magazine, never runs out.
  * - Axe: melee.
  * - Rocket launcher (rare): slow rocket that explodes; the blast throws
  *   everything back - including you (rocket jumps), without hurting you.
  */
-export type BaseWeaponId = 'pistol' | 'magnum' | 'kunai' | 'axe' | 'rocket' | 'shotgun' | 'staff' | 'laser' | 'fist' | 'silver_pistol' | 'gold_pistol';
+export type BaseWeaponId = 'pistol' | 'magnum' | 'axe' | 'rocket' | 'shotgun' | 'staff' | 'laser' | 'fist' | 'silver_pistol' | 'gold_pistol';
 /** Put together from a number (weaponGenome.ts). */
 export type GunId = `gun:${number}`;
 /** Left behind by a boss: `relic:<boss>:<technique>` (relicDefs.ts). */
@@ -21,7 +20,7 @@ export type WeaponId = BaseWeaponId | GunId | RelicId;
 export interface WeaponDef {
   id: WeaponId;
   name: string;
-  kind: 'hitscan' | 'projectile' | 'thrown' | 'melee' | 'spell' | 'beam' | 'relic';
+  kind: 'hitscan' | 'projectile' | 'melee' | 'spell' | 'beam' | 'relic';
   /** Rounds per magazine (0 = no magazine: nothing to reload). */
   mag: number;
   /** Seconds between shots / throws / swings. */
@@ -61,7 +60,7 @@ export interface WeaponDef {
    * seconds once you have stopped for `delay` seconds.
    */
   beam?: { fuel: number; recharge: number; delay: number };
-  /** Never needs reloading (the trophy pistols, the kunai). */
+  /** Never needs reloading (the trophy pistols). */
   infinite?: boolean;
   /** A trophy pistol: its own sound and look. */
   trophy?: 'silver' | 'gold';
@@ -175,25 +174,6 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     headMultiplier: 2,
     range: 400,
   },
-  kunai: {
-    id: 'kunai',
-    name: 'クナイ',
-    kind: 'thrown',
-    mag: 0,
-    infinite: true,
-    interval: 0.5, // 2 per second
-    auto: true,
-    reloadTime: 0,
-    damage: 55,
-    speed: 45,
-    // Flies straight (user request); past its range it drops.
-    gravity: 0,
-    hipSpread: 0.002,
-    adsSpread: 0,
-    adsZoom: 0.85,
-    headMultiplier: 2.5,
-    range: 70,
-  },
   rocket: {
     id: 'rocket',
     name: 'ロケットランチャー',
@@ -202,7 +182,7 @@ export const WEAPONS: Record<BaseWeaponId, WeaponDef> = {
     interval: 0.9,
     reloadTime: 1.4,
     damage: 150,
-    speed: 36, // 0.8x the kunai
+    speed: 36,
     gravity: 0,
     hipSpread: 0.002,
     adsSpread: 0,

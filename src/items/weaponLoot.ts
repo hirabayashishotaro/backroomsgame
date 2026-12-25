@@ -26,7 +26,6 @@ export const SCROLL_P = 0.03;
 
 const WEAPON_TABLE: Array<[ItemId, number]> = [
   ['pistol', 45],
-  ['kunai', 22],
   ['axe', 18],
   ['magnum', 15],
   ['shotgun', 16],

@@ -86,13 +86,6 @@ export function buildItemMesh(id: ItemId, light: number): THREE.Group {
       disc.scale.setScalar(relic ? 0.5 : 0.35);
       g.add(shaft, disc);
     }
-    if (id === 'kunai')
-      for (let k = 1; k < 4; k++) {
-        const c = buildWeaponModel('kunai', Math.max(0.5, b));
-        c.rotation.set(0, k * 0.3, Math.PI / 2);
-        c.position.set(k * 0.03, 0.025, k * 0.02);
-        g.add(c);
-      }
     return g;
   }
   if (def.kind === 'scroll') {

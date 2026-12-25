@@ -111,7 +111,7 @@ describe('melee moves', () => {
     step();
     expect(f.guarding).toBe(false);
     expect(f.blow(10)).toBe('just');
-    for (const id of ['pistol', 'magnum', 'kunai', 'rocket', 'shotgun', 'laser', 'axe'] as WeaponId[]) expect(guards(id), id).toBe(true);
+    for (const id of ['pistol', 'magnum', 'rocket', 'shotgun', 'laser', 'axe'] as WeaponId[]) expect(guards(id), id).toBe(true);
     for (const id of ['staff', 'fist'] as WeaponId[]) expect(guards(id), id).toBe(false);
     for (let i = 0; i < 400; i++) {
       const g = weaponGenome(`gun:${i}`);

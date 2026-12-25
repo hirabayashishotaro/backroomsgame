@@ -15,7 +15,6 @@ import { BLAST_KNOCK, BLOATER, BOMBER, BOULDER, FANMAN, GIANT, GUST, NAMAHAGE, N
 import { animateEntity, buildBombMesh, buildBoulderMesh, buildChimeraMesh, buildEntityMesh, buildFxProjectile, buildWindMesh, buildRocketMesh, disposeEntityMesh, setEntityAlpha } from './models';
 import { stepProjectile } from '../weapons/weaponLogic';
 import { falloffFactor, type WeaponDef } from '../weapons/weaponDefs';
-import { buildWeaponModel } from '../weapons/weaponModels';
 import { relicInfo } from '../weapons/relicDefs';
 import type { RelicId } from '../weapons/weaponDefs';
 import { buildShotMesh } from '../weapons/shotModels';
@@ -233,13 +232,6 @@ interface Projectile {
   drop?: (mesh: THREE.Object3D) => void;
 }
 
-export interface LooseKunai {
-  x: number;
-  y: number;
-  z: number;
-  mesh: THREE.Object3D;
-}
-
 interface Spark {
   mesh: THREE.Mesh;
   t: number;
@@ -335,7 +327,6 @@ export interface RayHit {
 export class EntitySystem {
   readonly entities: Entity[] = [];
   readonly projectiles: Projectile[] = [];
-  readonly kunai: LooseKunai[] = [];
   readonly shots: EnemyShot[] = [];
   readonly strikes: Strike[] = [];
   readonly bombs: Bomb[] = [];
@@ -380,8 +371,6 @@ export class EntitySystem {
     this.casts.length = 0;
     for (const p of this.projectiles) p.mesh.removeFromParent();
     this.projectiles.length = 0;
-    for (const k of this.kunai) k.mesh.removeFromParent();
-    this.kunai.length = 0;
     for (const s of this.sparks) s.mesh.removeFromParent();
     this.sparks.length = 0;
     for (const s of this.shots) s.mesh.removeFromParent();
@@ -1143,15 +1132,13 @@ export class EntitySystem {
     }
   }
 
-  /** Projectile (magnum bullet or thrown kunai). */
+  /** Projectile (magnum bullet, rocket, a random weapon's shot). */
   launch(def: WeaponDef, o: [number, number, number], d: [number, number, number], start: THREE.Vector3, look?: THREE.Object3D): void {
     this.alertBosses(o, d);
     const speed = def.speed ?? 100;
     let mesh: THREE.Object3D;
     if (look) mesh = look;
-    else if (def.kind === 'thrown') {
-      mesh = buildWeaponModel('kunai', 1);
-    } else if (def.fx) {
+    else if (def.fx) {
       mesh = buildShotMesh(def);
     } else if (def.explosive) {
       mesh = buildRocketMesh();
@@ -1202,20 +1189,12 @@ export class EntitySystem {
             this.spark(at[0] - sx / len * 0.03, at[1] - sy / len * 0.03, at[2] - sz / len * 0.03, 0xffe0a0);
             this.host.audio.impact(false, this.panTo(at[0], at[2]), Math.hypot(at[0] - this.host.player.x, at[2] - this.host.player.z));
           }
-          if (pr.def.kind === 'thrown') {
-            // The kunai stays where it hit (or drops at the entity's feet); the oldest vanish.
-            const back = hit.entity ? 0 : 0.08;
-            const k = { x: at[0] - (sx / len) * back, y: hit.entity ? hit.entity.body.y + 0.03 : at[1] - (sy / len) * back, z: at[2] - (sz / len) * back, mesh: pr.mesh };
-            this.kunai.push(k);
-            if (this.kunai.length > 24) this.kunai.shift()!.mesh.removeFromParent();
-          } else pr.mesh.removeFromParent();
+          pr.mesh.removeFromParent();
           done = true;
         }
       }
-      // A thrown kunai past its range starts to drop.
-      if (!done && pr.def.kind === 'thrown' && pr.travelled > pr.def.range) pr.g = 9.8;
       if (!done && pr.def.returns && !pr.back && pr.travelled > pr.def.range) this.turnBack(pr);
-      if (!done && ((pr.def.kind !== 'thrown' && pr.travelled > (pr.back ? 200 : pr.def.range)) || pr.y < this.host.player.y - 60)) {
+      if (!done && (pr.travelled > (pr.back ? 200 : pr.def.range) || pr.y < this.host.player.y - 60)) {
         if (pr.def.explosive && pr.def.fx) this.rocketBlast(pr.def, [pr.x, pr.y, pr.z], null);
         this.dropShot(pr);
         done = true;
@@ -1228,7 +1207,7 @@ export class EntitySystem {
       // The tracer drifts from the muzzle onto the true path over the first metres.
       const blend = Math.min(1, pr.travelled / 2.5);
       const target = new THREE.Vector3(rx, pr.y, rz);
-      pr.mesh.position.lerp(target, pr.def.kind === 'thrown' ? 1 : 0.35 + 0.65 * blend);
+      pr.mesh.position.lerp(target, 0.35 + 0.65 * blend);
       pr.mesh.lookAt(pr.mesh.position.x + pr.vx, pr.mesh.position.y + pr.vy, pr.mesh.position.z + pr.vz);
       if (pr.def.fx) this.trail(pr, dt);
       else if (pr.def.explosive) this.spark(pr.x - pr.vx * 0.012, pr.y - pr.vy * 0.012, pr.z - pr.vz * 0.012, Math.random() < 0.3 ? 0xffa040 : 0x9a9a96, 3 + Math.random() * 2, 0.6);
@@ -2509,10 +2488,6 @@ export class EntitySystem {
         s.mesh.removeFromParent();
         this.sparks.splice(i, 1);
       }
-    }
-    for (const k of this.kunai) {
-      const [rx, rz] = this.host.toRender(k.x, k.z);
-      k.mesh.position.set(rx, k.y, rz);
     }
   }
 }

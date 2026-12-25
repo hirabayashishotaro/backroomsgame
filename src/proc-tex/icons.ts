@@ -177,26 +177,6 @@ function shapeIcon(id: ItemId, size: number): HTMLCanvasElement {
       });
       fill('#e8a030', () => g.rect(5, 19, 3, 3));
       break;
-    case 'kunai':
-      for (const [dx, dy] of [
-        [0, 0],
-        [4, 6],
-        [8, 12],
-      ]) {
-        fill('#b8bcc0', () => {
-          g.moveTo(10 + dx, 30 + dy);
-          g.lineTo(32 + dx, 24 + dy);
-          g.lineTo(32 + dx, 34 + dy);
-          g.closePath();
-        });
-        fill('#2a1c14', () => g.rect(32 + dx, 27 + dy, 16, 4));
-        g.strokeStyle = '#6a6e72';
-        g.lineWidth = 2;
-        g.beginPath();
-        g.arc(51 + dx, 29 + dy, 3, 0, Math.PI * 2);
-        g.stroke();
-      }
-      break;
     case 'axe':
       fill('#6a4628', () => {
         g.moveTo(18, 54);

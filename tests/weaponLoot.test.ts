@@ -25,7 +25,7 @@ describe('weapon loot', () => {
         kept += d.items.length;
         corpses += c.length;
         for (const it of d.items) {
-          if (['pistol', 'magnum', 'kunai', 'axe'].includes(it.id)) weapons.add(it.id);
+          if (['pistol', 'magnum', 'shotgun', 'axe'].includes(it.id)) weapons.add(it.id);
         }
       }
     expect(corpses / chunks).toBeGreaterThan(0.17);

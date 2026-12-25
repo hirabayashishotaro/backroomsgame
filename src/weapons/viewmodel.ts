@@ -115,6 +115,49 @@ export class ViewModel {
     this.pose(0);
   }
 
+  /** Two open palms, with light gathering between them for `gather` seconds; then both push it out. */
+  private palms: { root: THREE.Group; orb: THREE.Group } | null = null;
+  private surgeT = -1;
+  private gather = 0.2;
+  surge(gather: number): void {
+    this.surgeT = 0;
+    this.gather = gather;
+    this.act = null;
+    if (!this.palms) this.root.add((this.palms = buildPalms(this.hands)).root);
+  }
+
+  private pushPalms(dt: number): boolean {
+    if (this.surgeT < 0 || !this.palms) return false;
+    this.surgeT += dt;
+    const { root, orb } = this.palms;
+    const t = this.surgeT;
+    const out = this.gather + 0.28;
+    if (t > out + 0.12 || this.borrowed || this.current !== null) {
+      this.surgeT = -1;
+      root.visible = false;
+      this.raiseT = 0.3;
+      return false;
+    }
+    root.visible = true;
+    // Drawn back to the hip, thrust forward, and down again.
+    const up = Math.min(1, t / 0.07);
+    const push = 1 - Math.pow(1 - Math.max(0, Math.min(1, (t - this.gather + 0.04) / 0.08)), 3);
+    const down = Math.max(0, (t - out) / 0.12);
+    root.position.set(0.13 * (1 - push), -0.2 + 0.07 * push - 0.3 * (1 - up) - 0.35 * down, -0.36 - 0.14 * push);
+    root.rotation.set(0.1 * push, 0.35 * (1 - push), -0.25 * (1 - push));
+    orb.visible = t < this.gather;
+    orb.scale.setScalar(0.25 + 0.75 * Math.min(1, t / this.gather) + Math.random() * 0.12);
+    return true;
+  }
+
+  private freePalms(): void {
+    if (!this.palms) return;
+    this.palms.root.traverse((o) => ((o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).material as THREE.Material).dispose() : undefined));
+    freeSupport(this.palms.root);
+    this.palms = null;
+    this.surgeT = -1;
+  }
+
   private crossArms(): CrossedArms {
     if (!this.arms) this.root.add((this.arms = buildCrossedArms(this.hands)).root);
     return this.arms;
@@ -124,7 +167,8 @@ export class ViewModel {
   private pose(dt: number): void {
     const up = this.borrowed || this.current !== null ? 0 : this.stances.cross;
     this.pointT = Math.max(0, this.pointT - dt);
-    if (this.current === null && this.model && !this.borrowed) this.model.visible = up < 0.3;
+    const surging = this.pushPalms(dt);
+    if (this.current === null && this.model && !this.borrowed) this.model.visible = up < 0.3 && !surging;
     if (up <= 0.02 && !this.arms) return;
     const a = this.crossArms();
     a.root.visible = up > 0.02;
@@ -189,6 +233,7 @@ export class ViewModel {
     this.hands = h;
     if (this.support) freeSupport(this.support);
     this.support = null;
+    this.freePalms();
     if (this.arms) {
       this.flash.removeFromParent();
       this.arms.root.traverse((o) => ((o as THREE.Mesh).isMesh ? ((o as THREE.Mesh).material as THREE.Material).dispose() : undefined));
@@ -438,15 +483,75 @@ function buildHand(h: { hand: THREE.Material; sleeve: THREE.Material } | null, f
       box(mid, 0.0165, 0.05, 0.012, -0.0325 + k * 0.0217, 0.004, -0.05);
     }
     box(mid, 0.082, 0.03, 0.03, 0, 0.022, 0.034);
-    // The thumb across the fingers.
-    box(light, 0.066, 0.02, 0.021, -0.014, 0.048, 0.008, 0, 0.28);
-    box(dark, 0.013, 0.004, 0.014, 0.012, 0.058, 0.0005, 0, 0.28);
+    // The thumb across the fingers, from the inner side: the upper one, with the arms crossed.
+    box(light, 0.066, 0.02, 0.021, 0.014, 0.048, 0.008, 0, -0.28);
+    box(dark, 0.013, 0.004, 0.014, -0.012, 0.058, 0.0005, 0, -0.28);
   }
   box(mid, 0.058, 0.052, 0.04, 0, 0, 0.06);
   box(cuff, 0.08, 0.072, 0.024, 0, 0, 0.086);
   box(cloth, 0.072, 0.064, 0.36, 0, 0, 0.27);
   box(cuff, 0.05, 0.066, 0.36, 0, -0.001, 0.27);
   return g;
+}
+
+/** The ball of light from both hands: pale in the middle, bluer outwards, with a streak behind it (-z) when it flies. */
+export function buildSurge(r: number, flying = false): THREE.Group {
+  const g = new THREE.Group();
+  const put = (geo: THREE.BufferGeometry, color: number, opacity: number) => {
+    const q = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+    g.add(q);
+    return q;
+  };
+  const shells = [[1, 0x2468e0, 0.2], [0.82, 0x3088f8, 0.35], [0.62, 0x60b8ff, 0.6], [0.4, 0xd8f4ff, 1]] as const;
+  shells.forEach(([k, color, o], i) => (put(new THREE.IcosahedronGeometry(r * k, 3), color, o).renderOrder = i));
+  if (flying)
+    for (const [k, len, color, o] of [[0.8, 4.2, 0x2468e0, 0.22], [0.5, 3, 0x60b8ff, 0.35]] as const)
+      put(new THREE.ConeGeometry(r * k, r * len, 20, 1, true).rotateX(-Math.PI / 2).translate(0, 0, (-r * len) / 2), color, o);
+  return g;
+}
+
+/** Both hands open, heels together, the backs of them toward you; between them a ball of light. */
+function buildPalms(h: { hand: THREE.Material; sleeve: THREE.Material } | null): { root: THREE.Group; orb: THREE.Group } {
+  const root = new THREE.Group();
+  const tint = (m: THREE.Material | undefined, color: number, k: number) => {
+    const c = (m ? m.clone() : new THREE.MeshBasicMaterial({ color })) as THREE.MeshBasicMaterial;
+    c.color.multiplyScalar(k);
+    return c;
+  };
+  for (const s of [-1, 1]) {
+    const [light, mid, dark] = [1, 0.86, 0.68].map((k) => tint(h?.hand, 0xd9a582, k));
+    const [cloth, cuff] = [1, 0.72].map((k) => tint(h?.sleeve, 0x4a4a52, k));
+    // In its own frame: fingers up (+y), the back of the hand toward you (+z), the thumb inwards.
+    const hand = new THREE.Group();
+    const box = (to: THREE.Group, m: THREE.Material, w: number, t: number, d: number, x: number, y: number, z: number, rx = 0, rz = 0) => {
+      const q = new THREE.Mesh(new THREE.BoxGeometry(w, t, d), m);
+      q.position.set(x, y, z);
+      q.rotation.set(rx, 0, rz);
+      to.add(q);
+    };
+    box(hand, mid, 0.08, 0.085, 0.03, 0, 0.045, 0);
+    box(hand, light, 0.07, 0.074, 0.006, 0, 0.046, 0.016);
+    for (let k = 0; k < 4; k++) {
+      const len = [0.06, 0.07, 0.066, 0.05][k];
+      const x = s * (-0.031 + k * 0.0207);
+      box(hand, k % 2 ? light : mid, 0.0175, len, 0.02, x * 1.08, 0.088 + len / 2, -0.008, -0.3, -x * 3);
+      box(hand, dark, 0.012, 0.01, 0.004, x, 0.088, 0.018);
+    }
+    box(hand, light, 0.021, 0.06, 0.022, -s * 0.052, 0.045, -0.012, -0.2, s * 0.75);
+    hand.position.set(s * 0.022, 0, 0);
+    hand.rotation.z = -s * 0.62;
+    const arm = new THREE.Group();
+    box(arm, mid, 0.055, 0.05, 0.05, 0, 0, 0.015);
+    box(arm, cuff, 0.08, 0.072, 0.024, 0, 0, 0.05);
+    box(arm, cloth, 0.072, 0.064, 0.4, 0, 0, 0.25);
+    arm.position.set(s * 0.03, -0.012, 0.01);
+    arm.rotation.set(0.5, s * 0.5, 0, 'YXZ');
+    root.add(hand, arm);
+  }
+  const orb = buildSurge(0.13);
+  orb.position.set(0, 0.1, -0.05);
+  root.add(orb);
+  return { root, orb };
 }
 
 /** Both forearms crossed before you, fists up. (Your eye is at the origin.) */

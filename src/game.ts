@@ -48,7 +48,7 @@ import { WEAPONS, type RelicId, type WeaponDef, type WeaponId } from './weapons/
 import { isGun, isRelic, weaponOf } from './weapons/weaponIndex';
 import { gunFrom } from './weapons/weaponGenome';
 import { relicOf } from './weapons/relicDefs';
-import { SCOPE_FROM, ViewModel } from './weapons/viewmodel';
+import { buildSurge, SCOPE_FROM, ViewModel } from './weapons/viewmodel';
 import { EntitySystem } from './entities/entitySystem';
 import { CHIMERA_HAND_WEIGHT, Director, entityTableFor, giantAllowed, isHandTable } from './entities/director';
 import { chimeraGenome, chimeraSpecies, type ChimeraGenome } from './entities/chimera';
@@ -56,7 +56,7 @@ import { ALL_ENTITIES, ENTITIES, type EntityKind } from './entities/entityDefs';
 import { ARENA_THEMES, arenaSlots, bossTestArena, isBossLevel, isBossTest } from './levels/hand/bossArena';
 import { Abilities } from './abilities/cast';
 import { abilityOf, allAbilities, bossPart, isAbility, LEARN_P, scrollAbility, seenAbility, type AbilityId } from './abilities/abilityDefs';
-import { guards, bladeOf, fingerOf, Fighter, GUARD, meetsGuard, meleeClass, STYLES, volleyOf, type Act, type Volley } from './weapons/meleeMoves';
+import { guards, bladeOf, Command, fingerOf, Fighter, GUARD, meetsGuard, meleeClass, STYLES, volleyOf, type Act, type Volley } from './weapons/meleeMoves';
 import { StatusScreen, hex } from './ui/statusScreen';
 import { augmentLoot } from './items/weaponLoot';
 import { isWeapon } from './items/itemDefs';
@@ -286,6 +286,7 @@ export class Game {
   private adsT = 0;
   /** Blade, axe and fist work: the moves, and who the one under way has struck. */
   private fighter = new Fighter();
+  private command = new Command();
   private struck = new Set<object>();
   /** Seconds during which nothing an entity does can hurt you (the middle of a lunge). */
   private unhurtT = 0;
@@ -2053,8 +2054,17 @@ export class Game {
       return;
     }
     const inp = this.input;
+    // Bare hands know a command: left + right together, then forward and attack.
+    let press = active && inp.wasPressed('attack');
+    let secret = false;
+    if (cls === 'fist' && active && !f.guarding) {
+      const c = this.command.update(dt, { left: inp.isDown('left'), right: inp.isDown('right'), fwdPress: inp.wasPressed('forward'), press });
+      secret = c === 'go';
+      press = c === 'late' || (press && !c);
+    } else this.command.reset();
     const acts = f.update(dt, cls, def!.interval, {
-      press: active && inp.wasPressed('attack'),
+      press,
+      secret,
       held: active && inp.isDown('attack'),
       guardPress: active && inp.wasPressed('aim'),
       guardHeld: active && inp.isDown('aim'),
@@ -2083,6 +2093,11 @@ export class Game {
       }
       this.stats.spend(a.cost);
       this.struck.clear();
+      if (m === STYLES.fist.secret) {
+        this.viewmodel.surge(m.cuts[0].at);
+        this.audio.entityVoice('whirr', 0, 5);
+        return;
+      }
       this.viewmodel.play(m.motion, m.dur);
       this.audio.swing();
       if (m.dash) {
@@ -2099,6 +2114,12 @@ export class Game {
     } else if (a.k === 'cut') {
       const { cut, move } = a;
       const power = cut.power * a.scale;
+      if (move === STYLES.fist.secret) {
+        this.ents.shootFrom(volleyOf(def, cut.shots!, power, 0x58b0ff), 1, buildSurge(0.32, true));
+        this.audio.weaponShot('rocket', 0.9);
+        this.audio.entityVoice('stomp', 0, 5);
+        return;
+      }
       if (cut.shots) {
         volley(cut.shots, volleyOf(def, cut.shots, power, 0xb8a0ff));
         if (magic) this.audio.staffBolt();

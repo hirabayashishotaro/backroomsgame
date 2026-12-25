@@ -43,7 +43,7 @@ const HAIR = F / 4;
 /** The finger gun: its strength (times the fist's), the wait between shots, what each takes from the guard's gauge. */
 export const FINGER = { power: 0.77, wait: 0.28, gauge: 5, range: 60, falloff: { near: 20, far: 60, minFactor: 0.5 } };
 /** What the big moves take from the dash gauge. */
-export const COST = { rise: 35, dash: 28 };
+export const COST = { rise: 35, dash: 28, surge: 40 };
 /** Holding longer than this starts a charge. */
 export const CHARGE_FROM = 0.22;
 /** A press this long before you are ready still counts. */
@@ -104,6 +104,8 @@ export interface MeleeStyle {
   blade: (Volley & { name: string; power: number; color: number }) | null;
   /** ... or a shot from the finger, the guard still up. */
   finger?: boolean;
+  /** What the hidden command calls up (`Command`). */
+  secret?: Move;
 }
 
 /** Cuts all along a dash. */
@@ -167,6 +169,8 @@ export const STYLES: Record<MeleeClass, MeleeStyle> = {
     dash: { name: '駆け込み', motion: 'thrust', dur: 0.4, once: true, dash: { speed: 18, time: 0.2 }, safe: 0.25, cuts: along(2.4, 0.2, { arc: 1.3, push: 9 }) },
     blade: null,
     finger: true,
+    // Light gathers between the palms, and both hands push it out.
+    secret: { name: '両手の光', motion: 'jab', dur: 0.55, cuts: [{ at: 0.2, power: 5, shots: { n: 1, fan: 0, scale: 1.1, shape: 'orb', def: { speed: 30, range: 60, size: 0.6, push: 16 } } }] },
   },
   // A tap is the wand's own bolt; the magic gathers while you hold.
   wand: {
@@ -229,6 +233,44 @@ export interface FightInput {
   grounded: boolean;
   /** What is left in the dash gauge. */
   breath: number;
+  /** The hidden command was just completed. */
+  secret?: boolean;
+}
+
+/**
+ * The hidden command of bare hands: left and right held together, then forward
+ * and attack (user design). Forward must be pressed after the two were down
+ * together, so that running and swerving never sets it off by accident; the
+ * click may come a hair before forward (`early`).
+ */
+export class Command {
+  static readonly WINDOW = 0.6;
+  static readonly EARLY = 0.1;
+  private both = 0;
+  private fwd = 0;
+  private click = 0;
+
+  /** 'go': completed now. 'wait': hold this click back a moment, forward may still come. 'late': it did not, so it was a plain click. */
+  update(dt: number, i: { left: boolean; right: boolean; fwdPress: boolean; press: boolean }): 'go' | 'wait' | 'late' | null {
+    this.fwd = i.fwdPress && this.both > 0 ? Command.WINDOW : Math.max(0, this.fwd - dt);
+    this.both = i.left && i.right ? Command.WINDOW : Math.max(0, this.both - dt);
+    const waiting = this.click > 0;
+    this.click = Math.max(0, this.click - dt);
+    if (this.fwd > 0 && (i.press || waiting)) {
+      this.reset();
+      return 'go';
+    }
+    if (i.press && this.both > 0) {
+      this.click = Command.EARLY;
+      return 'wait';
+    }
+    if (waiting) return this.click > 0 ? 'wait' : 'late';
+    return null;
+  }
+
+  reset(): void {
+    this.both = this.fwd = this.click = 0;
+  }
 }
 
 export type Act =
@@ -401,6 +443,17 @@ export class Fighter {
       if (c.t >= c.move.dur) this.cur = null;
     }
     if (this.guarding) return out;
+
+    // --- the hidden command (it breaks off a punch under way) ---
+    if (i.secret && S.secret) {
+      this.wish = 0;
+      if (i.breath < COST.surge) out.push({ k: 'short' });
+      else if (this.cur?.move !== S.secret) {
+        this.stopCharge();
+        this.start(out, S.secret, S.secret.dur + 0.15, 1, COST.surge);
+        return out;
+      }
+    }
 
     // --- a press ---
     if (this.wish > 0 && this.cd <= 0 && this.spin < 0) {

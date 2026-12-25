@@ -3,7 +3,7 @@ import { abilityOf, allAbilities, BASE_ABILITIES, bossPart, isAbility, scrollAbi
 import { Abilities } from '../src/abilities/cast';
 import { DEFAULT_SETTINGS, findConflict, sanitizeSettings } from '../src/core/settings';
 import { WEAPONS } from '../src/weapons/weaponDefs';
-import { bladeOf, Fighter, FINGER, fingerOf, COST, GUARD, guards, meetsGuard, meleeClass, STYLES, type Act, type FightInput, type MeleeClass } from '../src/weapons/meleeMoves';
+import { bladeOf, Command, Fighter, FINGER, fingerOf, COST, GUARD, guards, meetsGuard, meleeClass, STYLES, type Act, type FightInput, type MeleeClass } from '../src/weapons/meleeMoves';
 import { weaponOf } from '../src/weapons/weaponIndex';
 import { weaponGenome } from '../src/weapons/weaponGenome';
 import type { WeaponId } from '../src/weapons/weaponDefs';
@@ -235,6 +235,35 @@ describe('melee moves', () => {
     const shot = fingerOf(WEAPONS.fist);
     expect(shot.kind).toBe('hitscan');
     expect(shot.damage).toBeCloseTo(30, 0);
+  });
+  it("bare hands' command: left and right together, then forward and attack", () => {
+    const play = (steps: string[]) => {
+      const c = new Command();
+      let was = '';
+      return steps.map((s) => {
+        const r = c.update(DT, { left: s.includes('A'), right: s.includes('D'), fwdPress: s.includes('W') && !was.includes('W'), press: s.includes('x') });
+        was = s;
+        return r;
+      }).filter(Boolean);
+    };
+    const hold = (s: string, n: number) => Array.from({ length: n }, () => s);
+    expect(play([...hold('AD', 5), ...hold('', 5), ...hold('W', 5), 'Wx'])).toEqual(['go']);
+    expect(play([...hold('AD', 5), 'ADWx'])).toEqual(['go']);
+    // The click a hair before forward.
+    expect(play([...hold('AD', 5), 'x', '', 'W'])).toEqual(['wait', 'wait', 'go']);
+    // A plain click after all.
+    expect(play([...hold('AD', 5), 'x', ...hold('', 12)]).pop()).toBe('late');
+    // Running and swerving never sets it off; nor does one side alone, or being too slow.
+    expect(play([...hold('WA', 5), 'WAD', ...hold('WD', 3), 'WDx'])).not.toContain('go');
+    expect(play([...hold('A', 5), ...hold('D', 5), 'W', 'Wx'])).toEqual([]);
+    expect(play([...hold('AD', 5), ...hold('', 60), 'W', 'Wx'])).toEqual([]);
+
+    const f = new Fighter();
+    const acts = run(f, 'fist', 0.4, {}, { secret: true });
+    expect(acts.map((a) => a.k)).toEqual(['start', 'cut']);
+    expect(acts[0]).toMatchObject({ cost: COST.surge });
+    expect(run(new Fighter(), 'fist', 0.4, {}, { secret: true, breath: 10 })).toEqual([{ k: 'short' }]);
+    expect(run(new Fighter(), 'sword', 0.4, {}, { secret: true })).toEqual([]);
   });
   it('every melee weapon has a class, and its blade keeps its element', () => {
     const seen = new Set<string>();

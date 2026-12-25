@@ -360,6 +360,8 @@ export class MidSystem {
 
   /** What the eye keeps of him for a moment, where he was. */
   shade(m: Mid): void {
+    // (Not in your face: it would hide what comes next.)
+    if (this.dist(m) < 2.4) return;
     const mat = basic(0x58ff6c, 0.34);
     // (Only the shapes, where they are now: cloning him whole would copy all his data as well.)
     const mesh = new THREE.Group();
@@ -726,6 +728,7 @@ export class MidSystem {
       const [rx, rz] = this.host.toRender(q.x, q.z);
       q.mesh.position.set(rx, q.y, rz);
       q.mat.opacity = Math.max(0, q.t / 0.28) * 0.34;
+      q.mesh.visible = Math.hypot(q.x - this.host.player.x, q.z - this.host.player.z) > 1.8;
       if (q.t <= 0) this.fade(q);
       return q.t > 0;
     });
@@ -1284,29 +1287,34 @@ const MOVES: Record<MidId, Record<string, Move>> = {
       }
       yield* breathe(s, m, 1.0);
     },
-    // A top of light that comes after you; nothing gets through it.
+    // A wheel of light: head over heels through the air, through you and back again; nothing gets past the blade.
     *whirl(s, m) {
       m.pose = 'ready';
       m.drive = { k: 'stay' };
-      s.note(m, 'toy', 330, 0.4);
-      yield 0.35;
-      m.pose = 'spin';
-      m.track = false;
-      let bite = 0;
-      let hum = 0;
-      for (let t = 0; t < 1.4; t += 0.03) {
+      s.note(m, 'toy', 330, 0.3);
+      yield 0.26;
+      for (let i = 0; i < 3; i++) {
         const p = s.host.player;
-        m.drive = { k: 'to', x: p.x, y: m.body.y, z: p.z, speed: 13 };
-        bite -= 0.03;
-        if ((hum -= 0.03) < 0) {
-          hum = 0.24;
-          s.say(m, 'swish');
-        }
-        if (bite <= 0 && s.touches(m, 1.15)) {
-          bite = 0.32;
-          s.strike(m, 10, 3);
-        }
-        yield 0.03;
+        const [dx, dz] = [p.x - m.body.x, p.z - m.body.z];
+        const l = Math.hypot(dx, dz) || 1;
+        const far = l + 3;
+        m.pose = 'spin';
+        m.track = false;
+        m.yaw = Math.atan2(-dx, -dz);
+        s.mark(m, { shape: 'line', x: m.body.x, z: m.body.z, y: m.body.y, yaw: m.yaw, r: far, w: 0.7, warn: 0.14, color: 0xffd860 });
+        yield 0.11;
+        const h = Math.max(0, -m.sunk);
+        const T = far / 27;
+        s.say(m, 'swish');
+        s.dash(m, [dx, 0, dz], 27, T);
+        let gap = 0;
+        yield* sweep(s, m, 1.1, 14, 4, () => {
+          const u = m.drive.k === 'dash' ? Math.min(1, 1 - m.drive.t / T) : 1;
+          // (He does not touch the ground until the last.)
+          m.sunk = -(h + ((i < 2 ? 0.8 : 0) - h) * u + Math.sin(Math.PI * u) * 0.8);
+          if (++gap % 3 === 0) s.shade(m);
+        });
+        m.sunk = i < 2 ? Math.min(m.sunk, -0.6) : 0;
       }
       yield* breathe(s, m, 1.2);
     },

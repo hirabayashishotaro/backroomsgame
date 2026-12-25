@@ -73,7 +73,7 @@ export interface Mid {
   /** Ran into something on its last dash. */
   bumped: boolean;
   alpha: number;
-  /** Half gone into the floor (the ghost); below 0: so high in a leap (the goblin). */
+  /** Half gone into the floor (the ghost); below 0: so high in the air (the goblin). */
   sunk: number;
   stun: number;
   flash: number;
@@ -174,7 +174,7 @@ const tentacle = () => {
 const crescent = (tilt: number) => {
   const g = new THREE.Group();
   const c = new THREE.Group();
-  for (const [r, w, color, o] of [[0.75, 0.3, 0xffc840, 0.35], [0.75, 0.13, 0xfffbe0, 0.95]] as const) {
+  for (const [r, w, color, o] of [[0.75, 0.3, 0x2cf04a, 0.4], [0.75, 0.13, 0xe4ffe4, 0.95]] as const) {
     const arc = new THREE.Shape();
     arc.absarc(0, 0, r, 0.35, Math.PI - 0.35, false);
     arc.absarc(0, -w * 0.9, r, Math.PI - 0.35, 0.35, true);
@@ -194,6 +194,7 @@ export class MidSystem {
   private shots: Shot[] = [];
   private waves: Wave[] = [];
   private fires: Array<{ x: number; y: number; z: number; t: number; mesh: THREE.Group }> = [];
+  private shades: { mesh: THREE.Object3D; mat: THREE.MeshBasicMaterial; x: number; y: number; z: number; t: number }[] = [];
   private burnT = 0;
   /** Only this motion (tests, pictures). */
   only: string | null = null;
@@ -216,7 +217,15 @@ export class MidSystem {
     return pack.all;
   }
 
+  /** (Its shapes are the goblin's own: only the paint goes.) */
+  private fade(q: { mesh: THREE.Object3D; mat: THREE.Material }): void {
+    q.mesh.removeFromParent();
+    q.mat.dispose();
+  }
+
   clear(): void {
+    for (const q of this.shades) this.fade(q);
+    this.shades = [];
     for (const l of [this.marks.map((q) => q.g), this.marks.flatMap((q) => (q.prop ? [q.prop] : [])), this.shots.map((q) => q.mesh), this.waves.map((q) => q.mesh), this.fires.map((q) => q.mesh)]) l.forEach(drop);
     this.marks = [];
     this.shots = [];
@@ -292,7 +301,7 @@ export class MidSystem {
   /** ... and sends it back: a ball you can guard against, or return once more. */
   deflect(m: Mid, at: P, color: number, gap: number): void {
     m.flick = 0.16;
-    for (let i = 0; i < 4; i++) this.host.spark(at[0], at[1], at[2], i % 2 ? 0xfff0b0 : color, 4, 0.25);
+    for (let i = 0; i < 4; i++) this.host.spark(at[0], at[1], at[2], i % 2 ? 0xb8ffb8 : color, 4, 0.25);
     if (m.back > 0) return;
     m.back = gap;
     this.say(m, 'swish');
@@ -302,6 +311,71 @@ export class MidSystem {
     // (Never quite the same way.)
     const off = () => (Math.random() - 0.5) * 0.05 * l;
     this.shoot(m, [at[0] + ((c[0] - at[0]) / l) * 0.4, at[1], at[2] + ((c[2] - at[2]) / l) * 0.4], [c[0] + off(), c[1] + off() * 0.5, c[2] + off()], 32, { dmg: 11, r: 0.2, mesh: orb(color, 0.17, 0xfffbe0), color });
+  }
+
+  facing(m: Mid): number {
+    return this.angleTo(m.body.x, m.body.z);
+  }
+
+  /** Where the goblin's feet go next: a way (x, z) of length d to a wall, h above his floor; without one, a spot in the air beside you. */
+  foothold(m: Mid): { x: number; z: number; d: number; h: number; wall: boolean } {
+    const { x, y, z } = m.body;
+    const p = this.host.player;
+    const ray = this.host.rayWorld;
+    const up = ray(x, y + 0.6, z, 0, 1, 0, 6);
+    const h = Math.max(0.5, Math.min(2.5, up === null ? 2.5 : up + 0.6 - m.def.h - 0.2));
+    let best = { x: 0, z: 0, d: 0, h: 0, wall: false };
+    let top = -Infinity;
+    const a0 = Math.random() * Math.PI;
+    for (let i = 0; i < 20; i++) {
+      const a = a0 + (i / 20) * Math.PI * 2;
+      const [dx, dz] = [Math.sin(a), Math.cos(a)];
+      // (Clear along the floor and up high; a wall only if it stands behind both.)
+      const low = ray(x, y + 0.55, z, dx, 0, dz, 14);
+      const high = ray(x, y + h + 0.5, z, dx, 0, dz, 14);
+      const wall = low !== null && high !== null && Math.abs(low - high) < 0.5;
+      const d = wall ? Math.min(low, high) - m.def.r - 0.08 : Math.min(3 + Math.random() * 3, (low ?? 11) - 0.8, (high ?? 11) - 0.8);
+      if (d < 1.6) continue;
+      const [ex, ez] = [x + dx * d, z + dz * d];
+      const g = groundOf(this.host.world, ex, ez, y + 1);
+      if (!Number.isFinite(g) || Math.abs(g - y) > 1.2 || this.host.isSafe(ex, ez)) continue;
+      const off = Math.hypot(ex - p.x, ez - p.z);
+      const score = (wall ? 9 : 0) - Math.abs(off - 4.5) * 0.8 + Math.random() * 2;
+      if (score > top) [top, best] = [score, { x: dx, z: dz, d, h, wall }];
+    }
+    // (Shut in on every side: straight up.)
+    return top > -Infinity ? best : { x: Math.sin(m.yaw), z: Math.cos(m.yaw), d: 0.05, h, wall: false };
+  }
+
+  /** His kick: dust off the wall, or a ring of light in the empty air. */
+  kick(m: Mid, q: { x: number; z: number; wall: boolean }): void {
+    this.say(m, 'step');
+    const y = m.body.y - m.sunk + 0.3;
+    const [x, z] = [m.body.x + q.x * 0.35, m.body.z + q.z * 0.35];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      this.host.spark(x - q.z * Math.cos(a) * 0.45, y + Math.sin(a) * 0.45, z + q.x * Math.cos(a) * 0.45, q.wall ? 0xd8d0c0 : 0x8cff98, q.wall ? 5 : 3, 0.3);
+    }
+  }
+
+  /** What the eye keeps of him for a moment, where he was. */
+  shade(m: Mid): void {
+    const mat = basic(0x58ff6c, 0.34);
+    // (Only the shapes, where they are now: cloning him whole would copy all his data as well.)
+    const mesh = new THREE.Group();
+    m.mesh.updateMatrixWorld(true);
+    const back = m.mesh.matrixWorld.clone().invert();
+    m.mesh.traverse((o) => {
+      const q = o as THREE.Mesh;
+      if (!q.isMesh || q.parent?.name === 'arc') return;
+      const c = new THREE.Mesh(q.geometry, mat);
+      c.matrixAutoUpdate = false;
+      c.matrix.multiplyMatrices(back, q.matrixWorld);
+      mesh.add(c);
+    });
+    mesh.rotation.copy(m.mesh.rotation);
+    this.host.fx.add(mesh);
+    this.shades.push({ mesh, mat, x: m.body.x, y: m.body.y - m.sunk, z: m.body.z, t: 0.28 });
   }
 
   /** Rush along a direction; the script watches for the touch. */
@@ -647,6 +721,14 @@ export class MidSystem {
   // --- what is under way in the world ---
 
   updateHazards(dt: number): void {
+    this.shades = this.shades.filter((q) => {
+      q.t -= dt;
+      const [rx, rz] = this.host.toRender(q.x, q.z);
+      q.mesh.position.set(rx, q.y, rz);
+      q.mat.opacity = Math.max(0, q.t / 0.28) * 0.34;
+      if (q.t <= 0) this.fade(q);
+      return q.t > 0;
+    });
     const p = this.host.player;
     const place = (o: THREE.Object3D, x: number, y: number, z: number) => {
       const [rx, rz] = this.host.toRender(x, z);
@@ -1147,39 +1229,60 @@ const MOVES: Record<MidId, Record<string, Move>> = {
       }
       yield* breathe(s, m, 0.95);
     },
-    // Over your head in a somersault, and a cut before his feet are down. Three times.
-    *vault(s, m) {
+    // The flash step: up a wall, off it to another, and down on you. Where there is no wall he kicks the air.
+    *shunpo(s, m) {
+      m.pose = 'ready';
+      m.drive = { k: 'stay' };
+      s.note(m, 'toy', 440, 0.2);
+      yield 0.28;
       for (let i = 0; i < 3; i++) {
-        m.pose = 'ready';
-        m.track = true;
-        m.drive = { k: 'stay' };
-        s.note(m, 'toy', 440 + i * 50, 0.15);
-        yield i ? 0.12 : 0.28;
+        for (let j = 0; j < 2; j++) {
+          const q = s.foothold(m);
+          const h = Math.max(0, -m.sunk);
+          const T = Math.max(0.1, q.d / 36);
+          m.yaw = Math.atan2(-q.x, -q.z);
+          m.pose = 'dart';
+          s.say(m, 'whoosh');
+          s.shade(m);
+          s.dash(m, [q.x, 0, q.z], q.d / T, T);
+          let gap = 0;
+          for (let d = m.drive as Drive; d.k === 'dash'; d = m.drive as Drive) {
+            m.sunk = -(h + (q.h - h) * Math.min(1, Math.max(0, 1 - d.t / T)));
+            if (++gap % 3 === 0) s.shade(m);
+            yield 0;
+          }
+          m.sunk = -q.h;
+          // Feet against it, facing you.
+          m.pose = 'kick';
+          m.track = true;
+          m.yaw = s.facing(m);
+          s.kick(m, q);
+          yield j ? 0.16 : 0.09;
+        }
         const p = s.host.player;
         const [dx, dz] = [p.x - m.body.x, p.z - m.body.z];
         const l = Math.hypot(dx, dz) || 1;
-        const far = l + 2.2;
-        const T = Math.max(0.36, Math.min(0.55, far / 20));
-        s.mark(m, { x: p.x + (dx / l) * 2.2, z: p.z + (dz / l) * 2.2, r: 1.5, warn: T + 0.14, color: 0xffd860 });
-        s.dash(m, [dx, 0, dz], far / T, T);
-        m.pose = 'flip';
-        s.say(m, 'whoosh');
-        for (let d = m.drive as Drive; d.k === 'dash'; d = m.drive as Drive) {
-          m.sunk = -Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - d.t / T))) * 2.7;
-          yield 0;
-        }
-        m.sunk = 0;
-        m.track = true;
-        m.pose = 'ready';
-        yield 0.14;
-        const [ex, ez] = [p.x - m.body.x, p.z - m.body.z];
-        m.yaw = Math.atan2(-ex, -ez);
+        const far = l + 1.4;
+        s.mark(m, { x: p.x, z: p.z, r: 1.25, warn: 0.2 + l / 32, color: 0xffd860 });
+        yield 0.2;
+        const h = -m.sunk;
+        m.yaw = Math.atan2(-dx, -dz);
         m.pose = 'strike';
         s.say(m, 'swish');
-        s.dash(m, [ex, 0, ez], 26, 0.13);
-        yield* sweep(s, m, 1.0, 17, 5);
+        s.shade(m);
+        const T = Math.max(0.08, far / 32);
+        s.dash(m, [dx, 0, dz], far / T, T);
+        let gap = 0;
+        yield* sweep(s, m, 1.0, 17, 5, () => {
+          // (Down to your feet by the time he is there.)
+          const u = m.drive.k === 'dash' ? 1 - m.drive.t / T : 1;
+          m.sunk = -h * Math.max(0, 1 - (u * far) / l);
+          if (++gap % 3 === 0) s.shade(m);
+        });
+        m.sunk = 0;
+        yield 0.12;
       }
-      yield* breathe(s, m, 0.9);
+      yield* breathe(s, m, 1.0);
     },
     // A top of light that comes after you; nothing gets through it.
     *whirl(s, m) {
@@ -1221,7 +1324,7 @@ const MOVES: Record<MidId, Record<string, Move>> = {
         // (Every third one is ahead of you.)
         const lead = i % 3 === 2 ? 0.35 : 0;
         const b = s.host.player;
-        s.shoot(m, from, [c[0] - fz * lead * m.pack.side * Math.min(5, b.speed), c[1], c[2] + fx * lead * m.pack.side * Math.min(5, b.speed)], 25, { dmg: 11, r: 0.45, mesh: crescent(i % 2 ? 0.95 : -0.95), color: 0xffe28a });
+        s.shoot(m, from, [c[0] - fz * lead * m.pack.side * Math.min(5, b.speed), c[1], c[2] + fx * lead * m.pack.side * Math.min(5, b.speed)], 25, { dmg: 11, r: 0.45, mesh: crescent(i % 2 ? 0.95 : -0.95), color: 0x7dff88 });
         s.say(m, 'swish');
         yield 0.1;
         m.pose = 'ready';

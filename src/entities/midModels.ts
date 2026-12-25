@@ -336,9 +336,9 @@ function goblin(g: THREE.Group): void {
       const hilt = new Sculpt(0.7);
       hilt.limb([0, -0.13, 0], [0, 0.09, 0], 0.02, 0.022, 0x2a1c14, 10).add(new THREE.CylinderGeometry(0.05, 0.05, 0.014, 16), 0xe0b04c, [0, 0.1, 0]).add(sphere(0.026, 10, 8), 0xe0b04c, [0, -0.14, 0]);
       sword.add(hilt.joint('hilt', [0, 0, 0]));
-      // A curved blade of light: a white core, gold round it.
+      // A curved blade of light: a white core, green round it.
       const curve = new THREE.CatmullRomCurve3([[0, 0.11, 0], [0, 0.4, -0.015], [0, 0.7, 0.02], [0, 0.98, 0.11]].map((q) => new THREE.Vector3(...(q as P3))));
-      for (const [r, color, o] of [[0.017, 0xfffdf0, 1], [0.036, 0xffd458, 0.5], [0.066, 0xffb020, 0.2]] as const) {
+      for (const [r, color, o] of [[0.017, 0xeaffea, 1], [0.036, 0x3cff58, 0.55], [0.07, 0x10e83a, 0.24]] as const) {
         const q = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, r, 10), basic(color, { opacity: o, depthWrite: o === 1 }));
         const tip = new THREE.Mesh(sphere(r, 10, 8), q.material);
         tip.position.set(0, 0.98, 0.11);
@@ -351,7 +351,7 @@ function goblin(g: THREE.Group): void {
   const arc = new THREE.Group();
   arc.name = 'arc';
   arc.position.y = 0.2;
-  for (const [a, b, color, o] of [[0.75, 1.32, 0xffc030, 0.3], [1.12, 1.3, 0xfff8d8, 0.75]] as const) arc.add(new THREE.Mesh(new THREE.RingGeometry(a, b, 40, 1, 0, Math.PI * 1.15).rotateX(-Math.PI / 2), basic(color, { opacity: o, depthWrite: false, side: THREE.DoubleSide })));
+  for (const [a, b, color, o] of [[0.75, 1.32, 0x20f040, 0.3], [1.12, 1.3, 0xd8ffd8, 0.75]] as const) arc.add(new THREE.Mesh(new THREE.RingGeometry(a, b, 40, 1, 0, Math.PI * 1.15).rotateX(-Math.PI / 2), basic(color, { opacity: o, depthWrite: false, side: THREE.DoubleSide })));
   arc.visible = false;
   body.add(arc);
 }
@@ -370,7 +370,7 @@ export function buildMidMesh(id: MidId): THREE.Group {
   return g;
 }
 
-export type MidPose = 'rest' | 'ready' | 'strike' | 'low' | 'spin' | 'flip' | 'dizzy' | 'down';
+export type MidPose = 'rest' | 'ready' | 'strike' | 'low' | 'spin' | 'dart' | 'kick' | 'dizzy' | 'down';
 
 /** Turn joint `n` towards angles at a rate (1/s). */
 export function animateMid(g: THREE.Group, id: MidId, pose: MidPose, t: number, walk: number, speed: number, dt: number): void {
@@ -443,14 +443,14 @@ export function animateMid(g: THREE.Group, id: MidId, pose: MidPose, t: number, 
       r.y += (y - r.y) * fast;
       r.z += (z - r.z) * fast;
     };
-    J.arc.visible = pose === 'strike' || pose === 'spin' || pose === 'flip';
+    J.arc.visible = pose === 'strike' || pose === 'spin';
     if (pose === 'spin') {
       body.rotation.y -= dt * 30;
       body.rotation.x += (0.1 - body.rotation.x) * k;
       J.arc.rotation.set(0.12 * s(t * 9), 0, 0);
-    } else if (pose === 'flip') {
-      body.rotation.x -= dt * 17;
-      J.arc.rotation.set(0, 0, Math.PI / 2);
+    } else if (pose === 'dart' || pose === 'kick') {
+      // Stretched out along his flight; gathered against the wall behind him.
+      set('body', pose === 'dart' ? -1.15 : -0.95);
     } else {
       // (Turns over are forgotten.)
       body.rotation.x = Math.atan2(s(body.rotation.x), Math.cos(body.rotation.x));
@@ -463,14 +463,18 @@ export function animateMid(g: THREE.Group, id: MidId, pose: MidPose, t: number, 
     lift('body', Math.abs(s(w)) * 0.05 * run - low - dizzy * 0.05);
     for (const [L, f] of [['legL', 0], ['legR', Math.PI]] as const) {
       const q = s(w + f) * run;
-      set(L, pose === 'flip' ? 1.5 : low ? 0.75 : q * 0.95, 0, (f ? 1 : -1) * (low ? 0.25 : 0.06));
-      set(L + '_shin', pose === 'flip' ? -1.7 : low ? -1.0 : -0.15 - Math.max(0, Math.cos(w + f)) * 1.1 * run);
+      set(L, pose === 'dart' ? (f ? -0.5 : 0.5) : pose === 'kick' ? (f ? 0.9 : 0.35) : low ? 0.75 : q * 0.95, 0, (f ? 1 : -1) * (low ? 0.25 : 0.06));
+      set(L + '_shin', pose === 'dart' ? (f ? -0.2 : -1.3) : pose === 'kick' ? (f ? -1.5 : -0.9) : low ? -1.0 : -0.15 - Math.max(0, Math.cos(w + f)) * 1.1 * run);
     }
     if (pose === 'strike') {
       const c = Math.floor(t * 9) % 2 ? 1 : -1;
       set('armR', 1.5, c * 0.9, 0);
       set('sword', -1.35, 0, c * 0.5);
-    } else if (pose === 'spin' || pose === 'flip') {
+    } else if (pose === 'dart' || pose === 'kick') {
+      // The blade trails.
+      set('armR', -0.5, 0, 0.35);
+      set('sword', -1.9, 0, 0);
+    } else if (pose === 'spin') {
       set('armR', 1.5, -0.9, 0);
       set('sword', -1.5, 0, 0);
     } else {
@@ -479,7 +483,7 @@ export function animateMid(g: THREE.Group, id: MidId, pose: MidPose, t: number, 
       set('sword', pose === 'ready' ? 0.7 : pose === 'down' ? -1.9 : -0.35 + s(t * 2) * 0.05, 0, pose === 'rest' ? 0.12 : 0);
     }
     set('armL', pose === 'rest' ? 0.75 : pose === 'ready' ? 1.2 : pose === 'down' ? 0.5 : -0.6, pose === 'rest' ? -0.6 : 0, pose === 'spin' ? -1.2 : 0);
-    to('head', pose === 'ready' ? 0.3 : pose === 'down' ? 0.25 + s(t * 8) * 0.06 : run * 0.2, dizzy * s(t * 6) * 0.6, 0);
+    to('head', pose === 'dart' || pose === 'kick' ? 0.8 : pose === 'ready' ? 0.3 : pose === 'down' ? 0.25 + s(t * 8) * 0.06 : run * 0.2, dizzy * s(t * 6) * 0.6, 0);
   } else if (id === 'octopus') {
     // Swimming in pulses: the arms part a little, then close and drive it on.
     const beat = s(t * 2.4);

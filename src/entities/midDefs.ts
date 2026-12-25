@@ -99,9 +99,9 @@ export const MIDS: Record<MidId, MidDef> = {
     hitboxes: [{ f: 0, y0: -0.05, y1: 0.42, r: 0.26, d: 0.3, head: false }],
   },
   goblin: {
-    id: 'goblin', name: 'マスターゴブリン', hp: 8000, flier: false, r: 0.3, h: 1.3, alt: 0, speed: 8, near: 5.5, rest: 0.5,
-    moves: ['flurry', 'vault', 'whirl', 'crescents'],
-    hint: '光る剣を持った、小柄な緑色の老剣士。めったに会えないが、桁違いに強い。目で追えない速さで斬り抜け、頭上を跳び越える。正面から撃った弾は、剣ではじき返してくる。技を出し切って息をつく間か、背中を狙うこと。はじかれた弾をジャストガードで返せば、よろける。',
+    id: 'goblin', name: 'マスターゴブリン', hp: 6000, flier: false, r: 0.3, h: 1.3, alt: 0, speed: 8, near: 5.5, rest: 0.5,
+    moves: ['flurry', 'shunpo', 'whirl', 'crescents'],
+    hint: '緑に光る剣を持った、小柄な緑色の老剣士。めったに会えないが、桁違いに強い。目で追えない速さで斬り抜け、壁を蹴って空中から斬り込んでくる。正面から撃った弾は、剣ではじき返してくる。技を出し切って息をつく間か、背中を狙うこと。はじかれた弾をジャストガードで返せば、よろける。',
     hitboxes: [
       { f: 0, y0: 0, y1: 0.78, r: 0.3, d: 0.26, head: false },
       { f: -0.03, y0: 0.78, y1: 1.32, r: 0.27, d: 0.26, head: true },

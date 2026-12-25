@@ -274,9 +274,9 @@ function fly(g: THREE.Group): void {
 /** A little old swordsman: moss green, a hooked nose and tusks, a jacket tied with a rope; his sabre is light. */
 function goblin(g: THREE.Group): void {
   const skin = (x: number, y: number, z: number) => mix(mix(0x82a040, 0x648438, noise(x * 0.5, y * 0.5, z * 0.5, 4) * 0.6), 0xaeb866, Math.max(0, -y * 1.2));
-  const cloth = (x: number, y: number, z: number) => mix(0x303c68, 0x242d52, noise(x * 0.6, y * 0.6, z * 0.6, 6) * 0.8);
+  const cloth = (x: number, y: number, z: number) => mix(0x8c8c8a, 0x70706f, noise(x * 0.6, y * 0.6, z * 0.6, 6) * 0.8);
   const jacket = (x: number, y: number, z: number) => (z < -0.06 && Math.abs(x + (y - 0.2) * 0.35) < 0.022 ? 0xd8b46a : cloth(x, y, z));
-  const trousers = (x: number, y: number, z: number) => mix(0x6a5236, 0x4a3824, noise(x * 2, y * 2, z * 2, 7) * 0.8);
+  const trousers = (x: number, y: number, z: number) => mix(0x555556, 0x404042, noise(x * 2, y * 2, z * 2, 7) * 0.8);
   const body = hang(g, 'body', [0, 0.42, 0], (s) => {
     s.add(lathe([[0.2, -0.13], [0.19, -0.02], [0.15, 0.06], [0.2, 0.2], [0.19, 0.3], [0.08, 0.37]], 24), jacket, undefined, undefined, [1.08, 1, 0.86]);
     // The rope round his waist, its ends hanging; a gourd at his hip.

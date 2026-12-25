@@ -9,6 +9,7 @@ import { PlayerController } from '../src/player/controller';
 import { makeGenContext, resolveLevel } from '../src/levels/registry';
 import { sampleTerrain } from '../src/world/terrain';
 import { Profile } from '../src/systems/profile';
+import { STYLES, volleyOf } from '../src/weapons/meleeMoves';
 import { weaponOf } from '../src/weapons/weaponIndex';
 import { creatureHint, creatureMesh } from '../src/entities/creature';
 import type { WBox } from '../src/world/collision';
@@ -121,6 +122,25 @@ describe('mid-bosses', () => {
       expect(log.hits.length).toBeGreaterThan(0);
       expect(whole).toBe(guard === 'full');
     }
+  });
+
+  it('the slow red ball of light burns what it meets six times over, then is gone', () => {
+    const { ents, p, run } = setup();
+    ents.spawnMid('ghost', 0, 0, -6);
+    const e = ents.entities[0];
+    e.brain.hp = e.maxHp;
+    const cut = STYLES.fist.secret!.hot.cuts[0];
+    const def = volleyOf(weaponOf('fist'), cut.shots!, cut.power, 0xff5020);
+    ents.shootFrom(def);
+    const seen = new Set<number>();
+    run(3, () => {
+      e.mid!.pack.wait = 9;
+      [e.mid!.body.x, e.mid!.body.y, e.mid!.body.z] = [0, 0, -6];
+      p.x = p.z = p.y = 0;
+      seen.add(Math.round(e.brain.hp));
+    });
+    expect(seen.size).toBe(1 + cut.shots!.def.multi!.hits);
+    expect(e.maxHp - e.brain.hp).toBeGreaterThan(def.damage * cut.shots!.def.multi!.hits - 1);
   });
 
   it('a fly slips out of your aim, but not for ever', () => {

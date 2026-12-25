@@ -43,7 +43,7 @@ const HAIR = F / 4;
 /** The finger gun: its strength (times the fist's), the wait between shots, what each takes from the guard's gauge. */
 export const FINGER = { power: 0.77, wait: 0.28, gauge: 5, range: 60, falloff: { near: 20, far: 60, minFactor: 0.5 } };
 /** What the big moves take from the dash gauge. */
-export const COST = { rise: 35, dash: 28, surge: 40 };
+export const COST = { rise: 35, dash: 28 };
 /** Holding longer than this starts a charge. */
 export const CHARGE_FROM = 0.22;
 /** A press this long before you are ready still counts. */
@@ -104,8 +104,8 @@ export interface MeleeStyle {
   blade: (Volley & { name: string; power: number; color: number }) | null;
   /** ... or a shot from the finger, the guard still up. */
   finger?: boolean;
-  /** What the hidden command calls up (`Command`). */
-  secret?: Move;
+  /** What the hidden commands call up (`Command`). They cost nothing. */
+  secret?: { go: Move; hot: Move };
 }
 
 /** Cuts all along a dash. */
@@ -170,7 +170,11 @@ export const STYLES: Record<MeleeClass, MeleeStyle> = {
     blade: null,
     finger: true,
     // Light gathers between the palms, and both hands push it out.
-    secret: { name: '両手の光', motion: 'jab', dur: 0.55, cuts: [{ at: 0.2, power: 5, shots: { n: 1, fan: 0, scale: 1.1, shape: 'orb', def: { speed: 30, range: 60, size: 0.6, push: 16 } } }] },
+    // (The burning one creeps along, and burns again and again whatever it runs into.)
+    secret: {
+      go: { name: '両手の光', motion: 'jab', dur: 0.55, cuts: [{ at: 0.2, power: 5, shots: { n: 1, fan: 0, scale: 1, shape: 'orb', def: { speed: 30, range: 60, size: 0.6, push: 16 } } }] },
+      hot: { name: '両手の炎', motion: 'jab', dur: 0.8, cuts: [{ at: 0.4, power: 1.4, shots: { n: 1, fan: 0, scale: 1, shape: 'orb', def: { speed: 9, range: 45, size: 0.8, push: 16, multi: { hits: 6, every: 0.13 } } } }] },
+    },
   },
   // A tap is the wand's own bolt; the magic gathers while you hold.
   wand: {
@@ -233,34 +237,48 @@ export interface FightInput {
   grounded: boolean;
   /** What is left in the dash gauge. */
   breath: number;
-  /** The hidden command was just completed. */
-  secret?: boolean;
+  /** A hidden command was just completed. */
+  secret?: 'go' | 'hot' | null;
 }
 
 /**
- * The hidden command of bare hands: left and right held together, then forward
- * and attack (user design). Forward must be pressed after the two were down
- * together, so that running and swerving never sets it off by accident; the
- * click may come a hair before forward (`early`).
+ * The hidden commands of bare hands (user design): left and right together,
+ * then forward and attack, all within `TIME` seconds of the two going down
+ * ('go'); with back pressed just before them it is the burning one ('hot').
+ * Forward must be pressed after the two, so that running and swerving never
+ * sets it off by accident; the click may come a hair before forward (`EARLY`).
  */
 export class Command {
-  static readonly WINDOW = 0.6;
+  static readonly TIME = 0.4;
   static readonly EARLY = 0.1;
-  private both = 0;
-  private fwd = 0;
+  /** Seconds left: since back was down, since left and right went down together, of a click held back. */
+  private back = 0;
+  private left = 0;
   private click = 0;
+  private both = false;
+  private fwd = false;
+  private hot = false;
 
-  /** 'go': completed now. 'wait': hold this click back a moment, forward may still come. 'late': it did not, so it was a plain click. */
-  update(dt: number, i: { left: boolean; right: boolean; fwdPress: boolean; press: boolean }): 'go' | 'wait' | 'late' | null {
-    this.fwd = i.fwdPress && this.both > 0 ? Command.WINDOW : Math.max(0, this.fwd - dt);
-    this.both = i.left && i.right ? Command.WINDOW : Math.max(0, this.both - dt);
+  /** 'go' / 'hot': completed now. 'wait': hold this click back a moment, forward may still come. 'late': it did not, so it was a plain click. */
+  update(dt: number, i: { left: boolean; right: boolean; back: boolean; fwdPress: boolean; press: boolean }): 'go' | 'hot' | 'wait' | 'late' | null {
+    this.back = i.back ? Command.TIME : Math.max(0, this.back - dt);
+    const both = i.left && i.right;
+    if (both && !this.both) {
+      this.left = Command.TIME;
+      this.fwd = false;
+      this.hot = this.back > 0;
+    } else {
+      this.left = Math.max(0, this.left - dt);
+      if (i.fwdPress) this.fwd = true;
+    }
+    this.both = both;
     const waiting = this.click > 0;
     this.click = Math.max(0, this.click - dt);
-    if (this.fwd > 0 && (i.press || waiting)) {
-      this.reset();
-      return 'go';
+    if (this.left > 0 && this.fwd && (i.press || waiting)) {
+      this.left = this.click = this.back = 0;
+      return this.hot ? 'hot' : 'go';
     }
-    if (i.press && this.both > 0) {
+    if (i.press && this.left > 0) {
       this.click = Command.EARLY;
       return 'wait';
     }
@@ -269,7 +287,7 @@ export class Command {
   }
 
   reset(): void {
-    this.both = this.fwd = this.click = 0;
+    this.back = this.left = this.click = 0;
   }
 }
 
@@ -447,10 +465,10 @@ export class Fighter {
     // --- the hidden command (it breaks off a punch under way) ---
     if (i.secret && S.secret) {
       this.wish = 0;
-      if (i.breath < COST.surge) out.push({ k: 'short' });
-      else if (this.cur?.move !== S.secret) {
+      const m = S.secret[i.secret];
+      if (this.cur?.move !== S.secret.go && this.cur?.move !== S.secret.hot) {
         this.stopCharge();
-        this.start(out, S.secret, S.secret.dur + 0.15, 1, COST.surge);
+        this.start(out, m, m.dur + 0.15);
         return out;
       }
     }

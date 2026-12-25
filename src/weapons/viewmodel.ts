@@ -116,10 +116,12 @@ export class ViewModel {
   }
 
   /** Two open palms, with light gathering between them for `gather` seconds; then both push it out. */
-  private palms: { root: THREE.Group; orb: THREE.Group } | null = null;
+  private palms: { root: THREE.Group; orbs: THREE.Group[] } | null = null;
   private surgeT = -1;
   private gather = 0.2;
-  surge(gather: number): void {
+  private hot = false;
+  surge(gather: number, hot = false): void {
+    this.hot = hot;
     this.surgeT = 0;
     this.gather = gather;
     this.act = null;
@@ -129,7 +131,9 @@ export class ViewModel {
   private pushPalms(dt: number): boolean {
     if (this.surgeT < 0 || !this.palms) return false;
     this.surgeT += dt;
-    const { root, orb } = this.palms;
+    const { root, orbs } = this.palms;
+    const orb = orbs[this.hot ? 1 : 0];
+    orbs[this.hot ? 0 : 1].visible = false;
     const t = this.surgeT;
     const out = this.gather + 0.28;
     if (t > out + 0.12 || this.borrowed || this.current !== null) {
@@ -494,24 +498,25 @@ function buildHand(h: { hand: THREE.Material; sleeve: THREE.Material } | null, f
   return g;
 }
 
-/** The ball of light from both hands: pale in the middle, bluer outwards, with a streak behind it (-z) when it flies. */
-export function buildSurge(r: number, flying = false): THREE.Group {
+/** The ball of light from both hands: pale in the middle, bluer outwards, with a streak behind it (-z) when it flies; `hot`: red instead. */
+export function buildSurge(r: number, flying = false, hot = false): THREE.Group {
   const g = new THREE.Group();
   const put = (geo: THREE.BufferGeometry, color: number, opacity: number) => {
     const q = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
     g.add(q);
     return q;
   };
-  const shells = [[1, 0x2468e0, 0.2], [0.82, 0x3088f8, 0.35], [0.62, 0x60b8ff, 0.6], [0.4, 0xd8f4ff, 1]] as const;
+  const [a, b, c, d] = hot ? [0xc01808, 0xe83810, 0xff7828, 0xfff0b8] : [0x2468e0, 0x3088f8, 0x60b8ff, 0xd8f4ff];
+  const shells = [[1, a, 0.2], [0.82, b, 0.35], [0.62, c, 0.6], [0.4, d, 1]] as const;
   shells.forEach(([k, color, o], i) => (put(new THREE.IcosahedronGeometry(r * k, 3), color, o).renderOrder = i));
   if (flying)
-    for (const [k, len, color, o] of [[0.8, 4.2, 0x2468e0, 0.22], [0.5, 3, 0x60b8ff, 0.35]] as const)
+    for (const [k, len, color, o] of [[0.8, 4.2, a, 0.22], [0.5, 3, c, 0.35]] as const)
       put(new THREE.ConeGeometry(r * k, r * len, 20, 1, true).rotateX(-Math.PI / 2).translate(0, 0, (-r * len) / 2), color, o);
   return g;
 }
 
 /** Both hands open, heels together, the backs of them toward you; between them a ball of light. */
-function buildPalms(h: { hand: THREE.Material; sleeve: THREE.Material } | null): { root: THREE.Group; orb: THREE.Group } {
+function buildPalms(h: { hand: THREE.Material; sleeve: THREE.Material } | null): { root: THREE.Group; orbs: THREE.Group[] } {
   const root = new THREE.Group();
   const tint = (m: THREE.Material | undefined, color: number, k: number) => {
     const c = (m ? m.clone() : new THREE.MeshBasicMaterial({ color })) as THREE.MeshBasicMaterial;
@@ -548,10 +553,10 @@ function buildPalms(h: { hand: THREE.Material; sleeve: THREE.Material } | null):
     arm.rotation.set(0.5, s * 0.5, 0, 'YXZ');
     root.add(hand, arm);
   }
-  const orb = buildSurge(0.13);
-  orb.position.set(0, 0.1, -0.05);
-  root.add(orb);
-  return { root, orb };
+  const orbs = [buildSurge(0.13), buildSurge(0.15, false, true)];
+  for (const o of orbs) o.position.set(0, 0.1, -0.05);
+  root.add(...orbs);
+  return { root, orbs };
 }
 
 /** Both forearms crossed before you, fists up. (Your eye is at the origin.) */

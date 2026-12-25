@@ -234,6 +234,9 @@ interface Projectile {
   passed?: Set<Entity>;
   bounces?: number;
   back?: boolean;
+  /** Blows struck so far, and seconds until the next (`WeaponDef.multi`). */
+  struck?: number;
+  wait?: number;
   /** One of the pieces a splitting shot bursts into. */
   piece?: boolean;
   /** Thrown back at whoever sent it: how its body is cleared away. */
@@ -1257,7 +1260,9 @@ export class EntitySystem {
       const sub = Math.max(1, Math.ceil((Math.hypot(pr.vx, pr.vy, pr.vz) * dt) / 1.5));
       let done = false;
       for (let s = 0; s < sub && !done; s++) {
-        const h = dt / sub;
+        // (Clinging to what it burns, it all but stands still.)
+        const h = (dt / sub) * (pr.wait! > 0 ? 0.08 : 1);
+        if (pr.wait! > 0 && (pr.wait! -= dt / sub) <= 0) pr.passed = undefined;
         if (pr.def.home && !pr.back) this.homing(pr, h);
         if (pr.back && this.comeBack(pr, h)) {
           done = true;
@@ -1274,8 +1279,15 @@ export class EntitySystem {
         const len = Math.hypot(sx, sy, sz) || 1e-6;
         const pad = pr.def.size ?? 0;
         // (On its way back it flies over everything but bodies.)
-        const hit = pr.back ? this.rayEntities(x0, y0, z0, sx / len, sy / len, sz / len, len, pr.passed, pad) : this.castRay(x0, y0, z0, sx / len, sy / len, sz / len, len, pr.passed, pad);
+        let hit = pr.back ? this.rayEntities(x0, y0, z0, sx / len, sy / len, sz / len, len, pr.passed, pad) : this.castRay(x0, y0, z0, sx / len, sy / len, sz / len, len, pr.passed, pad);
         pr.travelled += len;
+        if (pr.struck && !hit?.entity) {
+          // (Already inside what it burns: looked for from a little way back.)
+          const b = 2;
+          const [ux, uy, uz] = [sx / len, sy / len, sz / len];
+          const again = this.rayEntities(x0 - ux * b, y0 - uy * b, z0 - uz * b, ux, uy, uz, b + len, pr.passed, pad);
+          if (again) hit = { ...again, t: Math.max(0, again.t - b) };
+        }
         if (hit && pr.def.fx) done = this.shotHits(pr, hit, [x0, y0, z0], [sx / len, sy / len, sz / len]);
         else if (hit) {
           const at: [number, number, number] = [x0 + (sx / len) * hit.t, y0 + (sy / len) * hit.t, z0 + (sz / len) * hit.t];
@@ -1398,6 +1410,15 @@ export class EntitySystem {
       if (def.split && !pr.piece) this.shatter(pr, out, null);
       this.dropShot(pr);
       return true;
+    }
+    if (def.multi) {
+      const last = (pr.struck = (pr.struck ?? 0) + 1) >= def.multi.hits;
+      this.damage(hit.entity, last ? def : { ...def, push: undefined }, def.damage, hit.head, at);
+      for (let i = 0; i < 4; i++) this.spark(at[0], at[1], at[2], i % 2 ? def.fx!.color : 0xffd080, 4, 0.35);
+      pr.wait = def.multi.every;
+      (pr.passed ??= new Set()).add(hit.entity);
+      if (last) this.dropShot(pr);
+      return last;
     }
     if (def.explosive) this.rocketBlast(def, out, hit.entity);
     else this.damage(hit.entity, def, def.damage, hit.head, at);

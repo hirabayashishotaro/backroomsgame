@@ -241,7 +241,7 @@ describe('melee moves', () => {
       const c = new Command();
       let was = '';
       return steps.map((s) => {
-        const r = c.update(DT, { left: s.includes('A'), right: s.includes('D'), fwdPress: s.includes('W') && !was.includes('W'), press: s.includes('x') });
+        const r = c.update(DT, { left: s.includes('A'), right: s.includes('D'), back: s.includes('S'), fwdPress: s.includes('W') && !was.includes('W'), press: s.includes('x') });
         was = s;
         return r;
       }).filter(Boolean);
@@ -253,17 +253,25 @@ describe('melee moves', () => {
     expect(play([...hold('AD', 5), 'x', '', 'W'])).toEqual(['wait', 'wait', 'go']);
     // A plain click after all.
     expect(play([...hold('AD', 5), 'x', ...hold('', 12)]).pop()).toBe('late');
+    // Back just before the two: the burning one.
+    expect(play([...hold('S', 5), ...hold('', 5), ...hold('AD', 5), 'W', 'Wx'])).toEqual(['hot']);
+    expect(play([...hold('S', 5), 'SAD', 'AD', 'W', 'Wx'])).toEqual(['hot']);
+    expect(play([...hold('S', 5), ...hold('', 30), ...hold('AD', 5), 'W', 'Wx'])).toEqual(['go']);
+    // All of it within 0.4 s of the two going down, however long they are held.
+    expect(play([...hold('AD', 15), ...hold('W', 7), 'Wx'])).toEqual(['go']);
+    expect(play([...hold('AD', 15), ...hold('W', 12), 'Wx'])).toEqual([]);
+    expect(play([...hold('AD', 40), 'ADW', 'ADWx'])).toEqual([]);
     // Running and swerving never sets it off; nor does one side alone, or being too slow.
     expect(play([...hold('WA', 5), 'WAD', ...hold('WD', 3), 'WDx'])).not.toContain('go');
     expect(play([...hold('A', 5), ...hold('D', 5), 'W', 'Wx'])).toEqual([]);
     expect(play([...hold('AD', 5), ...hold('', 60), 'W', 'Wx'])).toEqual([]);
 
     const f = new Fighter();
-    const acts = run(f, 'fist', 0.4, {}, { secret: true });
+    const acts = run(f, 'fist', 0.4, {}, { secret: 'go' });
     expect(acts.map((a) => a.k)).toEqual(['start', 'cut']);
-    expect(acts[0]).toMatchObject({ cost: COST.surge });
-    expect(run(new Fighter(), 'fist', 0.4, {}, { secret: true, breath: 10 })).toEqual([{ k: 'short' }]);
-    expect(run(new Fighter(), 'sword', 0.4, {}, { secret: true })).toEqual([]);
+    expect(acts[0]).toMatchObject({ cost: 0 });
+    expect(run(new Fighter(), 'fist', 0.5, {}, { secret: 'hot', breath: 0 }).map((a) => a.k)).toEqual(['start', 'cut']);
+    expect(run(new Fighter(), 'sword', 0.4, {}, { secret: 'go' })).toEqual([]);
   });
   it('every melee weapon has a class, and its blade keeps its element', () => {
     const seen = new Set<string>();

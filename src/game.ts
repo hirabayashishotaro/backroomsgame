@@ -2056,10 +2056,10 @@ export class Game {
     const inp = this.input;
     // Bare hands know a command: left + right together, then forward and attack.
     let press = active && inp.wasPressed('attack');
-    let secret = false;
+    let secret: 'go' | 'hot' | null = null;
     if (cls === 'fist' && active && !f.guarding) {
-      const c = this.command.update(dt, { left: inp.isDown('left'), right: inp.isDown('right'), fwdPress: inp.wasPressed('forward'), press });
-      secret = c === 'go';
+      const c = this.command.update(dt, { left: inp.isDown('left'), right: inp.isDown('right'), back: inp.isDown('back'), fwdPress: inp.wasPressed('forward'), press });
+      secret = c === 'go' || c === 'hot' ? c : null;
       press = c === 'late' || (press && !c);
     } else this.command.reset();
     const acts = f.update(dt, cls, def!.interval, {
@@ -2093,8 +2093,9 @@ export class Game {
       }
       this.stats.spend(a.cost);
       this.struck.clear();
-      if (m === STYLES.fist.secret) {
-        this.viewmodel.surge(m.cuts[0].at);
+      const { go, hot } = STYLES.fist.secret!;
+      if (m === go || m === hot) {
+        this.viewmodel.surge(m.cuts[0].at, m === hot);
         this.audio.entityVoice('whirr', 0, 5);
         return;
       }
@@ -2114,9 +2115,10 @@ export class Game {
     } else if (a.k === 'cut') {
       const { cut, move } = a;
       const power = cut.power * a.scale;
-      if (move === STYLES.fist.secret) {
-        this.ents.shootFrom(volleyOf(def, cut.shots!, power, 0x58b0ff), 1, buildSurge(0.32, true));
-        this.audio.weaponShot('rocket', 0.9);
+      const hot = move === STYLES.fist.secret!.hot;
+      if (hot || move === STYLES.fist.secret!.go) {
+        this.ents.shootFrom(volleyOf(def, cut.shots!, power, hot ? 0xff5020 : 0x58b0ff), 1, buildSurge(hot ? 0.42 : 0.32, true, hot));
+        this.audio.weaponShot('rocket', hot ? 0.65 : 0.9);
         this.audio.entityVoice('stomp', 0, 5);
         return;
       }

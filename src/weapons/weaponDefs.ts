@@ -74,6 +74,8 @@ export interface WeaponDef {
   burst?: { n: number; gap: number };
   /** Goes through this many bodies. */
   pierce?: number;
+  /** Projectile: stays on what it meets and strikes it this many times, `every` seconds apart (`push` only with the last). */
+  multi?: { hits: number; every: number };
   /** Projectile: bounces off walls this many times. */
   bounce?: number;
   /** Projectile: turns toward the nearest enemy (rad/s). */
